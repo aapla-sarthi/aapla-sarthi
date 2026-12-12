@@ -1,0 +1,13 @@
+# Local DB/SMTP credentials (never push passwords)
+config/db_local.php
+
+# User-uploaded images and private documents
+assets/uploads/*
+!assets/uploads/.gitkeep
+storage/private_docs/*
+!storage/private_docs/.gitkeep
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/

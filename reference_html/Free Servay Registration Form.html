@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AAPLA SARTHI - Survey Software</title>
+<style>
+*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif}
+body{margin:0;background:#eef4fb;color:#1a2a44}
+.topbar{background:#fff;padding:14px 16px;text-align:center;border-bottom:3px solid #1a73e8;position:sticky;top:0;z-index:10}
+.logo{font-size:28px;font-weight:900;letter-spacing:1px;color:#0b4db3;line-height:1}
+.logo span{color:#0f9d58}
+.tag{font-size:11px;letter-spacing:2px;color:#5f6b7a;font-weight:700;margin-top:4px}
+.card{max-width:720px;margin:16px auto;background:#fff;border-radius:14px;padding:18px;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+h2{margin:0 0 6px;font-size:20px;color:#0b4db3}
+label{display:block;font-size:12px;font-weight:800;letter-spacing:.4px;margin:14px 0 6px;color:#334155}
+input,textarea{width:100%;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:15px;text-transform:uppercase;outline:none;background:#f8fafc}
+input:focus,textarea:focus{border-color:#1a73e8;background:#fff}
+textarea{text-transform:none;min-height:260px;font-size:13px;line-height:1.5}
+.btn{width:100%;padding:14px;border:none;border-radius:10px;font-size:16px;font-weight:900;cursor:pointer;margin-top:12px}
+.btn-blue{background:#1a73e8;color:#fff}
+.btn-green{background:#0f9d58;color:#fff}
+.btn-dark{background:#1a2a44;color:#fff}
+.btn-light{background:#eef2f7;color:#1a2a44;border:1px solid #cbd5e1}
+.btn-small{width:auto;padding:9px 14px;font-size:13px;margin:6px 6px 0 0}
+.error{color:#d93025;font-size:13px;font-weight:700;margin-top:8px;display:none}
+.preview{margin-top:10px;background:#e8f0fe;border:1px dashed #1a73e8;padding:10px;border-radius:10px;font-size:13px}
+.preview b{color:#0b4db3}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.row{grid-template-columns:1fr}.logo{font-size:23px}}
+.cat{border:1.5px solid #e2e8f0;border-radius:12px;padding:12px;margin-top:12px;background:#f8fafc}
+.cat-head{display:flex;gap:10px;align-items:flex-start}
+.cat-head input{width:22px;height:22px;margin-top:2px;flex-shrink:0}
+.cat-title{font-weight:900;font-size:14px}
+.cat-body{display:none;margin-top:10px}
+.cat.open .cat-body{display:block}
+.cat.open{border-color:#1a73e8;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid #e2e8f0;padding:8px;text-align:left}
+th{background:#0b4db3;color:#fff}
+.doc-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #eee;font-size:14px}
+.radio-group{display:flex;gap:8px}
+.radio-group label{font-weight:700;font-size:12px;background:#eef2f7;padding:7px 12px;border-radius:20px;cursor:pointer}
+.radio-group input{width:auto}
+.top-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.top-actions button{flex:1}
+.hidden{display:none!important}
+.exec-bar{background:#0b4db3;color:#fff;padding:10px 14px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700}
+.home-box{background:#e8f0fe;border-radius:12px;padding:14px;text-align:center;margin:12px 0}
+.home-box b{font-size:20px;color:#0b4db3}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.stat{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-align:center}
+.stat b{font-size:22px;display:block;color:#0b4db3}
+.stat span{font-size:11px;font-weight:800;color:#64748b}
+.big-btn{padding:18px;font-size:17px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1a2a44;color:#fff;padding:12px 18px;border-radius:10px;font-size:14px;font-weight:700;display:none;z-index:99}
+.compose-box{border:1.5px solid #cbd5e1;border-radius:12px;padding:12px;background:#fff}
+.compose-row{border-bottom:1px solid #eee;padding:8px 0;font-size:14px}
+.compose-row b{color:#334155}
+.logic,.debug,.banner,.text-logic{display:none!important;}
+</style>
+</head>
+<body>
+<div style="display:flex;justify-content:center;gap:8px;margin:10px 0;">
+  <button onclick="setLang('en')" id="langEn" style="padding:8px 18px;border-radius:20px;border:1px solid #1A5C2A;background:#1A5C2A;color:#fff;font-weight:700;">ENGLISH</button>
+  <button onclick="setLang('hi')" id="langHi" style="padding:8px 18px;border-radius:20px;border:1px solid #1A5C2A;background:#fff;color:#1A5C2A;font-weight:700;">हिन्दी</button>
+</div>
+<div style="text-align:center;padding:6px 12px;">
+  <h1 id="mainHeading" style="font-size:22px;color:#1A5C2A;margin:4px 0;">Aapla Sarthi – Free Health Awareness Registration</h1>
+  <div id="mainTagline" style="font-size:14px;font-weight:700;color:#333;margin:4px 0;">Register Free | Stay Aware | Stay Healthy</div>
+  <p id="mainDesc" style="font-size:13px;color:#555;line-height:1.5;max-width:650px;margin:8px auto;">Register for free with Aapla Sarthi to help us understand public health needs and receive useful health awareness information, tips and updates through WhatsApp. This registration is only for health awareness purposes. It does not provide health insurance, free treatment or any guarantee of medical services.</p>
+</div>
+
+<div class="topbar"><div class="logo">AAPLA <span>SARTHI</span></div></div>
+
+<div id="loginPage" class="card">
+  <h2>FIELD EXECUTIVE LOGIN</h2>
+  <label>FIELD EXECUTIVE ID *</label>
+  <input id="execId" type="text" placeholder="AS001" autocomplete="off">
+  <div id="loginError" class="error">PLEASE ENTER ID</div>
+  <button class="btn btn-blue" onclick="tryLogin()">ENTER</button>
+</div>
+
+<div id="homePage" class="card hidden">
+  <div class="exec-bar"><span id="execShowHome">AS001</span><span id="todayShowHome"></span></div>
+  <div class="home-box"><b id="welcomeExec">AS001</b></div>
+  <div class="stat-grid"><div class="stat"><b id="statToday">0</b><span>TODAY</span></div><div class="stat"><b id="statTotal">0</b><span>TOTAL</span></div></div>
+  <button class="btn btn-blue big-btn" onclick="openForm()">NEW SURVEY FORM</button>
+  <button class="btn btn-green big-btn" onclick="showDashboard()">DASHBOARD</button>
+  <button class="btn btn-light" onclick="logout()">LOGOUT</button>
+</div>
+
+<div id="formPage" class="card hidden">
+  <div class="exec-bar"><span id="execShow">AS001</span><span id="todayShow"></span></div>
+  <div class="top-actions"><button class="btn btn-light btn-small" onclick="showHome()">HOME</button><button class="btn btn-green btn-small" onclick="showDashboard()">DASHBOARD</button></div>
+  <h2 style="margin-top:14px">SURVEY REGISTRATION FORM</h2>
+  <label>FULL NAME *</label><input id="fName" type="text" placeholder="FULL NAME">
+  <label>SHORT ADDRESS *</label><input id="fAddr" type="text" placeholder="SHORT ADDRESS">
+  <div class="row"><div><label>DATE OF BIRTH *</label><input id="fDob" type="date" onchange="calcAge()"></div><div><label>AGE</label><input id="fAge" type="text" readonly></div></div>
+  <div class="row"><div><label>CONTACT NUMBER *</label><input id="fContact" type="tel" maxlength="10" placeholder="CONTACT NUMBER" oninput="this.value=this.value.replace(/[^0-9]/g,'')"></div><div><label>ALTERNATE NUMBER</label><input id="fAlt" type="tel" maxlength="10" placeholder="ALTERNATE NUMBER" oninput="this.value=this.value.replace(/[^0-9]/g,'')"></div></div>
+  <label style="background:#fff3cd;padding:10px;border-radius:10px;border:1.5px solid #f0c040;display:block"><input type="checkbox" id="isMinor" style="width:22px;height:22px;vertical-align:middle" onchange="toggleMinor()"> INFANT / MINOR CHILD (BELOW 18 YEARS)</label>
+  <div id="guardianBox" class="hidden" style="border:1.5px solid #f0c040;border-radius:12px;padding:12px;background:#fffbe6;margin-top:12px"><label>MOTHER NAME</label><input id="gMother" type="text" placeholder="MOTHER NAME"><label>FATHER NAME</label><input id="gFather" type="text" placeholder="FATHER NAME"><label>GUARDIAN NAME</label><input id="gGuardian" type="text" placeholder="GUARDIAN NAME"><label>GUARDIAN CONTACT NUMBER</label><input id="gContact" type="tel" maxlength="10" placeholder="GUARDIAN CONTACT" oninput="this.value=this.value.replace(/[^0-9]/g,'')"><label>RELATION</label><select id="gRelation" style="width:100%;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:15px;text-transform:uppercase;background:#f8fafc"><option value="">SELECT RELATION</option><option>MOTHER</option><option>FATHER</option><option>GUARDIAN</option><option>OTHER</option></select></div>
+  <div id="adultFields">
+  <label>QUALIFICATION</label><select id="fQual" style="width:100%;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:15px;text-transform:uppercase;outline:none;background:#f8fafc"><option value="">SELECT QUALIFICATION</option><option>BELOW SSC</option><option>10TH PASS</option><option>12TH PASS</option><option>DIPLOMA</option><option>ITI</option><option>GRADUATE</option><option>POST GRADUATE</option><option>OTHER</option></select>
+  <label>EMPLOYMENT STATUS</label><div class="radio-group" style="display:flex;gap:8px"><label style="background:#eef2f7;padding:10px 16px;border-radius:20px;font-weight:700;font-size:13px;cursor:pointer"><input type="radio" name="empStatus" value="EMPLOYEE" style="width:auto" onchange="toggleJobInterest()"> EMPLOYEE</label><label style="background:#eef2f7;padding:10px 16px;border-radius:20px;font-weight:700;font-size:13px;cursor:pointer"><input type="radio" name="empStatus" value="UNEMPLOYED" style="width:auto" onchange="toggleJobInterest()"> UNEMPLOYED</label></div>
+  <div id="unemployedBox" class="hidden"><label>IF UNEMPLOYED - INTERESTED IN</label><div class="radio-group" style="display:flex;gap:8px"><label style="background:#e8f0fe;padding:10px 16px;border-radius:20px;font-weight:700;font-size:13px;cursor:pointer"><input type="radio" name="jobInterest" value="OFFICE JOB" style="width:auto"> OFFICE JOB</label><label style="background:#e8f0fe;padding:10px 16px;border-radius:20px;font-weight:700;font-size:13px;cursor:pointer"><input type="radio" name="jobInterest" value="FIELD JOB" style="width:auto"> FIELD JOB</label></div></div>
+  <label>VEHICLE</label><select id="fVehicle" style="width:100%;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:15px;text-transform:uppercase;outline:none;background:#f8fafc"><option value="">SELECT VEHICLE</option><option>NO VEHICLE</option><option>TWO WHEELER</option><option>THREE WHEELER</option><option>FOUR WHEELER</option><option>TWO + FOUR WHEELER</option><option>TWO + THREE + FOUR WHEELER</option></select>
+  </div>
+  <button class="btn btn-dark" onclick="generateSurveyCode()">GENERATE SURVEY CODE</button>
+  <div id="surveyCodeBox" class="preview hidden">SURVEY CODE : <b id="surveyCodeText">SURVEY+001</b></div>
+  <div id="formError" class="error"></div>
+  <div id="categoriesWrap" class="hidden">
+    <label style="margin-top:18px">CATEGORIES</label>
+    <div class="cat" id="cat1"><div class="cat-head"><input type="checkbox" onchange="toggleCat('cat1',this.checked)"><div><div class="cat-title">1. PATIENT REGISTRATION</div></div></div><div class="cat-body"><label>DISEASE / PROBLEM</label><input id="c1Disease" type="text" placeholder="DISEASE / PROBLEM"><label>SINCE DATE</label><input id="c1Since" type="date" onchange="calcMonths()"><label>MONTH COUNT</label><input id="c1Months" readonly></div></div>
+    <div class="cat" id="cat2"><div class="cat-head"><input type="checkbox" onchange="toggleCat('cat2',this.checked)"><div><div class="cat-title">2. MONTHLY MEDICINE REGISTRATION</div></div></div><div class="cat-body"><label>MEDICINE NAMES</label><input id="c2Med" type="text" placeholder="MEDICINE NAMES"><label>MONTHLY EXPENSE (RS.)</label><input id="c2Exp" type="tel" placeholder="MONTHLY EXPENSE" oninput="this.value=this.value.replace(/[^0-9]/g,'')"></div></div>
+    <div class="cat" id="cat3"><div class="cat-head"><input type="checkbox" onchange="toggleCat('cat3',this.checked)"><div><div class="cat-title">3. HEALTH CHECK-UP REGISTRATION</div></div></div><div class="cat-body"><label>TEST NAME - WRITE DIRECTLY (BLANK)</label><input id="c3TestName" type="text" placeholder="BLOOD / SONOGRAPHY / X-RAY / WRITE TEST NAME HERE"><label>SELECT TESTS</label><div style="display:flex;flex-wrap:wrap;gap:8px"><label style="background:#eef2f7;padding:8px 12px;border-radius:20px"><input type="checkbox" class="chk3" value="BLOOD TEST" style="width:auto"> BLOOD TEST</label><label style="background:#eef2f7;padding:8px 12px;border-radius:20px"><input type="checkbox" class="chk3" value="SONOGRAPHY" style="width:auto"> SONOGRAPHY</label><label style="background:#eef2f7;padding:8px 12px;border-radius:20px"><input type="checkbox" class="chk3" value="X-RAY" style="width:auto"> X-RAY</label><label style="background:#eef2f7;padding:8px 12px;border-radius:20px"><input type="checkbox" class="chk3" value="OTHER" style="width:auto"> OTHER</label></div><label>OTHER TEST DETAIL</label><input id="c3Other" type="text" placeholder="OTHER TEST DETAIL"></div></div>
+    <div class="cat" id="cat4"><div class="cat-head"><input type="checkbox" onchange="toggleCat('cat4',this.checked)"><div><div class="cat-title">4. OPERATION REGISTRATION</div></div></div><div class="cat-body"><label>OPERATION NAME</label><input id="c4Op" type="text" placeholder="OPERATION NAME"><label>HOSPITAL / DOCTOR NOTE</label><input id="c4Hosp" type="text" placeholder="HOSPITAL / DOCTOR NOTE"></div></div>
+    <div class="cat" id="cat5"><div class="cat-head"><input type="checkbox" onchange="toggleCat('cat5',this.checked)"><div><div class="cat-title">5. GENERAL PUBLIC REGISTRATION</div></div></div><div class="cat-body"><label>INTEREST / NOTE</label><input id="c5Note" type="text" placeholder="INTEREST / NOTE"></div></div>
+    <div class="cat" id="cat6"><div class="cat-head"><input type="checkbox" onchange="toggleCat('cat6',this.checked)"><div><div class="cat-title">6. DOCUMENT AVAILABILITY REGISTRATION</div></div></div><div class="cat-body" id="docList"></div></div>
+    <button class="btn btn-green" onclick="submitForm()">SUBMIT</button>
+    <button class="btn btn-light" onclick="showHome()">HOME</button>
+  </div>
+</div>
+
+<div id="composePage" class="card hidden">
+  <h2>EMAIL COMPOSE</h2>
+  <div class="compose-box">
+    <div class="compose-row"><b>TO:</b> <span id="composeTo">support.aaplasarthi@gmail.com</span></div>
+    <div class="compose-row"><b>SUBJECT:</b> <span id="composeSubject"></span></div>
+    <label style="margin-top:10px">MESSAGE</label>
+    <textarea id="composeBody" readonly></textarea>
+  </div>
+  <button class="btn btn-blue" onclick="openGmailAgain()">OPEN IN GMAIL</button>
+  <button class="btn btn-dark" onclick="copyEmailData()">COPY EMAIL DATA</button>
+  <button class="btn btn-light" onclick="showHome()">HOME</button>
+</div>
+
+<div id="dashPage" class="card hidden" style="max-width:980px">
+  <div class="exec-bar"><span id="execShowDash">AS001</span><span>DASHBOARD</span></div>
+  <h2 style="margin-top:12px">DASHBOARD</h2>
+  <div class="row"><div><label>SEARCH</label><input id="dashSearch" placeholder="SEARCH" oninput="renderDash()"></div><div><label>DATE</label><input id="dashDate" type="date" onchange="renderDash()"></div></div>
+  <div class="top-actions"><button class="btn btn-green big-btn" onclick="sendExcelCSV()">SEND EXCEL CSV</button></div>
+  <div class="top-actions"><button class="btn btn-light btn-small" onclick="showHome()">HOME</button><button class="btn btn-light btn-small" onclick="openForm()">NEW SURVEY</button><button class="btn btn-light btn-small" onclick="logout()">LOGOUT</button></div>
+  <div style="overflow-x:auto;margin-top:14px"><table><thead><tr><th>DATE</th><th>SURVEY CODE</th><th>EXEC</th><th>NAME</th><th>MOBILE</th><th>AGE</th><th>CATEGORIES</th><th>ACTION</th></tr></thead><tbody id="dashBody"></tbody></table></div>
+  <p id="dashEmpty">NO DATA</p>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+let currentExec=""; let currentSurveyCode=""; let editIndex=-1; let lastSubject=""; let lastBody="";
+function getTodayStr(){ return new Date().toISOString().slice(0,10); }
+function clearAllData(){
+  localStorage.removeItem('aapla_survey_data');
+  localStorage.removeItem('aapla_survey_count');
+  if(typeof updateStats==='function') updateStats();
+  if(!document.getElementById('dashPage').classList.contains('hidden')) renderDash();
+}
+function checkDailyAutoDelete(){
+  let now=new Date();
+  if(now.getHours()===23 && now.getMinutes()===59){
+    let today=getTodayStr();
+    let flag=localStorage.getItem('aapla_deleted_at_1159');
+    if(flag!==today){
+      localStorage.setItem('aapla_deleted_at_1159', today);
+      clearAllData();
+    }
+  }
+}
+setInterval(checkDailyAutoDelete, 30000);
+
+const DOCS=["BIRTH CERTIFICATE","RATION CARD","AADHAAR CARD","PAN CARD","ELECTION CARD"];
+const EMAIL="support.aaplasarthi@gmail.com";
+let docHtml=""; DOCS.forEach((d,i)=>{ docHtml+=`<div class="doc-row"><span>${d}</span><div class="radio-group"><label><input type="radio" name="doc${i}" value="YES"> YES</label><label><input type="radio" name="doc${i}" value="NO"> NO</label></div></div>`; });
+document.getElementById('docList').innerHTML=docHtml;
+document.getElementById('todayShow').innerText=new Date().toLocaleDateString('en-IN');
+document.getElementById('todayShowHome').innerText=new Date().toLocaleDateString('en-IN');
+document.addEventListener('input', e=>{ if(e.target.tagName==='INPUT' && e.target.type==='text'){ let p=e.target.selectionStart; e.target.value=e.target.value.toUpperCase(); try{e.target.setSelectionRange(p,p)}catch(_){} } });
+function normalizeExec(raw){ if(!raw) return ""; let digits=String(raw).replace(/[^0-9]/g,''); if(!digits) return ""; let num=parseInt(digits,10); if(isNaN(num)) return ""; return "AS"+String(num).padStart(3,'0'); }
+let execInput=document.getElementById('execId');
+execInput.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); tryLogin(); } });
+function showToast(t){ let el=document.getElementById('toast'); el.innerText=t; el.style.display='block'; setTimeout(()=>el.style.display='none',3000); }
+function tryLogin(){ let formatted=normalizeExec(document.getElementById('execId').value); if(!formatted){ document.getElementById('loginError').style.display='block'; return; } currentExec=formatted; localStorage.setItem('aapla_exec',formatted); updateExecLabels(); showHome(); updateStats(); }
+function updateExecLabels(){ ['execShow','execShowHome','execShowDash'].forEach(id=>{ let el=document.getElementById(id); if(el) el.innerText=currentExec; }); document.getElementById('welcomeExec').innerText=currentExec; }
+function hideAll(){ ['loginPage','homePage','formPage','dashPage','composePage'].forEach(id=>document.getElementById(id).classList.add('hidden')); }
+function showHome(){ hideAll(); document.getElementById('homePage').classList.remove('hidden'); updateStats(); window.scrollTo(0,0); }
+function openForm(){ hideAll(); document.getElementById('formPage').classList.remove('hidden'); window.scrollTo(0,0); }
+function showDashboard(){ hideAll(); document.getElementById('dashPage').classList.remove('hidden'); renderDash(); window.scrollTo(0,0); }
+function logout(){ hideAll(); document.getElementById('loginPage').classList.remove('hidden'); }
+function updateStats(){ let all=getAll(); let today=new Date().toISOString().slice(0,10); document.getElementById('statToday').innerText=all.filter(x=>x.isoDate===today).length; document.getElementById('statTotal').innerText=all.length; }
+let savedExec=localStorage.getItem('aapla_exec'); if(savedExec){ document.getElementById('execId').value=savedExec; }
+function toggleMinor(){ let isM=document.getElementById('isMinor').checked; document.getElementById('guardianBox').classList.toggle('hidden', !isM); document.getElementById('adultFields').classList.toggle('hidden', isM); if(isM){ document.getElementById('fQual').value=''; document.getElementById('fVehicle').value=''; document.querySelectorAll('input[name="empStatus"]').forEach(r=>r.checked=false); document.querySelectorAll('input[name="jobInterest"]').forEach(r=>r.checked=false); document.getElementById('unemployedBox').classList.add('hidden'); } else { document.getElementById('gMother').value=''; document.getElementById('gFather').value=''; document.getElementById('gGuardian').value=''; document.getElementById('gContact').value=''; document.getElementById('gRelation').value=''; } }
+function toggleJobInterest(){ let v=document.querySelector('input[name="empStatus"]:checked'); let box=document.getElementById('unemployedBox'); if(v && v.value==='UNEMPLOYED'){ box.classList.remove('hidden'); } else { box.classList.add('hidden'); document.querySelectorAll('input[name="jobInterest"]').forEach(r=>r.checked=false); } }
+function calcAge(){ let dob=document.getElementById('fDob').value; if(!dob) return; let d=new Date(dob), now=new Date(); let age=now.getFullYear()-d.getFullYear(); let m=now.getMonth()-d.getMonth(); if(m<0||(m===0&&now.getDate()<d.getDate())) age--; document.getElementById('fAge').value=age+" YEARS"; }
+function calcMonths(){ let since=document.getElementById('c1Since').value; if(!since) return; let s=new Date(since), now=new Date(); let months=(now.getFullYear()-s.getFullYear())*12+(now.getMonth()-s.getMonth()); if(now.getDate()<s.getDate()) months--; if(months<0) months=0; document.getElementById('c1Months').value=months+" MONTHS"; }
+function toggleCat(id,checked){ document.getElementById(id).classList.toggle('open',checked); }
+function generateSurveyCode(){ let name=document.getElementById('fName').value.trim(); let addr=document.getElementById('fAddr').value.trim(); let dob=document.getElementById('fDob').value; let contact=document.getElementById('fContact').value.trim(); let err=document.getElementById('formError'); if(!name||!addr||!dob||contact.length!==10){ err.innerText="PLEASE FILL ALL REQUIRED FIELDS"; err.style.display='block'; return; } err.style.display='none'; if(editIndex>=0){ let all=getAll(); currentSurveyCode=all[editIndex].code; } else { let count=parseInt(localStorage.getItem('aapla_survey_count')||'0',10)+1; currentSurveyCode="SURVEY+"+String(count).padStart(3,'0'); localStorage.setItem('aapla_survey_count',String(count)); } document.getElementById('surveyCodeText').innerText=currentSurveyCode; document.getElementById('surveyCodeBox').classList.remove('hidden'); document.getElementById('categoriesWrap').classList.remove('hidden'); }
+function getAll(){ try{ return JSON.parse(localStorage.getItem('aapla_survey_data')||'[]') }catch(e){ return [] } }
+function saveAll(arr){ localStorage.setItem('aapla_survey_data', JSON.stringify(arr)); }
+function buildBody(entry){
+  let l=[];
+  l.push("AAPLA SARTHI - SURVEY REGISTRATION");
+  l.push("");
+  l.push("SURVEY CODE: "+entry.code);
+  l.push("EXECUTIVE ID: "+entry.exec);
+  l.push("DATE: "+entry.date);
+  l.push("NAME: "+entry.name);
+  l.push("ADDRESS: "+entry.address);
+  l.push("DOB: "+entry.dob);
+  l.push("AGE: "+entry.age);
+  l.push("CONTACT: "+entry.contact);
+  l.push("ALTERNATE: "+entry.alt);
+  if(entry.isMinor){
+    l.push("TYPE: INFANT / MINOR CHILD");
+    l.push("MOTHER NAME: "+(entry.guardian.mother||""));
+    l.push("FATHER NAME: "+(entry.guardian.father||""));
+    l.push("GUARDIAN NAME: "+(entry.guardian.guardian||""));
+    l.push("GUARDIAN CONTACT: "+(entry.guardian.contact||""));
+    l.push("RELATION: "+(entry.guardian.relation||""));
+  } else {
+    l.push("QUALIFICATION: "+(entry.qualification||""));
+    l.push("EMPLOYMENT: "+(entry.employment||""));
+    if(entry.jobInterest) l.push("INTERESTED IN: "+entry.jobInterest);
+    l.push("VEHICLE: "+(entry.vehicle||""));
+  }
+  l.push("CATEGORIES: "+entry.cats.join(", "));
+  l.push("");
+  l.push("DETAILS:");
+  if(entry.details.disease) l.push("DISEASE: "+entry.details.disease+" | SINCE: "+(entry.details.since||"")+" | MONTHS: "+(entry.details.months||""));
+  if(entry.details.medicine) l.push("MEDICINE: "+entry.details.medicine+" | EXPENSE: "+(entry.details.expense||""));
+  if(entry.details.testName) l.push("TEST NAME (DIRECT): "+entry.details.testName);
+  if(entry.details.tests) l.push("TESTS: "+entry.details.tests+" | OTHER: "+(entry.details.otherTest||""));
+  if(entry.details.operation) l.push("OPERATION: "+entry.details.operation+" | HOSPITAL: "+(entry.details.hospital||""));
+  if(entry.details.generalNote) l.push("GENERAL NOTE: "+entry.details.generalNote);
+  if(entry.details.docs){ let d=[]; for(let k in entry.details.docs){ if(entry.details.docs[k]) d.push(k+": "+entry.details.docs[k]); } if(d.length) l.push("DOCUMENTS: "+d.join(" | ")); }
+  return l.join("\n");
+}
+
+
+function buildExcelXLS(all){
+  let cols=["DATE","SURVEY CODE","EXEC","NAME","ADDRESS","DOB","AGE","CONTACT","ALT","QUALIFICATION","EMPLOYMENT","INTERESTED IN","VEHICLE","TYPE","MOTHER","FATHER","GUARDIAN","GUARDIAN CONTACT","RELATION","CATEGORIES","DISEASE","SINCE","MONTHS","MEDICINE","EXPENSE","TEST NAME","TESTS","OPERATION","HOSPITAL","GENERAL NOTE","DOCUMENTS"];
+  let h='<table border="1" style="border-collapse:collapse;"><tr>';
+  cols.forEach(c=>{ h+='<th style="background:#1A5C2A;color:#fff;padding:6px;font-size:12px;">'+c+'</th>'; });
+  h+='</tr>';
+  all.forEach(e=>{
+    let docs=""; if(e.details && e.details.docs){ let d=[]; for(let k in e.details.docs){ if(e.details.docs[k]) d.push(k+":"+e.details.docs[k]); } docs=d.join(" | "); }
+    let g=e.guardian||{mother:"",father:"",guardian:"",contact:"",relation:""};
+    let det=e.details||{};
+    let vals=[e.date,e.code,e.exec,e.name,e.address,e.dob,e.age,e.contact,e.alt||"",e.qualification||"",e.employment||"",e.jobInterest||"",e.vehicle||"",e.isMinor?"INFANT / MINOR":"",g.mother||"",g.father||"",g.guardian||"",g.contact||"",g.relation||"", (e.cats||[]).join(" | "),det.disease||"",det.since||"",det.months||"",det.medicine||"",det.expense||"",det.testName||"",det.tests||"",det.operation||"",det.hospital||"",det.generalNote||"",docs];
+    h+='<tr>'; vals.forEach(v=>{ h+='<td style="padding:5px;font-size:11px;">'+String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;")+'</td>'; }); h+='</tr>';
+  });
+  h+='</table>';
+  return '<html><head><meta charset="utf-8"></head><body>'+h+'</body></html>';
+}
+function buildCSVText(all){
+  let header=["DATE","SURVEY CODE","EXEC","NAME","ADDRESS","DOB","AGE","CONTACT","ALT","QUALIFICATION","EMPLOYMENT","INTERESTED IN","VEHICLE","TYPE","MOTHER","FATHER","GUARDIAN","GUARDIAN CONTACT","RELATION","CATEGORIES","DISEASE","SINCE","MONTHS","MEDICINE","EXPENSE","TEST NAME","TESTS","OPERATION","HOSPITAL","GENERAL NOTE","DOCUMENTS"];
+  let rows=all.map(e=>{
+    let docs=""; if(e.details && e.details.docs){ let d=[]; for(let k in e.details.docs){ if(e.details.docs[k]) d.push(k+":"+e.details.docs[k]); } docs=d.join(" | "); }
+    let g=e.guardian||{mother:"",father:"",guardian:"",contact:"",relation:""};
+    let det=e.details||{};
+    let vals=[e.date,e.code,e.exec,e.name,e.address,e.dob,e.age,e.contact,e.alt||"",e.qualification||"",e.employment||"",e.jobInterest||"",e.vehicle||"",e.isMinor?"INFANT / MINOR":"",g.mother||"",g.father||"",g.guardian||"",g.contact||"",g.relation||"", (e.cats||[]).join(" | "),det.disease||"",det.since||"",det.months||"",det.medicine||"",det.expense||"",det.testName||"",det.tests||"",det.operation||"",det.hospital||"",det.generalNote||"",docs];
+    return vals.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",");
+  });
+  return header.join(",")+"\n"+rows.join("\n");
+}
+function openGmailCompose(subject, bodyText){
+  let mailtoUrl="mailto:"+EMAIL+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(bodyText);
+  window.location.href = mailtoUrl;
+  return true;
+}
+function openGmailAgain(){
+  if(lastSubject) openGmailCompose(lastSubject, lastBody);
+}
+function copyEmailData(){
+  let txt="TO: "+EMAIL+"\nSUBJECT: "+lastSubject+"\n\n"+lastBody;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(()=>showToast("COPIED")).catch(()=>fallbackCopy(txt));
+  } else fallbackCopy(txt);
+}
+function fallbackCopy(txt){
+  let ta=document.getElementById('composeBody'); ta.select(); try{ document.execCommand('copy'); showToast("COPIED"); }catch(e){ showToast("SELECT AND COPY"); }
+}
+function showCompose(subject, bodyText){
+  lastSubject=subject; lastBody=bodyText;
+  document.getElementById('composeTo').innerText=EMAIL;
+  document.getElementById('composeSubject').innerText=subject;
+  document.getElementById('composeBody').value=bodyText;
+  hideAll(); document.getElementById('composePage').classList.remove('hidden'); window.scrollTo(0,0);
+}
+function submitForm(){
+  if(!currentSurveyCode){ alert("PLEASE GENERATE SURVEY CODE FIRST"); return; }
+  let cats=[]; let details={};
+  if(document.querySelector('#cat1 input[type=checkbox]').checked){ cats.push("PATIENT"); details.disease=document.getElementById('c1Disease').value; details.since=document.getElementById('c1Since').value; details.months=document.getElementById('c1Months').value; }
+  if(document.querySelector('#cat2 input[type=checkbox]').checked){ cats.push("MONTHLY MEDICINE"); details.medicine=document.getElementById('c2Med').value; details.expense=document.getElementById('c2Exp').value; }
+  if(document.querySelector('#cat3 input[type=checkbox]').checked){ let tests=[]; document.querySelectorAll('.chk3:checked').forEach(c=>tests.push(c.value)); cats.push("HEALTH CHECK-UP"); details.testName=document.getElementById('c3TestName').value; details.tests=tests.join(", "); details.otherTest=document.getElementById('c3Other').value; }
+  if(document.querySelector('#cat4 input[type=checkbox]').checked){ cats.push("OPERATION"); details.operation=document.getElementById('c4Op').value; details.hospital=document.getElementById('c4Hosp').value; }
+  if(document.querySelector('#cat5 input[type=checkbox]').checked){ cats.push("GENERAL PUBLIC"); details.generalNote=document.getElementById('c5Note').value; }
+  if(document.querySelector('#cat6 input[type=checkbox]').checked){ cats.push("DOCUMENT AVAILABILITY"); let docs={}; DOCS.forEach((d,i)=>{ let r=document.querySelector(`input[name="doc${i}"]:checked`); docs[d]=r?r.value:""; }); details.docs=docs; }
+  let empEl=document.querySelector('input[name="empStatus"]:checked'); let jobEl=document.querySelector('input[name="jobInterest"]:checked'); let isMinorVal=document.getElementById('isMinor').checked; let guardianVal={mother:document.getElementById('gMother').value, father:document.getElementById('gFather').value, guardian:document.getElementById('gGuardian').value, contact:document.getElementById('gContact').value, relation:document.getElementById('gRelation').value};
+  let entry={ date:new Date().toLocaleDateString('en-IN'), isoDate:new Date().toISOString().slice(0,10), code:currentSurveyCode, exec:currentExec, name:document.getElementById('fName').value, address:document.getElementById('fAddr').value, dob:document.getElementById('fDob').value, age:document.getElementById('fAge').value, contact:document.getElementById('fContact').value, alt:document.getElementById('fAlt').value, qualification:document.getElementById('fQual').value, employment:empEl?empEl.value:"", jobInterest:jobEl?jobEl.value:"", vehicle:document.getElementById('fVehicle').value, isMinor:isMinorVal, guardian:guardianVal, cats:cats, details:details };
+  let all=getAll(); if(editIndex>=0){ all[editIndex]=entry; editIndex=-1; } else { all.push(entry); } saveAll(all);
+  let bodyText=buildBody(entry);
+  let subject=`SURVEY ${entry.code} - ${entry.name} - ${entry.exec}`;
+  openGmailCompose(subject, bodyText);
+  showCompose(subject, bodyText);
+  resetForm();
+}
+function resetForm(){
+  ['fName','fAddr','fDob','fAge','fContact','fAlt','c1Disease','c1Since','c1Months','c2Med','c2Exp','c3TestName','c3Other','c4Op','c4Hosp','c5Note'].forEach(id=>{ let el=document.getElementById(id); if(el) el.value=""; });
+  document.getElementById('fQual').value=""; document.getElementById('fVehicle').value=""; document.querySelectorAll('input[name="empStatus"]').forEach(r=>r.checked=false); document.querySelectorAll('input[name="jobInterest"]').forEach(r=>r.checked=false); document.getElementById('unemployedBox').classList.add('hidden'); document.getElementById('isMinor').checked=false; document.getElementById('guardianBox').classList.add('hidden'); document.getElementById('adultFields').classList.remove('hidden'); ['gMother','gFather','gGuardian','gContact'].forEach(id=>document.getElementById(id).value=""); document.getElementById('gRelation').value="";
+  document.querySelectorAll('.cat input[type=checkbox]').forEach(c=>c.checked=false);
+  document.querySelectorAll('.cat').forEach(c=>c.classList.remove('open'));
+  document.querySelectorAll('input[type=radio]').forEach(r=>r.checked=false);
+  document.getElementById('surveyCodeBox').classList.add('hidden'); document.getElementById('categoriesWrap').classList.add('hidden'); currentSurveyCode="";
+}
+function openGmailExcelCompose(subject, bodyText){
+  let gmailUrl="https://mail.google.com/mail/?view=cm&fs=1&to="+encodeURIComponent(EMAIL)+"&su="+encodeURIComponent(subject)+"&body="+encodeURIComponent(bodyText);
+  let w = window.open(gmailUrl, '_blank');
+  if(!w){
+    window.location.href = gmailUrl;
+  }
+  return w;
+}
+function sendExcelCSV(){
+  let all=getAll(); if(!all.length){ alert("NO DATA - PLEASE FILL SURVEY FIRST"); return; }
+  let xls=buildExcelXLS(all);
+  let blob=new Blob([xls],{type:'application/vnd.ms-excel'}); let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='AAPLA_SARTHI_EXCEL_SHEET.xls'; a.click();
+  let subject='AAPLA SARTHI EXCEL SHEET - '+all.length+' ENTRIES';
+  let body="AAPLA SARTHI - EXCEL SHEET\nTOTAL: "+all.length+"\n\nExcel Sheet is Ready. Please Attach AAPLA_SARTHI_EXCEL_SHEET.xls file using Attach (Paperclip) and Send.\n\nAll data is in separate Columns in the file.";
+  showCompose(subject, body);
+  let mailtoUrl="mailto:"+EMAIL+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body);
+  window.location.href = mailtoUrl;
+}
+function sendDailyReport(){
+  let today=new Date().toISOString().slice(0,10); let all=getAll().filter(x=>x.isoDate===today); if(!all.length){ alert("NO DATA"); return; }
+  let body="AAPLA SARTHI - DAILY REPORT "+today+" - FULL DAY EXCEL SHEET\nTOTAL: "+all.length+"\n\n"+buildCSVText(all);
+  let subject='DAILY REPORT '+today+' - FULL DAY EXCEL SHEET';
+  openGmailCompose(subject, body); showCompose(subject, body);
+}
+function sendAllReport(){
+  let all=getAll(); if(!all.length){ alert("NO DATA"); return; }
+  let body="AAPLA SARTHI - ALL DATA - FULL DAY EXCEL SHEET\nTOTAL: "+all.length+"\n\n"+buildCSVText(all);
+  let subject='AAPLA SARTHI ALL DATA - FULL DAY EXCEL SHEET';
+  openGmailCompose(subject, body); showCompose(subject, body);
+}
+function renderDash(){
+  let all=getAll(); let q=(document.getElementById('dashSearch').value||'').toUpperCase(); let d=document.getElementById('dashDate').value;
+  let filtered=all.filter((e,i)=>{ e._idx=i; return (!q||(e.name+e.contact+e.code).toUpperCase().includes(q)) && (!d||e.isoDate===d); });
+  let tbody=document.getElementById('dashBody');
+  tbody.innerHTML=filtered.map(e=>`<tr><td>${e.date}</td><td>${e.code}</td><td>${e.exec}</td><td>${e.name}</td><td>${e.contact}</td><td>${e.age}</td><td>${e.cats.join(", ")}</td><td><button onclick="editEntry(${e._idx})" style="padding:6px 10px;border:none;background:#1a73e8;color:#fff;border-radius:6px">EDIT</button> <button onclick="deleteEntry(${e._idx})" style="padding:6px 10px;border:none;background:#d93025;color:#fff;border-radius:6px">DEL</button></td></tr>`).join('');
+  document.getElementById('dashEmpty').style.display=filtered.length?'none':'block';
+}
+function deleteEntry(idx){ if(!confirm("DELETE?")) return; let all=getAll(); all.splice(idx,1); saveAll(all); renderDash(); updateStats(); }
+function editEntry(idx){ let all=getAll(); let e=all[idx]; editIndex=idx; hideAll(); document.getElementById('formPage').classList.remove('hidden'); document.getElementById('fName').value=e.name; document.getElementById('fAddr').value=e.address; document.getElementById('fDob').value=e.dob; document.getElementById('fAge').value=e.age; document.getElementById('fContact').value=e.contact; document.getElementById('fAlt').value=e.alt||""; document.getElementById('fQual').value=e.qualification||""; document.getElementById('fVehicle').value=e.vehicle||""; document.getElementById('isMinor').checked=!!e.isMinor; if(e.guardian){ document.getElementById('gMother').value=e.guardian.mother||""; document.getElementById('gFather').value=e.guardian.father||""; document.getElementById('gGuardian').value=e.guardian.guardian||""; document.getElementById('gContact').value=e.guardian.contact||""; document.getElementById('gRelation').value=e.guardian.relation||""; } toggleMinor(); if(e.employment){ let r=document.querySelector('input[name="empStatus"][value="'+e.employment+'"]'); if(r) r.checked=true; } toggleJobInterest(); if(e.jobInterest){ let jr=document.querySelector('input[name="jobInterest"][value="'+e.jobInterest+'"]'); if(jr) jr.checked=true; } currentSurveyCode=e.code; document.getElementById('surveyCodeText').innerText=e.code; document.getElementById('surveyCodeBox').classList.remove('hidden'); document.getElementById('categoriesWrap').classList.remove('hidden'); window.scrollTo(0,0); }
+window.onload=()=>{ document.getElementById('execId').focus(); };
+
+function setLang(l){
+  let en = l==='en';
+  document.getElementById('langEn').style.background = en ? '#1A5C2A' : '#fff';
+  document.getElementById('langEn').style.color = en ? '#fff' : '#1A5C2A';
+  document.getElementById('langHi').style.background = en ? '#fff' : '#1A5C2A';
+  document.getElementById('langHi').style.color = en ? '#1A5C2A' : '#fff';
+  if(en){
+    document.getElementById('mainHeading').innerText = 'Aapla Sarthi – Free Health Awareness Registration';
+    document.getElementById('mainTagline').innerText = 'Register Free | Stay Aware | Stay Healthy';
+    document.getElementById('mainDesc').innerText = 'Register for free with Aapla Sarthi to help us understand public health needs and receive useful health awareness information, tips and updates through WhatsApp. This registration is only for health awareness purposes. It does not provide health insurance, free treatment or any guarantee of medical services.';
+  } else {
+    document.getElementById('mainHeading').innerText = 'आपला सारथी – निःशुल्क स्वास्थ्य जागरूकता पंजीकरण';
+    document.getElementById('mainTagline').innerText = 'निःशुल्क पंजीकरण करें | जागरूक रहें | स्वस्थ रहें';
+    document.getElementById('mainDesc').innerText = 'आपला सारथी के साथ निःशुल्क पंजीकरण करें ताकि हम सार्वजनिक स्वास्थ्य आवश्यकताओं को समझ सकें और व्हाट्सऐप के माध्यम से उपयोगी स्वास्थ्य जागरूकता जानकारी, सुझाव और अपडेट प्राप्त कर सकें। यह पंजीकरण केवल स्वास्थ्य जागरूकता उद्देश्यों के लिए है। यह स्वास्थ्य बीमा, निःशुल्क उपचार या किसी चिकित्सा सेवा की गारंटी प्रदान नहीं करता है।';
+  }
+  document.querySelectorAll('[data-en]').forEach(el=>{
+    el.innerText = en ? el.getAttribute('data-en') : el.getAttribute('data-hi');
+  });
+  localStorage.setItem('aapla_lang', l);
+}
+(function(){ let saved = localStorage.getItem('aapla_lang')||'en'; if(saved==='hi') setLang('hi'); })();
+
+</script>
+</body>
+</html>
