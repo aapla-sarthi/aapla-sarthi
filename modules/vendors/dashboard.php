@@ -301,107 +301,350 @@ if ($hasCentralHeader) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0B3D91">
   <title><?php echo e($pageTitle); ?></title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
 </head>
-<body class="d-flex flex-column min-vh-100" style="background-color:#F4F7FC;">
-<nav class="navbar navbar-expand-lg shadow-sm" style="background-color:#173A8A; border-bottom:4px solid #FFDF00;">
-  <div class="container">
-    <a class="navbar-brand fw-bold text-white d-flex align-items-center gap-2" href="dashboard.php">
-      <span class="badge" style="background-color:#FFDF00; color:#173A8A;">AAPLA SARTHI</span>
-      <span class="d-none d-sm-inline">Authorised Vendor</span>
+<body class="d-flex flex-column min-vh-100 ref-body">
+<header class="ref-header sticky-top">
+  <div class="ref-container px-3 px-md-4 py-2 d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <a href="dashboard.php" class="d-flex align-items-center gap-3 text-decoration-none">
+      <div class="ref-logo-box">
+        <?php if (is_file(__DIR__ . '/../../assets/images/logo.png')): ?>
+          <img src="../../assets/images/logo.png" alt="Aapla Sarthi" class="img-fluid" style="max-height:64px; object-fit:contain;">
+        <?php else: ?>
+          <svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
+            <circle cx="32" cy="32" r="28" fill="none" stroke="#0A3D8F" stroke-width="5" stroke-dasharray="115 65" stroke-dashoffset="20"/>
+            <circle cx="32" cy="32" r="28" fill="none" stroke="#0E9F6E" stroke-width="5" stroke-dasharray="60 120" stroke-dashoffset="-40"/>
+            <circle cx="32" cy="32" r="22" fill="#F8D34E" opacity="0.22"/>
+            <circle cx="25" cy="24" r="5" fill="#0A3D8F"/>
+            <path d="M16 41c0-6 4-10 9-10s9 4 9 10" fill="#0A3D8F"/>
+            <circle cx="40" cy="27" r="4" fill="#0E9F6E"/>
+            <path d="M33 41c0-4.5 3-7.5 7-7.5s7 3 7 7.5" fill="#0E9F6E"/>
+            <path d="M29 18h6v4h4v6h-4v4h-6v-4h-4v-6h4z" fill="#0E9F6E" opacity="0.9"/>
+          </svg>
+        <?php endif; ?>
+      </div>
+      <div class="lh-1">
+        <div class="fw-bolder d-flex align-items-baseline gap-1" style="font-size:24px; letter-spacing:-0.025em;">
+          <span style="color:#0A3D8F;">Aapla</span>
+          <span style="color:#0E9F6E;">Sarthi</span>
+        </div>
+        <div class="fw-bold mt-1" style="color:#DC2626; font-size:9px; letter-spacing:0.18em;">WE BELIEVE IN HUMANITY</div>
+        <div class="fw-medium mt-1 d-none d-sm-block" style="color:#9CA3AF; font-size:10px;">&#x0928;&#x094B;&#x0902;&#x0926;&#x0923;&#x0940; &#x0915;&#x094D;&#x0930;.: MH-18-0002258</div>
+      </div>
     </a>
-    <span class="text-warning small fw-semibold d-none d-md-inline">आपला सारथी &bull; Har Kadam Aapke Saath</span>
+
+    <div class="d-flex flex-wrap align-items-center gap-2 gap-md-4">
+      <nav class="d-flex flex-wrap align-items-center gap-3 gap-md-4" aria-label="Vendor Navigation">
+        <a href="dashboard.php" class="ref-nav-link active">Dashboard</a>
+        <a href="members.php" class="ref-nav-link">Members</a>
+        <a href="ledger.php" class="ref-nav-link">Ledger</a>
+        <a href="reports.php" class="ref-nav-link">Reports</a>
+        <a href="profile.php" class="ref-nav-link">Profile</a>
+      </nav>
+      <div class="d-flex align-items-center gap-2">
+        <span class="ref-header-pill d-none d-md-inline-flex"><?php echo e($vendor['vendor_code']); ?></span>
+        <form method="post" action="logout.php" class="d-inline">
+          <?php echo csrf_input(); ?>
+          <button type="submit" class="ref-logout-btn">Logout</button>
+        </form>
+      </div>
+    </div>
   </div>
-</nav>
+</header>
 <?php
 }
 ?>
 
 <style>
-  .vendor-shell-bar {
+  :root {
+    --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
+    --ref-green: #0E9F6E;
+    --ref-green-deep: #0A9B4A;
+    --ref-bg: #EDF1F8;
+    --ref-card: #FFFFFF;
+    --ref-text: #1A2540;
+    --ref-muted: #68748C;
+    --ref-border: #DDE4F0;
+    --ref-readout-bg: #F2F7FF;
+    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+  }
+  .ref-body {
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .ref-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .ref-header {
+    background-color: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid #F3F4F6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    min-height: 82px;
+  }
+  .ref-logo-box {
+    width: 64px;
+    height: 64px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .ref-nav-link {
+    font-size: 13px;
+    font-weight: 500;
+    color: #374151;
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .ref-nav-link:hover {
+    color: var(--ref-blue);
+  }
+  .ref-nav-link.active {
+    color: var(--ref-blue);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    text-decoration-thickness: 2px;
+  }
+  .ref-header-pill {
+    border: 1px solid #E5E7EB;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ref-blue);
     background-color: #FFFFFF;
-    border-bottom: 2px solid #FFDF00;
   }
-  .vendor-nav-btn {
-    color: #173A8A;
-    border: 1px solid #CFD9EE;
-    font-weight: 600;
+  .ref-logout-btn {
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
-  .vendor-nav-btn.active,
-  .vendor-nav-btn:hover {
-    background-color: #173A8A;
-    border-color: #173A8A;
+  .ref-logout-btn:hover {
+    background-color: #FEF2F2;
+    color: #B91C1C;
+  }
+  .ref-subbar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E5E7EB;
+  }
+  .ref-card {
+    background-color: var(--ref-card);
+    border: 1px solid var(--ref-border);
+    border-radius: 16px;
+    box-shadow: var(--ref-shadow);
+  }
+  .ref-eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ref-blue);
+  }
+  .ref-section-h {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--ref-blue);
+    line-height: 1.3;
+  }
+  .ref-badge-blue {
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid #DDE4F0;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .ref-badge-green {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #3BD984 0%, #0A9B4A 55%, #066B33 100%);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.4), 0 2px 6px rgba(0, 0, 0, 0.14);
+  }
+  .ref-readout {
+    border: 1.5px dashed var(--ref-green-deep);
+    background-color: var(--ref-readout-bg);
+    color: var(--ref-green-deep);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .ref-kpi-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #374151;
+  }
+  .ref-kpi-value {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .ref-field-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #374151;
+    margin-bottom: 6px;
+  }
+  .ref-field-input {
+    border: 1.5px solid var(--ref-border);
+    background-color: #FFFFFF;
+    color: var(--ref-text);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 13px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .ref-field-input:focus {
+    border-color: var(--ref-blue-deep);
+    box-shadow: 0 0 0 3px rgba(11, 61, 145, 0.14);
+  }
+  .ref-submit-btn {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #0B3D91 0%, #0A9B4A 100%);
+    border: none;
+    border-radius: 12px;
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 800;
+    box-shadow: 0 6px 16px rgba(11, 61, 145, 0.24);
+    transition: filter 0.15s ease, transform 0.12s ease;
+  }
+  .ref-submit-btn:hover {
+    filter: brightness(1.06);
     color: #FFFFFF;
   }
-  .vendor-card {
-    background-color: #FFFFFF;
-    border: 1px solid #DDE5F4;
-    border-radius: 12px;
-    box-shadow: 0 4px 12px rgba(23, 58, 138, 0.06);
-  }
-  .kpi-blue {
-    border-top: 4px solid #173A8A;
-  }
-  .kpi-yellow {
-    border-top: 4px solid #FFDF00;
-  }
-  .vendor-ad-banner {
-    background: linear-gradient(135deg, #173A8A 0%, #1F4DB5 100%);
+  .ref-pill-action {
+    border-radius: 999px;
+    background-color: var(--ref-blue);
     color: #FFFFFF;
-    border: 2px solid #FFDF00;
+    border: none;
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ref-pill-action:hover {
+    background-color: #083170;
+    color: #FFFFFF;
+  }
+  .ref-reset-btn {
+    border: 1.5px solid var(--ref-border);
+    background-color: #FFFFFF;
+    color: var(--ref-text);
     border-radius: 12px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .ref-reset-btn:hover {
+    background-color: #F8FAFC;
+    color: var(--ref-blue);
+  }
+  .ref-ad-slide {
+    background-color: #F8FAFC;
+    border: 1px solid #E5E7EB;
+    border-radius: 12px;
+  }
+  .ref-footer {
+    background-color: #FFFFFF;
+    border-top: 1px solid #E5E7EB;
+  }
+  .ref-footer-box {
+    border: 1px solid #F3F4F6;
+    border-radius: 16px;
+    background-color: rgba(249, 250, 251, 0.75);
+    padding: 12px 16px;
   }
 </style>
 
-<!-- Persistent Vendor Portal Navigation -->
-<div class="vendor-shell-bar py-2 shadow-sm">
-  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+<?php if ($hasCentralHeader): ?>
+<!-- Persistent Vendor Portal Navigation Bar (shown alongside Team A's main site header) -->
+<div class="ref-subbar py-2">
+  <div class="ref-container px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
-      <span class="badge" style="background-color:#173A8A; color:#FFDF00;">Vendor Code: <?php echo e($vendor['vendor_code']); ?></span>
+      <span class="ref-badge-blue">Vendor Code: <?php echo e($vendor['vendor_code']); ?></span>
       <span class="fw-semibold small text-dark text-break"><?php echo e($vendor['business_name']); ?></span>
     </div>
-    <div class="d-flex flex-wrap align-items-center gap-2">
-      <a href="dashboard.php" class="btn btn-sm vendor-nav-btn active">Dashboard</a>
-      <a href="members.php" class="btn btn-sm vendor-nav-btn">Members</a>
-      <a href="ledger.php" class="btn btn-sm vendor-nav-btn">Ledger</a>
-      <a href="reports.php" class="btn btn-sm vendor-nav-btn">Reports</a>
-      <a href="profile.php" class="btn btn-sm vendor-nav-btn">Profile</a>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <a href="dashboard.php" class="ref-nav-link active">Dashboard</a>
+      <a href="members.php" class="ref-nav-link">Members</a>
+      <a href="ledger.php" class="ref-nav-link">Ledger</a>
+      <a href="reports.php" class="ref-nav-link">Reports</a>
+      <a href="profile.php" class="ref-nav-link">Profile</a>
       <form method="post" action="logout.php" class="d-inline">
         <?php echo csrf_input(); ?>
-        <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold">Logout</button>
+        <button type="submit" class="ref-logout-btn">Logout</button>
       </form>
     </div>
   </div>
 </div>
+<?php endif; ?>
 
-<main class="container py-4 flex-grow-1">
-  <!-- Vendor Welcome Header -->
-  <div class="vendor-card p-3 p-md-4 mb-4">
+<main class="ref-container px-3 px-md-4 py-4 flex-grow-1">
+  <!-- Vendor Overview Header Card -->
+  <section class="ref-card p-3 p-md-4 mb-4">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
-      <div>
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-          <span class="badge" style="background-color:#173A8A; color:#FFDF00;">TEAM F &bull; AUTHORISED VENDOR</span>
-          <span class="badge bg-success">Approved &amp; Active</span>
+      <div class="min-w-0">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <span class="ref-badge-blue">TEAM F &bull; AUTHORISED VENDOR</span>
+          <span class="ref-badge-green">Approved &amp; Active</span>
         </div>
-        <h1 class="h4 fw-bold mb-1 text-break" style="color:#173A8A;"><?php echo e($vendor['business_name']); ?></h1>
-        <p class="small text-muted mb-0">
-          Contact: <strong><?php echo e($vendor['contact_person']); ?></strong> &bull;
-          Pincode: <strong><?php echo e($vendor['pincode']); ?></strong> &bull;
-          Code: <strong><?php echo e($vendor['vendor_code']); ?></strong>
+        <h1 class="ref-section-h mb-1 text-break" style="font-size:24px;"><?php echo e($vendor['business_name']); ?></h1>
+        <p class="mb-0" style="font-size:13px; color:var(--ref-muted);">
+          Contact: <strong style="color:var(--ref-text);"><?php echo e($vendor['contact_person']); ?></strong> &bull;
+          Pincode: <strong style="color:var(--ref-text);"><?php echo e($vendor['pincode']); ?></strong> &bull;
+          Code: <strong style="color:var(--ref-text);"><?php echo e($vendor['vendor_code']); ?></strong>
         </p>
       </div>
-      <div class="text-md-end">
-        <span class="badge bg-light text-dark border px-3 py-2">20% Verified Member Commission</span>
+      <div class="text-md-end flex-shrink-0">
+        <div class="ref-readout d-inline-block">20% Verified Member Commission</div>
       </div>
     </div>
-  </div>
+  </section>
 
   <!-- Central Advertisement Slider -->
-  <section class="vendor-ad-banner p-3 p-md-4 mb-4 shadow-sm" aria-label="Central Advertisement Slider">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-      <span class="badge" style="background-color:#FFDF00; color:#173A8A;">CENTRAL ADVERTISEMENT SLIDER</span>
-      <span class="small opacity-75">Aapla Sarthi Partner Updates</span>
+  <section class="ref-card p-3 p-md-4 mb-4" aria-label="Central Advertisement Slider">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <span class="ref-eyebrow">Central Advertisement Slider</span>
+      <span class="ref-badge-blue">Aapla Sarthi Partner Updates</span>
     </div>
 
     <?php if ($centralAds !== []):
@@ -415,20 +658,22 @@ if ($hasCentralHeader) {
               $slideInterval = max(2000, ((int) ($ad['sliding_interval_seconds'] ?? 5)) * 1000);
           ?>
             <div class="carousel-item <?php echo $idx === 0 ? 'active' : ''; ?>" data-bs-interval="<?php echo e((string) $slideInterval); ?>">
-              <div class="row align-items-center g-3">
-                <?php if ($adImg !== null): ?>
-                  <div class="col-md-4 text-center">
-                    <img src="<?php echo e($adImg); ?>" alt="<?php echo e($ad['title']); ?>" class="img-fluid rounded border border-warning" style="max-height:140px; object-fit:cover;">
-                  </div>
-                <?php endif; ?>
-                <div class="<?php echo $adImg !== null ? 'col-md-8' : 'col-12'; ?> min-w-0">
-                  <h2 class="h5 fw-bold mb-1 text-break" style="color:#FFDF00;"><?php echo e($ad['title']); ?></h2>
-                  <p class="small mb-2 text-break"><?php echo e($ad['description'] ?? ''); ?></p>
-                  <?php if ($adUrl !== null): ?>
-                    <a href="<?php echo e($adUrl); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm fw-bold" style="background-color:#FFDF00; color:#173A8A;">
-                      Open Link
-                    </a>
+              <div class="ref-ad-slide p-3">
+                <div class="row align-items-center g-3">
+                  <?php if ($adImg !== null): ?>
+                    <div class="col-md-4 text-center">
+                      <img src="<?php echo e($adImg); ?>" alt="<?php echo e($ad['title']); ?>" class="img-fluid rounded-3 border" style="max-height:150px; object-fit:cover;">
+                    </div>
                   <?php endif; ?>
+                  <div class="<?php echo $adImg !== null ? 'col-md-8' : 'col-12'; ?> min-w-0">
+                    <h2 class="fw-bold mb-1 text-break" style="font-size:16px; color:var(--ref-blue);"><?php echo e($ad['title']); ?></h2>
+                    <p class="mb-2 text-break" style="font-size:13px; color:#4B5563;"><?php echo e($ad['description'] ?? ''); ?></p>
+                    <?php if ($adUrl !== null): ?>
+                      <a href="<?php echo e($adUrl); ?>" target="_blank" rel="noopener noreferrer" class="ref-submit-btn d-inline-block text-decoration-none" style="padding:7px 16px; font-size:12px;">
+                        Open Link
+                      </a>
+                    <?php endif; ?>
+                  </div>
                 </div>
               </div>
             </div>
@@ -436,125 +681,130 @@ if ($hasCentralHeader) {
         </div>
         <?php if (count($centralAds) > 1): ?>
           <div class="d-flex justify-content-end gap-2 mt-2">
-            <button class="btn btn-sm btn-outline-warning" type="button" data-bs-target="#vendorCentralAdSlider" data-bs-slide="prev">Prev</button>
-            <button class="btn btn-sm btn-outline-warning" type="button" data-bs-target="#vendorCentralAdSlider" data-bs-slide="next">Next</button>
+            <button class="ref-reset-btn" style="padding:6px 14px; font-size:12px;" type="button" data-bs-target="#vendorCentralAdSlider" data-bs-slide="prev">Prev</button>
+            <button class="ref-reset-btn" style="padding:6px 14px; font-size:12px;" type="button" data-bs-target="#vendorCentralAdSlider" data-bs-slide="next">Next</button>
           </div>
         <?php endif; ?>
       </div>
     <?php else: ?>
-      <p class="small mb-0 opacity-75">No active advertisements are scheduled for the Vendor Dashboard slot yet.</p>
+      <div class="ref-ad-slide p-3 text-center" style="font-size:13px; color:var(--ref-muted);">
+        No active advertisements are scheduled for the Vendor Dashboard slot yet.
+      </div>
     <?php endif; ?>
   </section>
 
   <!-- 9 Live KPI Cards -->
   <section class="mb-4" aria-label="Nine Live Vendor KPIs">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-      <h2 class="h5 fw-bold mb-0" style="color:#173A8A;">Live Performance KPIs</h2>
-      <span class="small text-muted">Sourced directly from MySQL</span>
+    <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-3">
+      <div>
+        <div class="ref-eyebrow mb-1">Overview Metrics</div>
+        <h2 class="ref-section-h mb-0">Live Performance KPIs</h2>
+      </div>
+      <span style="font-size:12.5px; color:var(--ref-muted);">Sourced directly from MySQL</span>
     </div>
 
     <div class="row g-3">
       <!-- KPI 1: Daily Registered Members -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-blue p-3 h-100">
-          <div class="small text-muted fw-semibold">1. Daily Registered Members</div>
-          <div class="h3 fw-bold my-1" style="color:#173A8A;"><?php echo e((string) ((int) $memberKpis['daily_members'])); ?></div>
-          <div class="small text-muted">Registered today</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">1. Daily Registered Members</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['daily_members'])); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Registered today</div>
         </div>
       </div>
 
       <!-- KPI 2: Weekly Registered Members -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-blue p-3 h-100">
-          <div class="small text-muted fw-semibold">2. Weekly Registered Members</div>
-          <div class="h3 fw-bold my-1" style="color:#173A8A;"><?php echo e((string) ((int) $memberKpis['weekly_members'])); ?></div>
-          <div class="small text-muted">Current week</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">2. Weekly Registered Members</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['weekly_members'])); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Current week</div>
         </div>
       </div>
 
       <!-- KPI 3: Monthly Registered Members -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-blue p-3 h-100">
-          <div class="small text-muted fw-semibold">3. Monthly Registered Members</div>
-          <div class="h3 fw-bold my-1" style="color:#173A8A;"><?php echo e((string) ((int) $memberKpis['monthly_members'])); ?></div>
-          <div class="small text-muted">Current month</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">3. Monthly Registered Members</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['monthly_members'])); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Current month</div>
         </div>
       </div>
 
       <!-- KPI 4: Yearly Registered Members -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-blue p-3 h-100">
-          <div class="small text-muted fw-semibold">4. Yearly Registered Members</div>
-          <div class="h3 fw-bold my-1" style="color:#173A8A;"><?php echo e((string) ((int) $memberKpis['yearly_members'])); ?></div>
-          <div class="small text-muted">Current year</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">4. Yearly Registered Members</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['yearly_members'])); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Current year</div>
         </div>
       </div>
 
       <!-- KPI 5: Total Members -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-yellow p-3 h-100">
-          <div class="small text-muted fw-semibold">5. Total Members</div>
-          <div class="h3 fw-bold my-1" style="color:#173A8A;"><?php echo e((string) ((int) $memberKpis['total_members'])); ?></div>
-          <div class="small text-muted">All approved/active members</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">5. Total Members</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['total_members'])); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">All approved/active members</div>
         </div>
       </div>
 
       <!-- KPI 6: Total Member Registration Revenue -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-yellow p-3 h-100">
-          <div class="small text-muted fw-semibold">6. Total Member Registration Revenue</div>
-          <div class="h3 fw-bold my-1" style="color:#173A8A;">&#8377;<?php echo e(number_format($totalRevenue, 2)); ?></div>
-          <div class="small text-muted">Verified successful payments</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">6. Total Member Registration Revenue</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);">&#8377;<?php echo e(number_format($totalRevenue, 2)); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Verified successful payments</div>
         </div>
       </div>
 
       <!-- KPI 7: Total Commission -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-yellow p-3 h-100">
-          <div class="small text-muted fw-semibold">7. Total Commission</div>
-          <div class="h3 fw-bold text-success my-1">&#8377;<?php echo e(number_format($totalCommission, 2)); ?></div>
-          <div class="small text-muted">20% vendor share</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">7. Total Commission</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-green-deep);">&#8377;<?php echo e(number_format($totalCommission, 2)); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">20% vendor share</div>
         </div>
       </div>
 
       <!-- KPI 8: Commission Paid -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-blue p-3 h-100">
-          <div class="small text-muted fw-semibold">8. Commission Paid</div>
-          <div class="h3 fw-bold text-primary my-1">&#8377;<?php echo e(number_format($commissionPaid, 2)); ?></div>
-          <div class="small text-muted">Settled payout</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">8. Commission Paid</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);">&#8377;<?php echo e(number_format($commissionPaid, 2)); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Settled payout</div>
         </div>
       </div>
 
       <!-- KPI 9: Commission Pending -->
       <div class="col-12 col-sm-6 col-lg-4">
-        <div class="vendor-card kpi-blue p-3 h-100">
-          <div class="small text-muted fw-semibold">9. Commission Pending</div>
-          <div class="h3 fw-bold text-warning-emphasis my-1">&#8377;<?php echo e(number_format($commissionPending, 2)); ?></div>
-          <div class="small text-muted">Payable balance</div>
+        <div class="ref-card p-3 p-md-4 h-100">
+          <div class="ref-kpi-label">9. Commission Pending</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-green-deep);">&#8377;<?php echo e(number_format($commissionPending, 2)); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">Payable balance</div>
         </div>
       </div>
     </div>
   </section>
 
   <!-- Date Filter Bar for Visualizations -->
-  <div class="vendor-card p-3 mb-4">
+  <div class="ref-card p-3 p-md-4 mb-4">
     <?php if ($dateFilterError !== null): ?>
-      <div class="alert alert-warning py-2 small"><?php echo e($dateFilterError); ?></div>
+      <div class="alert alert-warning py-2 small mb-3"><?php echo e($dateFilterError); ?></div>
     <?php endif; ?>
-    <form method="get" action="dashboard.php" class="row g-2 align-items-end">
+    <form method="get" action="dashboard.php" class="row g-3 align-items-end">
       <div class="col-6 col-md-3">
-        <label for="from_date" class="form-label small fw-semibold mb-1">Chart From Date</label>
-        <input type="date" class="form-control form-control-sm" id="from_date" name="from_date" value="<?php echo e($rawFrom); ?>">
+        <label for="from_date" class="ref-field-label">Chart From Date</label>
+        <input type="date" class="ref-field-input" id="from_date" name="from_date" value="<?php echo e($rawFrom); ?>">
       </div>
       <div class="col-6 col-md-3">
-        <label for="to_date" class="form-label small fw-semibold mb-1">Chart To Date</label>
-        <input type="date" class="form-control form-control-sm" id="to_date" name="to_date" value="<?php echo e($rawTo); ?>">
+        <label for="to_date" class="ref-field-label">Chart To Date</label>
+        <input type="date" class="ref-field-input" id="to_date" name="to_date" value="<?php echo e($rawTo); ?>">
       </div>
-      <div class="col-12 col-md-6 d-flex flex-wrap gap-2">
-        <button type="submit" class="btn btn-sm text-white fw-semibold" style="background-color:#173A8A;">Filter Charts</button>
-        <a href="dashboard.php" class="btn btn-sm btn-outline-secondary">Reset</a>
-        <a href="ledger.php" class="btn btn-sm fw-semibold ms-md-auto" style="background-color:#FFDF00; color:#173A8A;">Open Full Ledger &rarr;</a>
+      <div class="col-12 col-md-6 d-flex flex-wrap align-items-center gap-2">
+        <button type="submit" class="ref-submit-btn">Filter Charts</button>
+        <a href="dashboard.php" class="ref-reset-btn">Reset</a>
+        <a href="ledger.php" class="ref-pill-action ms-md-auto">Open Full Ledger &rarr;</a>
       </div>
     </form>
   </div>
@@ -562,11 +812,11 @@ if ($hasCentralHeader) {
   <!-- Dashboard Visualizations -->
   <section class="row g-3" aria-label="Dashboard Visualizations">
     <div class="col-12 col-lg-7">
-      <div class="vendor-card p-3 p-md-4 h-100">
-        <h3 class="h6 fw-bold mb-1" style="color:#173A8A;">Monthly Member Registrations &amp; Revenue</h3>
-        <p class="small text-muted mb-3">Live trend from successful registrations linked to your Vendor ID</p>
+      <div class="ref-card p-3 p-md-4 h-100">
+        <h3 class="fw-extrabold mb-1" style="font-size:17px; color:var(--ref-blue); font-weight:800;">Monthly Member Registrations &amp; Revenue</h3>
+        <p class="mb-3" style="font-size:12.5px; color:var(--ref-muted);">Live trend from successful registrations linked to your Vendor ID</p>
         <?php if ($trendRows === []): ?>
-          <div class="text-center text-muted py-5 small border rounded bg-light">
+          <div class="ref-ad-slide text-center py-5" style="font-size:13px; color:var(--ref-muted);">
             No successful member registrations found for this period.
           </div>
         <?php else: ?>
@@ -578,11 +828,11 @@ if ($hasCentralHeader) {
     </div>
 
     <div class="col-12 col-lg-5 d-flex flex-column gap-3">
-      <div class="vendor-card p-3 p-md-4">
-        <h3 class="h6 fw-bold mb-1" style="color:#173A8A;">Card Mix Breakdown</h3>
-        <p class="small text-muted mb-3">Health Card (H) vs. Gold Card (G)</p>
+      <div class="ref-card p-3 p-md-4">
+        <h3 class="mb-1" style="font-size:17px; color:var(--ref-blue); font-weight:800;">Card Mix Breakdown</h3>
+        <p class="mb-3" style="font-size:12.5px; color:var(--ref-muted);">Health Card (H) vs. Gold Card (G)</p>
         <?php if (($cardCounts['health'] + $cardCounts['gold'] + $cardCounts['none']) === 0): ?>
-          <div class="text-center text-muted py-4 small border rounded bg-light">
+          <div class="ref-ad-slide text-center py-4" style="font-size:13px; color:var(--ref-muted);">
             No card registrations recorded yet.
           </div>
         <?php else: ?>
@@ -592,17 +842,17 @@ if ($hasCentralHeader) {
         <?php endif; ?>
       </div>
 
-      <div class="vendor-card p-3 p-md-4">
+      <div class="ref-card p-3 p-md-4">
         <div class="d-flex justify-content-between align-items-center mb-2">
-          <h3 class="h6 fw-bold mb-0" style="color:#173A8A;">Commission Settlement Progress</h3>
-          <span class="badge" style="background-color:#FFDF00; color:#173A8A;"><?php echo e((string) $paidSharePercent); ?>% Paid</span>
+          <h3 class="mb-0" style="font-size:16px; color:var(--ref-blue); font-weight:800;">Commission Settlement Progress</h3>
+          <span class="ref-badge-blue"><?php echo e((string) $paidSharePercent); ?>% Paid</span>
         </div>
-        <div class="progress mb-2" style="height:14px;" role="progressbar" aria-valuenow="<?php echo e((string) $paidSharePercent); ?>" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-bar" style="width: <?php echo e((string) $paidSharePercent); ?>%; background-color:#173A8A;"></div>
+        <div class="progress mb-2" style="height:12px; border-radius:999px; background-color:#EEF4FF;" role="progressbar" aria-valuenow="<?php echo e((string) $paidSharePercent); ?>" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-bar" style="width: <?php echo e((string) $paidSharePercent); ?>%; background:linear-gradient(90deg, #0B3D91 0%, #0A9B4A 100%); border-radius:999px;"></div>
         </div>
-        <div class="d-flex justify-content-between small text-muted">
-          <span>Paid: &#8377;<?php echo e(number_format($commissionPaid, 2)); ?></span>
-          <span>Pending: &#8377;<?php echo e(number_format($commissionPending, 2)); ?></span>
+        <div class="d-flex justify-content-between" style="font-size:12.5px; color:var(--ref-muted); font-variant-numeric:tabular-nums;">
+          <span>Paid: <strong style="color:var(--ref-text);">&#8377;<?php echo e(number_format($commissionPaid, 2)); ?></strong></span>
+          <span>Pending: <strong style="color:var(--ref-green-deep);">&#8377;<?php echo e(number_format($commissionPending, 2)); ?></strong></span>
         </div>
       </div>
     </div>
@@ -632,7 +882,7 @@ if ($hasCentralHeader) {
           {
             label: 'Registered Members',
             data: trendData.map(function (d) { return d.count; }),
-            backgroundColor: '#173A8A',
+            backgroundColor: '#0A3D8F',
             borderRadius: 6,
             yAxisID: 'y'
           },
@@ -640,8 +890,8 @@ if ($hasCentralHeader) {
             label: 'Revenue (INR)',
             data: trendData.map(function (d) { return d.revenue; }),
             type: 'line',
-            borderColor: '#FFDF00',
-            backgroundColor: '#FFDF00',
+            borderColor: '#0A9B4A',
+            backgroundColor: '#0A9B4A',
             borderWidth: 3,
             tension: 0.25,
             yAxisID: 'y1'
@@ -672,7 +922,7 @@ if ($hasCentralHeader) {
         labels: ['Health Card (H)', 'Gold Card (G)', 'Free Awareness'],
         datasets: [{
           data: cardCounts,
-          backgroundColor: ['#173A8A', '#FFDF00', '#6C757D'],
+          backgroundColor: ['#0A3D8F', '#D4A017', '#0A9B4A'],
           borderWidth: 1
         }]
       },
@@ -690,10 +940,31 @@ if ($hasCentralFooter) {
     require_once $centralFooter;
 } else {
     ?>
-<footer class="py-3 mt-4 text-white" style="background-color:#173A8A; border-top:4px solid #FFDF00;">
-  <div class="container d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 small">
-    <div><strong>Aapla Sarthi</strong> &bull; One Card, Multiple Benefits &mdash; Har Kadam Aapke Saath</div>
-    <div>Authorised Vendor Portal (Team F)</div>
+<footer class="ref-footer mt-4">
+  <div class="ref-container px-3 px-md-4 py-4">
+    <div class="row g-3">
+      <div class="col-12 col-md-4">
+        <a href="members.php" class="ref-footer-box d-flex justify-content-between align-items-center text-decoration-none">
+          <span class="fw-bold" style="font-size:12.5px; color:var(--ref-blue);">Registered Members</span>
+          <span class="rounded-circle border bg-white d-inline-flex align-items-center justify-content-center" style="width:24px; height:24px; font-size:14px; color:#6B7280;">&rarr;</span>
+        </a>
+      </div>
+      <div class="col-12 col-md-4">
+        <a href="ledger.php" class="ref-footer-box d-flex justify-content-between align-items-center text-decoration-none">
+          <span class="fw-bold" style="font-size:12.5px; color:var(--ref-blue);">12-Column Vendor Ledger</span>
+          <span class="rounded-circle border bg-white d-inline-flex align-items-center justify-content-center" style="width:24px; height:24px; font-size:14px; color:#6B7280;">&rarr;</span>
+        </a>
+      </div>
+      <div class="col-12 col-md-4">
+        <a href="reports.php" class="ref-footer-box d-flex justify-content-between align-items-center text-decoration-none">
+          <span class="fw-bold" style="font-size:12.5px; color:var(--ref-blue);">Date-Wise Reports</span>
+          <span class="rounded-circle border bg-white d-inline-flex align-items-center justify-content-center" style="width:24px; height:24px; font-size:14px; color:#6B7280;">&rarr;</span>
+        </a>
+      </div>
+    </div>
+    <div class="mt-3 pt-3 border-top text-center" style="font-size:11px; color:#9CA3AF;">
+      &copy; 2026 Aapla Sarthi - We Believe in Humanity &bull; &#x0928;&#x094B;&#x0902;&#x0926;&#x0923;&#x0940; &#x0915;&#x094D;&#x0930;.: MH-18-0002258 &bull; Authorised Vendor Portal
+    </div>
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
