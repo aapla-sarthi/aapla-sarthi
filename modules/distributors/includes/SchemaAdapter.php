@@ -33,7 +33,7 @@ final class SchemaAdapter
     /** @var array<string, bool> */
     private array $tableCache = [];
 
-    /** @var array<string, array<string, array{nullable: bool, type: string}>> */
+    /** @var array<string, array<string, array{nullable: bool, type: string, column_type: string}>> */
     private array $columnCache = [];
 
     public function __construct(PDO $pdo)
@@ -61,7 +61,7 @@ final class SchemaAdapter
     }
 
     /**
-     * @return array<string, array{nullable: bool, type: string}>
+     * @return array<string, array{nullable: bool, type: string, column_type: string}>
      */
     public function getColumns(string $table): array
     {
@@ -73,7 +73,7 @@ final class SchemaAdapter
         }
 
         $stmt = $this->pdo->prepare(
-            'SELECT COLUMN_NAME, IS_NULLABLE, DATA_TYPE
+            'SELECT COLUMN_NAME, IS_NULLABLE, DATA_TYPE, COLUMN_TYPE
              FROM information_schema.COLUMNS
              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
         );
@@ -81,13 +81,33 @@ final class SchemaAdapter
         $cols = [];
         foreach ($stmt->fetchAll() as $row) {
             $cols[(string) $row['COLUMN_NAME']] = [
-                'nullable' => strtoupper((string) $row['IS_NULLABLE']) === 'YES',
-                'type'     => strtolower((string) $row['DATA_TYPE']),
+                'nullable'    => strtoupper((string) $row['IS_NULLABLE']) === 'YES',
+                'type'        => strtolower((string) $row['DATA_TYPE']),
+                'column_type' => strtolower((string) $row['COLUMN_TYPE']),
             ];
         }
         $this->columnCache[$table] = $cols;
 
         return $cols;
+    }
+
+    /**
+     * Return allowed ENUM values for a column, or [] if unavailable/non-ENUM.
+     *
+     * @return list<string>
+     */
+    public function enumValues(string $table, string $column): array
+    {
+        $cols = $this->getColumns($table);
+        $colType = $cols[$column]['column_type'] ?? '';
+        if (!str_starts_with($colType, 'enum(')) {
+            return [];
+        }
+        if (!preg_match_all("/'((?:[^'\\\\]|\\\\.)*)'/", $colType, $m)) {
+            return [];
+        }
+
+        return array_map(static fn (string $v): string => str_replace(["\\'", "\\\\"], ["'", "\\"], $v), $m[1]);
     }
 
     public function hasColumn(string $table, string $column): bool

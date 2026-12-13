@@ -444,7 +444,18 @@ function dist_admin_transition(PDO $pdo, int $distId, string $action, int $admin
         $pdo->prepare('UPDATE distributors SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
 
         if ($map['has_user_id'] && !empty($raw['user_id']) && $schema->hasTable('users')) {
-            $uStatus = $target === 'approved' ? 'active' : ($target === 'suspended' ? 'suspended' : 'rejected');
+            $userStatusEnum = $schema->enumValues('users', 'status');
+            if ($target === 'approved') {
+                $uStatus = 'active';
+            } elseif ($target === 'suspended') {
+                $uStatus = ($userStatusEnum === [] || in_array('suspended', $userStatusEnum, true))
+                    ? 'suspended'
+                    : (in_array('blocked', $userStatusEnum, true) ? 'blocked' : 'inactive');
+            } else {
+                $uStatus = ($userStatusEnum === [] || in_array('rejected', $userStatusEnum, true))
+                    ? 'rejected'
+                    : 'inactive';
+            }
             $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$uStatus, (int) $raw['user_id']]);
         }
 
@@ -459,6 +470,27 @@ function dist_admin_transition(PDO $pdo, int $distId, string $action, int $admin
         }
         throw $e;
     }
+}
+
+/**
+ * Update password hash (and optional status) while respecting optional lockout columns.
+ */
+function dist_update_user_password(PDO $pdo, int $userId, string $hash, ?string $status, SchemaAdapter $schema): void
+{
+    $sets = ['password_hash = ?'];
+    $params = [$hash];
+    if ($status !== null) {
+        $sets[] = 'status = ?';
+        $params[] = $status;
+    }
+    if ($schema->hasColumn('users', 'failed_logins')) {
+        $sets[] = 'failed_logins = 0';
+    }
+    if ($schema->hasColumn('users', 'locked_until')) {
+        $sets[] = 'locked_until = NULL';
+    }
+    $params[] = $userId;
+    $pdo->prepare('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
 }
 
 /**
@@ -513,11 +545,7 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
         }
 
         $hash = password_hash($newPassword, PASSWORD_DEFAULT);
-        $pdo->prepare(
-            "UPDATE users
-             SET password_hash = ?, status = 'active', failed_logins = 0, locked_until = NULL
-             WHERE id = ?"
-        )->execute([$hash, (int) $tok['user_id']]);
+        dist_update_user_password($pdo, (int) $tok['user_id'], $hash, 'active', $schema);
 
         $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')->execute([(int) $tok['id']]);
 
@@ -579,8 +607,7 @@ function dist_change_password(
         }
 
         $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
-        $pdo->prepare('UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?')
-            ->execute([$newHash, $userId]);
+        dist_update_user_password($pdo, $userId, $newHash, null, $schema);
 
         if ($schema->hasTable('distributor_tokens')) {
             $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
@@ -1185,6 +1212,14 @@ function dist_admin_transition_commission(
         if (!CommissionCalculator::canTransition($current, $nextStatus)) {
             throw new RuntimeException("Transition {$current} -> {$nextStatus} is not permitted.");
         }
+        $allowedStatusEnum = $schema ? $schema->enumValues('commission_ledger', 'status') : [];
+        if ($allowedStatusEnum !== [] && !in_array($nextStatus, $allowedStatusEnum, true)) {
+            throw new RuntimeException(
+                "Active database commission_ledger.status does not yet support '{$nextStatus}' (supported: "
+                . implode(', ', $allowedStatusEnum)
+                . ').'
+            );
+        }
 
         $commPaise = CommissionCalculator::rupeesToPaise((string) $row['commission_amount']);
         $paidPaise = CommissionCalculator::rupeesToPaise((string) $row['paid_amount']);
@@ -1218,7 +1253,8 @@ function dist_admin_transition_commission(
             }
             $payoutDateSql = ', payout_date = NOW()';
         } elseif ($nextStatus === CommissionCalculator::STATUS_REVERSED) {
-            $payStatus    = 'reversed';
+            $payEnum = $schema ? $schema->enumValues('commission_ledger', 'payment_status') : [];
+            $payStatus    = ($payEnum === [] || in_array('reversed', $payEnum, true)) ? 'reversed' : 'cancelled';
             $pendingPaise = 0;
         } elseif ($nextStatus === CommissionCalculator::STATUS_CANCELLED) {
             $payStatus    = 'cancelled';

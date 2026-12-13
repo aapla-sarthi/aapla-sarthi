@@ -22,24 +22,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = dist_post('username');
     $password = (string) ($_POST['password'] ?? '');
 
-    if ($distSchema->userSchemaMode() !== 'admin_draft') {
-        $error = 'Admin users table requires password_hash and role columns.';
+    $userMode = $distSchema->userSchemaMode();
+    if (!in_array($userMode, ['admin_draft', 'rbac_tables'], true)) {
+        $error = 'Admin authentication schema is pending database setup (users.password_hash missing).';
     } else {
-        $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? AND role = 'admin' LIMIT 1");
-        $stmt->execute([$username]);
+        $hasLockoutCols = $distSchema->hasColumn('users', 'failed_logins') && $distSchema->hasColumn('users', 'locked_until');
+        if ($userMode === 'rbac_tables') {
+            $stmt = $pdo->prepare(
+                "SELECT u.*
+                 FROM users u
+                 INNER JOIN user_roles ur ON ur.user_id = u.id
+                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin'
+                 WHERE (u.email = ? OR u.mobile = ?)
+                 LIMIT 1"
+            );
+            $stmt->execute([strtolower($username), $username]);
+        } else {
+            $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? AND role = 'admin' LIMIT 1");
+            $stmt->execute([$username]);
+        }
         $user = $stmt->fetch();
 
-        $locked = $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time();
+        $locked = $hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time();
         if ($locked) {
             $error = 'Too many failed attempts. Try again after ' . DIST_LOCK_MINUTES . ' minutes.';
-        } elseif ($user && strtolower((string) $user['status']) === 'active' && password_verify($password, (string) $user['password_hash'])) {
-            $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = NOW() WHERE id = ?')
-                ->execute([(int) $user['id']]);
-            session_regenerate_id(true);
+        } elseif ($user && strtolower((string) $user['status']) === 'active' && !empty($user['password_hash']) && password_verify($password, (string) $user['password_hash'])) {
+            $updSets = [];
+            if ($hasLockoutCols) {
+                $updSets[] = 'failed_logins = 0';
+                $updSets[] = 'locked_until = NULL';
+            }
+            if ($distSchema->hasColumn('users', 'last_login_at')) {
+                $updSets[] = 'last_login_at = NOW()';
+            }
+            if ($updSets !== []) {
+                $pdo->prepare('UPDATE users SET ' . implode(', ', $updSets) . ' WHERE id = ?')
+                    ->execute([(int) $user['id']]);
+            }
+
+            $displayName = (string) ($user['name'] ?? $user['email'] ?? $user['username'] ?? 'Admin');
+            if (function_exists('establish_authenticated_session')) {
+                establish_authenticated_session([
+                    'id'           => (int) $user['id'],
+                    'role'         => 'admin',
+                    'display_name' => $displayName,
+                    'status'       => 'active',
+                ]);
+            } else {
+                session_regenerate_id(true);
+            }
             $_SESSION['admin'] = [
                 'id'       => (int) $user['id'],
-                'name'     => (string) $user['name'],
-                'username' => (string) $user['username'],
+                'name'     => $displayName,
+                'username' => (string) ($user['username'] ?? $user['email'] ?? ''),
             ];
             $_SESSION['admin_last_seen'] = time();
             unset($_SESSION['_dist_csrf']);
@@ -48,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             if (!$user) {
                 password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
-            } else {
+            } elseif ($hasLockoutCols) {
                 $fails = (int) ($user['failed_logins'] ?? 0) + 1;
                 $lockUntil = $fails >= DIST_MAX_FAILED_LOGINS
                     ? date('Y-m-d H:i:s', time() + DIST_LOCK_MINUTES * 60)
@@ -56,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
                     ->execute([$lockUntil ? 0 : $fails, $lockUntil, (int) $user['id']]);
             }
-            $error = 'Invalid admin username or password.';
+            $error = 'Invalid admin username/email or password.';
         }
     }
 }
@@ -78,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php if ($error !== ''): ?><div class="alert alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
     <form method="post" action="login.php" autocomplete="off">
       <?= dist_csrf_field() ?>
-      <label for="username">Admin Username</label>
+      <label for="username">Admin Username or Email</label>
       <input id="username" name="username" type="text" required autofocus value="<?= e($username) ?>">
       <label for="password">Password</label>
       <input id="password" name="password" type="password" required autocomplete="current-password">

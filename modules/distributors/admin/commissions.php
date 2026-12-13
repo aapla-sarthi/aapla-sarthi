@@ -44,24 +44,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $pendingPayments = [];
-if ($distSchema->hasTable('payments') && $distSchema->hasColumn('payments', 'distributor_id')) {
-    $hasVenDist = $distSchema->hasTable('vendors') && $distSchema->hasColumn('vendors', 'distributor_id');
-    $venJoin = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = p.vendor_id' : '';
-    $distMatch = $hasVenDist ? 'COALESCE(p.distributor_id, v.distributor_id)' : 'p.distributor_id';
-    $pendingPayments = $pdo->query(
-        "SELECT p.id, p.registration_type, p.amount, p.commissionable_amount, p.gateway_transaction_id, p.payment_date,
-                d.distributor_code
-         FROM payments p
-         {$venJoin}
-         INNER JOIN distributors d ON d.id = {$distMatch}
-         LEFT JOIN commission_ledger cl ON cl.source_payment_id = p.id AND cl.recipient_type = 'distributor'
-         WHERE p.status = 'successful'
-           AND p.verification_status = 'verified'
-           AND cl.id IS NULL
-         ORDER BY p.id DESC
-         LIMIT 50"
-    )->fetchAll();
+if ($distSchema->hasTable('payments')) {
+    $hasPayDist   = $distSchema->hasColumn('payments', 'distributor_id');
+    $hasRegType   = $distSchema->hasColumn('payments', 'registration_type');
+    $hasCommAmt   = $distSchema->hasColumn('payments', 'commissionable_amount');
+    $regTypeExpr  = $hasRegType ? 'p.registration_type' : "'member_registration' AS registration_type";
+    $commAmtExpr  = $hasCommAmt ? 'p.commissionable_amount' : 'p.amount AS commissionable_amount';
+    $dateExpr     = $distSchema->hasColumn('payments', 'payment_date') ? 'p.payment_date' : 'p.created_at AS payment_date';
+
+    if ($hasPayDist) {
+        $hasVenDist = $distSchema->hasTable('vendors') && $distSchema->hasColumn('vendors', 'distributor_id');
+        $venJoin = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = p.vendor_id' : '';
+        $distMatch = $hasVenDist ? 'COALESCE(p.distributor_id, v.distributor_id)' : 'p.distributor_id';
+        $pendingPayments = $pdo->query(
+            "SELECT p.id, {$regTypeExpr}, p.amount, {$commAmtExpr}, p.gateway_transaction_id, {$dateExpr},
+                    d.distributor_code
+             FROM payments p
+             {$venJoin}
+             INNER JOIN distributors d ON d.id = {$distMatch}
+             LEFT JOIN commission_ledger cl ON cl.source_payment_id = p.id AND cl.recipient_type = 'distributor'
+             WHERE p.status = 'successful'
+               AND p.verification_status = 'verified'
+               AND cl.id IS NULL
+             ORDER BY p.id DESC
+             LIMIT 50"
+        )->fetchAll();
+    } elseif ($distSchema->hasTable('member_registrations') && $distSchema->hasColumn('member_registrations', 'distributor_id')) {
+        $hasVenDist = $distSchema->hasTable('vendors') && $distSchema->hasColumn('vendors', 'distributor_id');
+        $venJoin = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = mr.vendor_id' : '';
+        $distMatch = $hasVenDist ? 'COALESCE(mr.distributor_id, v.distributor_id)' : 'mr.distributor_id';
+        $pendingPayments = $pdo->query(
+            "SELECT p.id, {$regTypeExpr}, p.amount, {$commAmtExpr}, p.gateway_transaction_id, {$dateExpr},
+                    d.distributor_code
+             FROM payments p
+             INNER JOIN member_registrations mr ON mr.id = p.registration_id
+             {$venJoin}
+             INNER JOIN distributors d ON d.id = {$distMatch}
+             LEFT JOIN commission_ledger cl ON cl.source_payment_id = p.id AND cl.recipient_type = 'distributor'
+             WHERE p.status = 'successful'
+               AND p.verification_status = 'verified'
+               AND cl.id IS NULL
+             ORDER BY p.id DESC
+             LIMIT 50"
+        )->fetchAll();
+    }
 }
+
+$ledgerStatusEnum = $distSchema->enumValues('commission_ledger', 'status');
 
 $ledgerRows = [];
 if ($distSchema->hasTable('commission_ledger')) {
@@ -86,6 +115,12 @@ dist_render_admin_top('Distributor Commissions & Settlements', 'commissions', $a
     <strong>Vendor <?= e($rates['vendor_member_registration']) ?>%</strong>.
     Only server-verified successful payments can generate commissions.
   </p>
+  <?php if ($ledgerStatusEnum !== [] && !in_array('payable', $ledgerStatusEnum, true)): ?>
+    <div class="alert alert-info" role="status">
+      Central database compatibility notice: current <code>commission_ledger.status</code> supports
+      <code><?= e(implode(', ', $ledgerStatusEnum)) ?></code> (<code>payable</code> and <code>reversed</code> are disabled until added to central schema).
+    </div>
+  <?php endif; ?>
 </section>
 
 <section class="card">
@@ -144,6 +179,9 @@ dist_render_admin_top('Distributor Commissions & Settlements', 'commissions', $a
             <?php
               $curr = (string) $row['status'];
               $allowedNext = CommissionCalculator::ALLOWED_TRANSITIONS[$curr] ?? [];
+              if ($ledgerStatusEnum !== []) {
+                  $allowedNext = array_values(array_intersect($allowedNext, $ledgerStatusEnum));
+              }
             ?>
             <tr>
               <td>#<?= (int) $row['id'] ?></td>

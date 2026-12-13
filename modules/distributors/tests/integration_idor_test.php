@@ -51,8 +51,23 @@ if ($schemaSql === false) {
     exit(2);
 }
 
-if (!$distSchema->hasTable('distributors')) {
-    foreach (array_filter(array_map('trim', explode(';', $schemaSql))) as $stmtSql) {
+if (
+    !$distSchema->hasTable('distributors')
+    || !$distSchema->hasTable('distributor_tokens')
+    || !$distSchema->hasTable('admin_activity_logs')
+    || !$distSchema->hasColumn('distributors', 'full_name')
+) {
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    $existingTables = $pdo->query(
+        'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()'
+    )->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($existingTables as $tbl) {
+        $pdo->exec('DROP TABLE IF EXISTS `' . str_replace('`', '``', (string) $tbl) . '`');
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+
+    $cleanSchemaSql = preg_replace('/^\s*--.*$/m', '', $schemaSql) ?? $schemaSql;
+    foreach (array_filter(array_map('trim', explode(';', $cleanSchemaSql))) as $stmtSql) {
         if ($stmtSql !== '') {
             $pdo->exec($stmtSql);
         }
