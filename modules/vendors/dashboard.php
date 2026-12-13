@@ -180,7 +180,9 @@ $trendStmt = $pdo->prepare(
        COUNT(*) AS reg_count,
        COALESCE(SUM(mr.amount), 0.00) AS reg_revenue
      FROM member_registrations mr
+     INNER JOIN members m ON m.id = mr.member_id
      WHERE ' . implode(' AND ', $trendConditions) . '
+       AND m.status IN ("approved", "active")
      GROUP BY DATE_FORMAT(mr.registration_date, "%Y-%m"), DATE_FORMAT(mr.registration_date, "%b %Y")
      ORDER BY ym ASC
      LIMIT 12'
@@ -209,7 +211,9 @@ $cardDistStmt = $pdo->prepare(
        COUNT(*) AS card_count,
        COALESCE(SUM(mr.amount), 0.00) AS card_revenue
      FROM member_registrations mr
+     INNER JOIN members m ON m.id = mr.member_id
      WHERE ' . implode(' AND ', $cardConditions) . '
+       AND m.status IN ("approved", "active")
      GROUP BY mr.card_type'
 );
 $cardDistStmt->execute($cardParams);
@@ -353,9 +357,9 @@ if ($hasCentralHeader) {
 <!-- Persistent Vendor Portal Navigation -->
 <div class="vendor-shell-bar py-2 shadow-sm">
   <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <div class="d-flex flex-wrap align-items-center gap-2">
+    <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
       <span class="badge" style="background-color:#173A8A; color:#FFDF00;">Vendor Code: <?php echo e($vendor['vendor_code']); ?></span>
-      <span class="fw-semibold small text-dark"><?php echo e($vendor['business_name']); ?></span>
+      <span class="fw-semibold small text-dark text-break"><?php echo e($vendor['business_name']); ?></span>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
       <a href="dashboard.php" class="btn btn-sm vendor-nav-btn active">Dashboard</a>
@@ -380,7 +384,7 @@ if ($hasCentralHeader) {
           <span class="badge" style="background-color:#173A8A; color:#FFDF00;">TEAM F &bull; AUTHORISED VENDOR</span>
           <span class="badge bg-success">Approved &amp; Active</span>
         </div>
-        <h1 class="h4 fw-bold mb-1" style="color:#173A8A;"><?php echo e($vendor['business_name']); ?></h1>
+        <h1 class="h4 fw-bold mb-1 text-break" style="color:#173A8A;"><?php echo e($vendor['business_name']); ?></h1>
         <p class="small text-muted mb-0">
           Contact: <strong><?php echo e($vendor['contact_person']); ?></strong> &bull;
           Pincode: <strong><?php echo e($vendor['pincode']); ?></strong> &bull;
@@ -395,7 +399,7 @@ if ($hasCentralHeader) {
 
   <!-- Central Advertisement Slider -->
   <section class="vendor-ad-banner p-3 p-md-4 mb-4 shadow-sm" aria-label="Central Advertisement Slider">
-    <div class="d-flex justify-content-between align-items-center mb-2">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
       <span class="badge" style="background-color:#FFDF00; color:#173A8A;">CENTRAL ADVERTISEMENT SLIDER</span>
       <span class="small opacity-75">Aapla Sarthi Partner Updates</span>
     </div>
@@ -417,9 +421,9 @@ if ($hasCentralHeader) {
                     <img src="<?php echo e($adImg); ?>" alt="<?php echo e($ad['title']); ?>" class="img-fluid rounded border border-warning" style="max-height:140px; object-fit:cover;">
                   </div>
                 <?php endif; ?>
-                <div class="<?php echo $adImg !== null ? 'col-md-8' : 'col-12'; ?>">
-                  <h2 class="h5 fw-bold mb-1" style="color:#FFDF00;"><?php echo e($ad['title']); ?></h2>
-                  <p class="small mb-2"><?php echo e($ad['description'] ?? ''); ?></p>
+                <div class="<?php echo $adImg !== null ? 'col-md-8' : 'col-12'; ?> min-w-0">
+                  <h2 class="h5 fw-bold mb-1 text-break" style="color:#FFDF00;"><?php echo e($ad['title']); ?></h2>
+                  <p class="small mb-2 text-break"><?php echo e($ad['description'] ?? ''); ?></p>
                   <?php if ($adUrl !== null): ?>
                     <a href="<?php echo e($adUrl); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm fw-bold" style="background-color:#FFDF00; color:#173A8A;">
                       Open Link
@@ -444,7 +448,7 @@ if ($hasCentralHeader) {
 
   <!-- 9 Live KPI Cards -->
   <section class="mb-4" aria-label="Nine Live Vendor KPIs">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <h2 class="h5 fw-bold mb-0" style="color:#173A8A;">Live Performance KPIs</h2>
       <span class="small text-muted">Sourced directly from MySQL</span>
     </div>
@@ -648,8 +652,8 @@ if ($hasCentralHeader) {
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          y: { beginAtZero: true, ticks: { precision: 0 } },
-          y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false } }
+          y: { beginAtZero: true, grace: '15%', ticks: { precision: 0 } },
+          y1: { beginAtZero: true, grace: '15%', position: 'right', grid: { drawOnChartArea: false } }
         }
       }
     });
