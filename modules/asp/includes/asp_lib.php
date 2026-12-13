@@ -10,25 +10,60 @@
  */
 declare(strict_types=1);
 
-const ASP_ALLOWED_STATUSES = ['pending', 'approved', 'rejected', 'suspended', 'cancelled'];
+const ASP_ALLOWED_STATUSES = ['pending', 'approved', 'rejected', 'suspended'];
 
 const ASP_TRANSITIONS = [
     'approve'    => [['pending', 'rejected'], 'approved'],
     'reject'     => [['pending'], 'rejected'],
     'suspend'    => [['approved'], 'suspended'],
-    'reactivate' => [['suspended', 'cancelled'], 'approved'],
+    'reactivate' => [['suspended'], 'approved'],
 ];
+
+function asp_status_sql(string $alias = 'sp'): string
+{
+    return "CASE WHEN {$alias}.approval_status = 'approved' AND {$alias}.activation_status <> 'active'
+                 THEN 'suspended' ELSE {$alias}.approval_status END";
+}
+
+function asp_provider_status(array $provider): string
+{
+    if (($provider['approval_status'] ?? '') === 'approved'
+        && ($provider['activation_status'] ?? '') !== 'active') {
+        return 'suspended';
+    }
+    return (string) ($provider['approval_status'] ?? 'pending');
+}
 
 /**
  * Fetches categories for dropdowns/filters.
  */
 function asp_get_categories(PDO $pdo, bool $activeOnly = true): array
 {
-    $sql = 'SELECT id, name, cat_group, sort_order, is_active
-            FROM business_categories'
-         . ($activeOnly ? ' WHERE is_active = 1' : '')
-         . ' ORDER BY cat_group ASC, sort_order ASC, name ASC';
+    $sql = "SELECT c.id, c.name,
+                   CASE WHEN LOWER(parent.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
+                   c.sort_order, c.is_active
+            FROM business_categories c
+            JOIN business_categories parent ON parent.id = c.parent_id
+            WHERE parent.parent_id IS NULL
+              AND LOWER(parent.name) IN ('healthcare', 'general business')"
+         . ($activeOnly ? ' AND c.is_active = 1 AND parent.is_active = 1' : '')
+         . ' ORDER BY cat_group ASC, c.sort_order ASC, c.name ASC';
     return $pdo->query($sql)->fetchAll();
+}
+
+function asp_category_group_parent_id(PDO $pdo, string $group): int
+{
+    $parentName = $group === 'healthcare' ? 'Healthcare' : 'General Business';
+    $stmt = $pdo->prepare(
+        'SELECT id FROM business_categories
+         WHERE parent_id IS NULL AND LOWER(name) = LOWER(?) AND is_active = 1 LIMIT 1'
+    );
+    $stmt->execute([$parentName]);
+    $id = (int) $stmt->fetchColumn();
+    if ($id <= 0) {
+        throw new RuntimeException("The active {$parentName} parent category is missing. Run Team G's database seed first.");
+    }
+    return $id;
 }
 
 /**
@@ -36,10 +71,14 @@ function asp_get_categories(PDO $pdo, bool $activeOnly = true): array
  */
 function asp_get_subcategories_grouped(PDO $pdo, bool $activeOnly = true): array
 {
-    $sql = 'SELECT id, category_id, name, sort_order, is_active
-            FROM business_subcategories'
-         . ($activeOnly ? ' WHERE is_active = 1' : '')
-         . ' ORDER BY sort_order ASC, name ASC';
+    $sql = "SELECT sub.id, sub.parent_id AS category_id, sub.name, sub.sort_order, sub.is_active
+            FROM business_categories sub
+            JOIN business_categories category ON category.id = sub.parent_id
+            JOIN business_categories parent ON parent.id = category.parent_id
+            WHERE parent.parent_id IS NULL
+              AND LOWER(parent.name) IN ('healthcare', 'general business')"
+         . ($activeOnly ? ' AND sub.is_active = 1 AND category.is_active = 1 AND parent.is_active = 1' : '')
+         . ' ORDER BY sub.sort_order ASC, sub.name ASC';
     $grouped = [];
     foreach ($pdo->query($sql) as $row) {
         $grouped[(int) $row['category_id']][] = $row;
@@ -74,7 +113,14 @@ function asp_validate_application(PDO $pdo, array $input): array
     if ($clean['category_id'] <= 0) {
         $errors['category_id'] = 'Select a business category.';
     } else {
-        $catStmt = $pdo->prepare('SELECT id FROM business_categories WHERE id = ? AND is_active = 1');
+        $catStmt = $pdo->prepare(
+            "SELECT c.id
+             FROM business_categories c
+             JOIN business_categories parent ON parent.id = c.parent_id
+             WHERE c.id = ? AND c.is_active = 1 AND parent.is_active = 1
+               AND parent.parent_id IS NULL
+               AND LOWER(parent.name) IN ('healthcare', 'general business')"
+        );
         $catStmt->execute([$clean['category_id']]);
         if (!$catStmt->fetchColumn()) {
             $errors['category_id'] = 'Selected category is invalid or inactive.';
@@ -83,7 +129,7 @@ function asp_validate_application(PDO $pdo, array $input): array
 
     if ($clean['subcategory_id'] > 0) {
         $subStmt = $pdo->prepare(
-            'SELECT id FROM business_subcategories WHERE id = ? AND category_id = ? AND is_active = 1'
+            'SELECT id FROM business_categories WHERE id = ? AND parent_id = ? AND is_active = 1'
         );
         $subStmt->execute([$clean['subcategory_id'], $clean['category_id']]);
         if (!$subStmt->fetchColumn()) {
@@ -132,9 +178,11 @@ function asp_validate_application(PDO $pdo, array $input): array
 function asp_find_existing_application(PDO $pdo, string $businessName, string $pincode, string $contactNumber): ?array
 {
     $stmt = $pdo->prepare(
-        "SELECT id, business_name, status
+        "SELECT id, business_name, approval_status,
+                CASE WHEN approval_status = 'approved' AND activation_status <> 'active'
+                     THEN 'suspended' ELSE approval_status END AS status
          FROM service_providers
-         WHERE status IN ('pending', 'approved')
+         WHERE approval_status IN ('pending', 'approved')
            AND (contact_number = ? OR (LOWER(business_name) = LOWER(?) AND pincode = ?))
          LIMIT 1"
     );
@@ -151,14 +199,14 @@ function asp_create_application(PDO $pdo, array $data): int
     $stmt = $pdo->prepare(
         "INSERT INTO service_providers (
             business_name, category_id, subcategory_id,
-            contact_person, contact_number, alt_contact, email,
+            contact_person, contact_number, alternate_number, email,
             address, pincode,
-            status, is_published, source
+            approval_status, activation_status
          ) VALUES (
             ?, ?, ?,
             ?, ?, ?, ?,
             ?, ?,
-            'pending', 0, 'application'
+            'pending', 'inactive'
          )"
     );
     $stmt->execute([
@@ -220,14 +268,15 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
             throw new RuntimeException('ASP application not found.');
         }
 
-        if (!in_array($row['status'], $allowedFrom, true)) {
+        $currentStatus = asp_provider_status($row);
+        if (!in_array($currentStatus, $allowedFrom, true)) {
             throw new RuntimeException(
-                sprintf('Cannot %s an application whose current status is %s.', $action, $row['status'])
+                sprintf('Cannot %s an application whose current status is %s.', $action, $currentStatus)
             );
         }
 
         if ($action === 'reject' && $cleanNote === '') {
-            throw new RuntimeException('Please enter a brief rejection reason in the admin note.');
+            throw new RuntimeException('Please enter a brief rejection reason.');
         }
 
         if ($targetStatus === 'approved') {
@@ -243,8 +292,8 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
             }
         }
 
-        $sets = ['status = ?'];
-        $vals = [$targetStatus];
+        $sets = [];
+        $vals = [];
         $aspCode = $row['asp_code'];
 
         if ($action === 'approve') {
@@ -253,19 +302,22 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
                 $sets[] = 'asp_code = ?';
                 $vals[] = $aspCode;
             }
-            $sets[] = 'is_published = 1';
+            $sets[] = "approval_status = 'approved'";
+            $sets[] = "activation_status = 'active'";
             $sets[] = 'approved_at = NOW()';
             $sets[] = 'approved_by = ?';
             $vals[] = $adminId > 0 ? $adminId : null;
-        } elseif ($action === 'reactivate') {
-            $sets[] = 'is_published = 1';
-        } elseif (in_array($action, ['reject', 'suspend'], true)) {
-            $sets[] = 'is_published = 0';
-        }
-
-        if ($cleanNote !== '') {
-            $sets[] = 'admin_note = ?';
+            $sets[] = 'rejection_reason = NULL';
+        } elseif ($action === 'reject') {
+            $sets[] = "approval_status = 'rejected'";
+            $sets[] = "activation_status = 'inactive'";
+            $sets[] = 'rejection_reason = ?';
             $vals[] = $cleanNote;
+        } elseif ($action === 'reactivate') {
+            $sets[] = "approval_status = 'approved'";
+            $sets[] = "activation_status = 'active'";
+        } elseif ($action === 'suspend') {
+            $sets[] = "activation_status = 'blocked'";
         }
 
         $vals[] = $providerId;
@@ -277,7 +329,7 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
             "asp_{$action}",
             'service_providers',
             $providerId,
-            trim("{$row['business_name']}. " . ($aspCode ? "ASP Code: {$aspCode}. " : '') . "Status {$row['status']} -> {$targetStatus}. {$cleanNote}")
+            trim("{$row['business_name']}. " . ($aspCode ? "ASP Code: {$aspCode}. " : '') . "Status {$currentStatus} -> {$targetStatus}. {$cleanNote}")
         );
 
         $pdo->commit();
@@ -301,11 +353,13 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
  */
 function asp_public_visibility_sql(): string
 {
-    return "sp.status = 'approved'
-            AND sp.is_published = 1
-            AND (sp.tieup_start IS NULL OR sp.tieup_start <= CURDATE())
-            AND (sp.tieup_end   IS NULL OR sp.tieup_end   >= CURDATE())
-            AND (bc.id IS NULL OR bc.is_active = 1)";
+    return "sp.approval_status = 'approved'
+            AND sp.activation_status = 'active'
+            AND (bc.id IS NULL OR (bc.is_active = 1 AND bc_parent.id IS NOT NULL
+                 AND bc_parent.parent_id IS NULL AND bc_parent.is_active = 1
+                 AND LOWER(bc_parent.name) IN ('healthcare', 'general business')))
+            AND (bsc.id IS NULL OR bsc.is_active = 1)
+            ";
 }
 
 /**
@@ -321,6 +375,19 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
     $q       = trim((string) ($filters['q'] ?? ''));
     $catId   = (int) ($filters['category'] ?? 0);
     $subId   = (int) ($filters['subcategory'] ?? 0);
+    $group   = in_array(($filters['group'] ?? ''), ['healthcare', 'general'], true) ? $filters['group'] : '';
+    $locality = trim((string) ($filters['locality'] ?? ''));
+    $sort = in_array(($filters['sort'] ?? ''), ['nearest', 'farthest', 'az', 'za', 'recent'], true) ? $filters['sort'] : 'recent';
+    $originLat = filter_var($filters['lat'] ?? null, FILTER_VALIDATE_FLOAT);
+    $originLng = filter_var($filters['lng'] ?? null, FILTER_VALIDATE_FLOAT);
+    $hasOrigin = $originLat !== false && $originLng !== false && $originLat >= -90 && $originLat <= 90 && $originLng >= -180 && $originLng <= 180;
+    $radius = in_array((string) ($filters['distance'] ?? ''), ['1', '3', '5', '10', '20'], true) ? (int) $filters['distance'] : 0;
+    $openNow = ($filters['open_now'] ?? '') === '1';
+
+    if ($group !== '') {
+        $where[] = 'LOWER(bc_parent.name) = ?';
+        $params[] = $group === 'healthcare' ? 'healthcare' : 'general business';
+    }
 
     if ($pincode !== '') {
         $where[] = 'sp.pincode LIKE ?';
@@ -335,8 +402,22 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
         $params[] = $catId;
     }
     if ($subId > 0) {
-        $where[] = 'sp.subcategory_id = ?';
+        $where[] = 'sp.subcategory_id = ? AND bsc.is_active = 1';
         $params[] = $subId;
+    }
+    if ($locality !== '') {
+        $where[] = '(sp.locality LIKE ? OR sp.address LIKE ?)';
+        array_push($params, '%' . $locality . '%', '%' . $locality . '%');
+    }
+    if ($hasOrigin) {
+        $distanceSql = '(6371 * ACOS(LEAST(1, GREATEST(-1, COS(RADIANS(?)) * COS(RADIANS(sp.latitude)) * COS(RADIANS(sp.longitude) - RADIANS(?)) + SIN(RADIANS(?)) * SIN(RADIANS(sp.latitude))))))';
+        if ($radius > 0) {
+            $where[] = 'sp.latitude IS NOT NULL AND sp.longitude IS NOT NULL AND ' . $distanceSql . ' <= ?';
+            array_push($params, $originLat, $originLng, $originLat, $radius);
+        }
+    }
+    if ($openNow) {
+        $where[] = "sp.hours_verified = 1 AND sp.open_days IS NOT NULL AND sp.open_time IS NOT NULL AND sp.close_time IS NOT NULL AND FIND_IN_SET(ELT(DAYOFWEEK(CURDATE()), 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'), LOWER(sp.open_days)) > 0 AND ((sp.open_time <= sp.close_time AND CURTIME() BETWEEN sp.open_time AND sp.close_time) OR (sp.open_time > sp.close_time AND (CURTIME() >= sp.open_time OR CURTIME() <= sp.close_time)))";
     }
 
     $whereSql = implode(' AND ', $where);
@@ -345,29 +426,52 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
         "SELECT COUNT(*)
          FROM service_providers sp
          LEFT JOIN business_categories bc ON bc.id = sp.category_id
+         LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
+         LEFT JOIN business_categories bc_parent ON bc_parent.id = bc.parent_id
          WHERE {$whereSql}"
     );
     $cntStmt->execute($params);
     $total = (int) $cntStmt->fetchColumn();
 
     // Privacy-safe projection: NO contact_person, contact_number, alt_contact, email, admin_note, or docs.
+    $selectDistance = $hasOrigin
+        ? ', CASE WHEN sp.latitude IS NOT NULL AND sp.longitude IS NOT NULL THEN ' . $distanceSql . ' ELSE NULL END AS distance_km'
+        : ', NULL AS distance_km';
+    $orderBy = match ($sort) {
+        'nearest' => 'distance_km IS NULL ASC, distance_km ASC, sp.business_name ASC',
+        'farthest' => 'distance_km IS NULL ASC, distance_km DESC, sp.business_name ASC',
+        'az' => 'sp.business_name ASC',
+        'za' => 'sp.business_name DESC',
+        default => 'sp.created_at DESC, sp.id DESC',
+    };
     $listStmt = $pdo->prepare(
         "SELECT sp.id, sp.asp_code, sp.business_name,
-                bc.name AS category_name, bc.cat_group,
+                bc.name AS category_name,
+                CASE WHEN LOWER(bc_parent.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
                 bsc.name AS subcategory_name,
-                sp.address, sp.city, sp.district, sp.pincode
+                sp.address, sp.locality, sp.pincode,
+                CASE WHEN sp.public_contact_approved = 1 THEN sp.public_contact ELSE NULL END AS public_contact,
+                sp.latitude, sp.longitude, sp.hours_verified, sp.open_days, sp.open_time, sp.close_time,
+                CURRENT_DATE AS server_date, CURRENT_TIME AS server_time
+                {$selectDistance}
          FROM service_providers sp
          LEFT JOIN business_categories bc ON bc.id = sp.category_id
-         LEFT JOIN business_subcategories bsc ON bsc.id = sp.subcategory_id
+         LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
+         LEFT JOIN business_categories bc_parent ON bc_parent.id = bc.parent_id
          WHERE {$whereSql}
-         ORDER BY COALESCE(sp.approved_at, sp.created_at) DESC, sp.id DESC
+         ORDER BY {$orderBy}
          LIMIT ? OFFSET ?"
     );
-    foreach ($params as $i => $val) {
+    $listParams = [];
+    if ($hasOrigin) {
+        array_push($listParams, $originLat, $originLng, $originLat);
+    }
+    array_push($listParams, ...$params);
+    foreach ($listParams as $i => $val) {
         $listStmt->bindValue($i + 1, $val);
     }
-    $listStmt->bindValue(count($params) + 1, $limit, PDO::PARAM_INT);
-    $listStmt->bindValue(count($params) + 2, $offset, PDO::PARAM_INT);
+    $listStmt->bindValue(count($listParams) + 1, $limit, PDO::PARAM_INT);
+    $listStmt->bindValue(count($listParams) + 2, $offset, PDO::PARAM_INT);
     $listStmt->execute();
 
     return [
@@ -389,13 +493,15 @@ function asp_get_public_provider(PDO $pdo, int $id): ?array
     $visibility = asp_public_visibility_sql();
     $stmt = $pdo->prepare(
         "SELECT sp.id, sp.asp_code, sp.business_name,
-                bc.name AS category_name, bc.cat_group,
+                bc.name AS category_name,
+                CASE WHEN LOWER(bc_parent.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
                 bsc.name AS subcategory_name,
-                sp.address, sp.city, sp.district, sp.pincode,
+                sp.address, sp.locality, sp.pincode,
                 sp.approved_at
          FROM service_providers sp
          LEFT JOIN business_categories bc ON bc.id = sp.category_id
-         LEFT JOIN business_subcategories bsc ON bsc.id = sp.subcategory_id
+         LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
+         LEFT JOIN business_categories bc_parent ON bc_parent.id = bc.parent_id
          WHERE sp.id = ? AND {$visibility}
          LIMIT 1"
     );

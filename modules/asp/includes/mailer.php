@@ -70,7 +70,7 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
     }
     $subName = '';
     if (!empty($application['subcategory_id'])) {
-        $s = $pdo->prepare('SELECT name FROM business_subcategories WHERE id = ?');
+        $s = $pdo->prepare('SELECT name FROM business_categories WHERE id = ?');
         $s->execute([(int) $application['subcategory_id']]);
         $subName = (string) $s->fetchColumn();
     }

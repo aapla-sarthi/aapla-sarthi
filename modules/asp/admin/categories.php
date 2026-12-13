@@ -26,8 +26,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($name === '' || mb_strlen($name) > 100) {
                     throw new RuntimeException('Category name is required (up to 100 characters).');
                 }
-                $pdo->prepare('INSERT INTO business_categories (name, cat_group, sort_order) VALUES (?, ?, ?)')
-                    ->execute([$name, $group, $order]);
+                $parentId = asp_category_group_parent_id($pdo, $group);
+                $pdo->prepare('INSERT INTO business_categories (parent_id, name, sort_order) VALUES (?, ?, ?)')
+                    ->execute([$parentId, $name, $order]);
                 $newId = (int) $pdo->lastInsertId();
                 asp_audit($pdo, 'asp_add_category', 'business_categories', $newId, "{$name} ({$group})");
                 flash('success', "Category '{$name}' added.");
@@ -41,15 +42,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($id <= 0 || $name === '' || mb_strlen($name) > 100) {
                     throw new RuntimeException('Valid category ID and name are required.');
                 }
-                $pdo->prepare('UPDATE business_categories SET name = ?, cat_group = ?, sort_order = ? WHERE id = ?')
-                    ->execute([$name, $group, $order, $id]);
+                $parentId = asp_category_group_parent_id($pdo, $group);
+                $categoryCheck = $pdo->prepare(
+                    'SELECT c.id FROM business_categories c
+                     JOIN business_categories old_parent ON old_parent.id = c.parent_id
+                     WHERE c.id = ? AND old_parent.parent_id IS NULL
+                       AND LOWER(old_parent.name) IN (\'healthcare\', \'general business\')'
+                );
+                $categoryCheck->execute([$id]);
+                if (!$categoryCheck->fetchColumn()) {
+                    throw new RuntimeException('Category not found.');
+                }
+                $pdo->prepare(
+                    'UPDATE business_categories c
+                     JOIN business_categories old_parent ON old_parent.id = c.parent_id
+                     SET c.parent_id = ?, c.name = ?, c.sort_order = ?
+                     WHERE c.id = ? AND old_parent.parent_id IS NULL'
+                )->execute([$parentId, $name, $order, $id]);
                 asp_audit($pdo, 'asp_edit_category', 'business_categories', $id, "{$name} ({$group}, order {$order})");
                 flash('success', "Category '{$name}' updated.");
                 break;
 
             case 'toggle_category':
                 $id = (int) post_str('id', '0');
-                $cur = $pdo->prepare('SELECT name, is_active FROM business_categories WHERE id = ?');
+                $cur = $pdo->prepare(
+                    'SELECT c.name, c.is_active
+                     FROM business_categories c
+                     JOIN business_categories parent ON parent.id = c.parent_id
+                     WHERE c.id = ? AND parent.parent_id IS NULL
+                       AND LOWER(parent.name) IN (\'healthcare\', \'general business\')'
+                );
                 $cur->execute([$id]);
                 $cat = $cur->fetch();
                 if (!$cat) {
@@ -68,10 +90,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($catId <= 0 || $name === '' || mb_strlen($name) > 100) {
                     throw new RuntimeException('Parent category and subcategory name are required.');
                 }
-                $pdo->prepare('INSERT INTO business_subcategories (category_id, name, sort_order) VALUES (?, ?, ?)')
+                $parentCheck = $pdo->prepare(
+                    'SELECT c.id
+                     FROM business_categories c
+                     JOIN business_categories root ON root.id = c.parent_id
+                     WHERE c.id = ? AND root.parent_id IS NULL
+                       AND LOWER(root.name) IN (\'healthcare\', \'general business\')'
+                );
+                $parentCheck->execute([$catId]);
+                if (!$parentCheck->fetchColumn()) {
+                    throw new RuntimeException('Select a category managed under Healthcare or General Business.');
+                }
+                $pdo->prepare('INSERT INTO business_categories (parent_id, name, sort_order) VALUES (?, ?, ?)')
                     ->execute([$catId, $name, $order]);
                 $newSubId = (int) $pdo->lastInsertId();
-                asp_audit($pdo, 'asp_add_subcategory', 'business_subcategories', $newSubId, "Category #{$catId}: {$name}");
+                asp_audit($pdo, 'asp_add_subcategory', 'business_categories', $newSubId, "Category #{$catId}: {$name}");
                 flash('success', "Subcategory '{$name}' added.");
                 $openId = $catId;
                 break;
@@ -83,23 +116,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($id <= 0 || $name === '' || mb_strlen($name) > 100) {
                     throw new RuntimeException('Valid subcategory ID and name are required.');
                 }
-                $pdo->prepare('UPDATE business_subcategories SET name = ?, sort_order = ? WHERE id = ?')
-                    ->execute([$name, $order, $id]);
-                asp_audit($pdo, 'asp_edit_subcategory', 'business_subcategories', $id, "{$name} (order {$order})");
+                $pdo->prepare(
+                    'UPDATE business_categories sub
+                     JOIN business_categories category ON category.id = sub.parent_id
+                     JOIN business_categories root ON root.id = category.parent_id
+                     SET sub.name = ?, sub.sort_order = ?
+                     WHERE sub.id = ? AND root.parent_id IS NULL
+                       AND LOWER(root.name) IN (\'healthcare\', \'general business\')'
+                )->execute([$name, $order, $id]);
+                asp_audit($pdo, 'asp_edit_subcategory', 'business_categories', $id, "{$name} (order {$order})");
                 flash('success', "Subcategory '{$name}' updated.");
                 break;
 
             case 'toggle_sub':
                 $id = (int) post_str('id', '0');
-                $cur = $pdo->prepare('SELECT category_id, name, is_active FROM business_subcategories WHERE id = ?');
+                $cur = $pdo->prepare(
+                    'SELECT sub.parent_id AS category_id, sub.name, sub.is_active
+                     FROM business_categories sub
+                     JOIN business_categories category ON category.id = sub.parent_id
+                     JOIN business_categories root ON root.id = category.parent_id
+                     WHERE sub.id = ? AND root.parent_id IS NULL
+                       AND LOWER(root.name) IN (\'healthcare\', \'general business\')'
+                );
                 $cur->execute([$id]);
                 $sub = $cur->fetch();
                 if (!$sub) {
                     throw new RuntimeException('Subcategory not found.');
                 }
                 $next = $sub['is_active'] ? 0 : 1;
-                $pdo->prepare('UPDATE business_subcategories SET is_active = ? WHERE id = ?')->execute([$next, $id]);
-                asp_audit($pdo, 'asp_toggle_subcategory', 'business_subcategories', $id, $sub['name'] . ' -> ' . ($next ? 'active' : 'inactive'));
+                $pdo->prepare('UPDATE business_categories SET is_active = ? WHERE id = ?')->execute([$next, $id]);
+                asp_audit($pdo, 'asp_toggle_subcategory', 'business_categories', $id, $sub['name'] . ' -> ' . ($next ? 'active' : 'inactive'));
                 flash('success', $sub['name'] . ' is now ' . ($next ? 'active' : 'inactive') . '.');
                 $openId = (int) $sub['category_id'];
                 break;
@@ -121,11 +167,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $cats = $pdo->query(
-    'SELECT c.*, COUNT(sp.id) AS provider_count
+    "SELECT c.id, c.parent_id, c.name, c.sort_order, c.is_active,
+            CASE WHEN LOWER(root.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
+            COUNT(sp.id) AS provider_count
      FROM business_categories c
+     JOIN business_categories root ON root.id = c.parent_id
      LEFT JOIN service_providers sp ON sp.category_id = c.id
-     GROUP BY c.id
-     ORDER BY c.cat_group ASC, c.sort_order ASC, c.name ASC'
+     WHERE root.parent_id IS NULL AND LOWER(root.name) IN ('healthcare', 'general business')
+     GROUP BY c.id, c.parent_id, c.name, c.sort_order, c.is_active, root.name
+     ORDER BY cat_group ASC, c.sort_order ASC, c.name ASC"
 )->fetchAll();
 
 $subsByCat = asp_get_subcategories_grouped($pdo, false);

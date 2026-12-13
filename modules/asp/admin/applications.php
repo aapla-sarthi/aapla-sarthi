@@ -20,7 +20,7 @@ $where = [];
 $params = [];
 
 if ($status !== 'all' && in_array($status, ASP_ALLOWED_STATUSES, true)) {
-    $where[] = 'sp.status = ?';
+    $where[] = asp_status_sql() . ' = ?';
     $params[] = $status;
 }
 if ($catId > 0) {
@@ -41,12 +41,14 @@ $total = (int) $cntStmt->fetchColumn();
 [$offset, $page, $pages] = asp_paginate($total, max(1, (int) get_str('page', '1')), 20);
 
 $listStmt = $pdo->prepare(
-    "SELECT sp.*, bc.name AS category_name, bsc.name AS subcategory_name
+    "SELECT sp.*, " . asp_status_sql() . " AS status,
+            sp.alternate_number AS alt_contact, sp.rejection_reason AS admin_note,
+            bc.name AS category_name, bsc.name AS subcategory_name
      FROM service_providers sp
      LEFT JOIN business_categories bc ON bc.id = sp.category_id
-     LEFT JOIN business_subcategories bsc ON bsc.id = sp.subcategory_id
+     LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
      {$whereSql}
-     ORDER BY (sp.status = 'pending') DESC, sp.created_at DESC, sp.id DESC
+     ORDER BY (" . asp_status_sql() . " = 'pending') DESC, sp.created_at DESC, sp.id DESC
      LIMIT 20 OFFSET ?"
 );
 foreach ($params as $i => $val) {
@@ -133,9 +135,6 @@ asp_render_admin_top('ASP Applications Review', 'applications');
             </td>
             <td data-label="Status">
               <?= asp_status_badge((string) $r['status']) ?>
-              <?php if ($r['status'] === 'approved' && !(int) $r['is_published']): ?>
-                <span class="asp-sub">Unpublished</span>
-              <?php endif; ?>
             </td>
             <td data-label="Actions">
               <div class="asp-actions">
