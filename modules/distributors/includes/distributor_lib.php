@@ -536,6 +536,71 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
 }
 
 /**
+ * Change password for an authenticated active distributor (§18).
+ */
+function dist_change_password(
+    PDO $pdo,
+    int $userId,
+    string $currentPassword,
+    string $newPassword,
+    SchemaAdapter $schema
+): array {
+    if ($userId <= 0 || in_array($schema->userSchemaMode(), ['missing', 'no_password_hash'], true)) {
+        return ['success' => false, 'error' => 'Password authentication schema is not available.'];
+    }
+    if ($currentPassword === '') {
+        return ['success' => false, 'error' => 'Current password is required.'];
+    }
+    if ($currentPassword === $newPassword) {
+        return ['success' => false, 'error' => 'New password must be different from your current password.'];
+    }
+
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT id, password_hash, status FROM users WHERE id = ? LIMIT 1 FOR UPDATE');
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch();
+
+        if (!$user || strtolower((string) $user['status']) !== 'active') {
+            if ($ownTx) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'error' => 'Distributor user account is not active.'];
+        }
+
+        if (empty($user['password_hash']) || !password_verify($currentPassword, (string) $user['password_hash'])) {
+            if ($ownTx) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'error' => 'Current password is incorrect.'];
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $pdo->prepare('UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?')
+            ->execute([$newHash, $userId]);
+
+        if ($schema->hasTable('distributor_tokens')) {
+            $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([$userId]);
+        }
+
+        dist_audit($pdo, 'distributor_password_changed', 'users', $userId, 'Password changed by authenticated distributor', $userId);
+        if ($ownTx) {
+            $pdo->commit();
+        }
+        return ['success' => true];
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
  * Compute all 7 live DB-backed Distributor Dashboard KPIs (§9.B, §9.C).
  * Scoped strictly to $distributorId.
  */

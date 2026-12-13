@@ -160,9 +160,19 @@ try {
     $actB = dist_consume_token_and_set_password($pdo, (string) $appB['activation_token'], 'StrongPass123', $distSchema);
     it_assert($actB['success'] === true, 'Distributor B activation succeeds');
 
-    // 5. Suspend -> verify blocked from active lookup -> Reactivate -> verify restored
+    // 4b. Change password for Distributor A (wrong current rejected, same rejected, valid updates hash)
     $dRowA = $pdo->query("SELECT user_id FROM distributors WHERE id = {$distAId}")->fetch();
     $userAId = (int) $dRowA['user_id'];
+    $cpWrong = dist_change_password($pdo, $userAId, 'WrongCurrent1', 'NewStrong123', $distSchema);
+    $cpSame  = dist_change_password($pdo, $userAId, 'StrongPass123', 'StrongPass123', $distSchema);
+    $cpOk    = dist_change_password($pdo, $userAId, 'StrongPass123', 'UpdatedPass99', $distSchema);
+    it_assert($cpWrong['success'] === false, 'Change password rejects wrong current password');
+    it_assert($cpSame['success'] === false, 'Change password rejects reusing current password');
+    it_assert($cpOk['success'] === true, 'Change password updates hash on valid request');
+    $newHash = (string) $pdo->query("SELECT password_hash FROM users WHERE id = {$userAId}")->fetchColumn();
+    it_assert(password_verify('UpdatedPass99', $newHash) && !password_verify('StrongPass123', $newHash), 'New password verifies and old password no longer matches');
+
+    // 5. Suspend -> verify blocked from active lookup -> Reactivate -> verify restored
     dist_admin_transition($pdo, $distAId, 'suspend', $adminId, 'Audit check', $distSchema);
     it_assert(dist_find_active_distributor_by_user_id($pdo, $userAId, $distSchema) === null, 'Suspended distributor blocked from dashboard lookup');
     dist_admin_transition($pdo, $distAId, 'activate', $adminId, 'Cleared', $distSchema);

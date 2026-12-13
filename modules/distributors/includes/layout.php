@@ -116,6 +116,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
     <nav class="dist-nav" id="distNav" aria-label="Distributor Navigation">
       <?php if ($loggedInDist): ?>
         <a href="index.php" class="<?= $active === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
+        <a href="change_password.php" class="<?= $active === 'password' ? 'active' : '' ?>">Change Password</a>
         <span class="dist-user-chip"><?= e($loggedInDist['distributor_code'] ?: 'Distributor') ?></span>
         <form method="post" action="logout.php" class="inline">
           <?= dist_csrf_field() ?>

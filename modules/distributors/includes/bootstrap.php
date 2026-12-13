@@ -114,8 +114,18 @@ function dist_is_dev(): bool
 
 // ---------------------------------------------------------------- Database ($pdo)
 $centralDb = DIST_PROJECT_ROOT . '/config/db.php';
+$hasExplicitCliDb = getenv('DB_NAME') !== false && getenv('DB_NAME') !== '';
 if (is_file($centralDb) && filesize($centralDb) > 0) {
     require_once $centralDb;
+    if (
+        !$hasExplicitCliDb
+        && !isset($pdo)
+        && function_exists('is_database_configured')
+        && is_database_configured()
+        && function_exists('get_db_connection')
+    ) {
+        $pdo = get_db_connection();
+    }
 }
 
 if (!isset($pdo) || !($pdo instanceof PDO)) {
