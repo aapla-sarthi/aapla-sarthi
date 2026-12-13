@@ -1,5 +1,11 @@
 -- Aapla Sarthi safe seed data
+-- Compatible with XAMPP (MariaDB) and MySQL Workbench (MySQL 8.0+/9.x)
 -- Uses INSERT IGNORE so existing production records are not overwritten.
+
+SET NAMES utf8mb4;
+
+-- Local setup (For cPanel/production: comment out this line and select your DB in phpMyAdmin first)
+USE aapla_sarthi;
 
 INSERT IGNORE INTO roles (name, display_name) VALUES
 ('admin', 'Administrator'),
