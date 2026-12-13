@@ -15,6 +15,48 @@ const PARTNER_TRANSITIONS = [
     'reactivate' => [['suspended', 'cancelled'], 'approved'],
 ];
 
+// Labels used in the audit trail when a partner is edited.
+const PARTNER_FIELD_LABELS = [
+    'business_name' => 'Business name', 'category_name' => 'Category', 'subcategory_name' => 'Subcategory',
+    'contact_person' => 'Contact person', 'contact_number' => 'Contact number', 'alt_contact' => 'Alternate number',
+    'email' => 'Email', 'address' => 'Address', 'city' => 'City', 'district' => 'District', 'pincode' => 'Pincode',
+    'map_url' => 'Map link', 'logo_path' => 'Logo', 'discount_text' => 'Discount', 'discount_percent' => 'Discount %',
+    'tieup_start' => 'Tie-up start', 'tieup_end' => 'Tie-up end', 'admin_note' => 'Admin note',
+];
+
+/** Category and subcategory names, so the audit trail shows names instead of IDs. */
+function category_names(PDO $pdo, $catId, $subId): array
+{
+    $get = function (string $table, $id) use ($pdo): string {
+        if (!$id) {
+            return '';
+        }
+        $s = $pdo->prepare("SELECT name FROM {$table} WHERE id = ?");
+        $s->execute([(int) $id]);
+        return (string) $s->fetchColumn();
+    };
+    return [
+        'category_name'    => $get('business_categories', $catId),
+        'subcategory_name' => $get('business_subcategories', $subId),
+    ];
+}
+
+/**
+ * Existing partners that look like the same business: same contact
+ * number, or same name at the same pincode (name match ignores case).
+ */
+function find_duplicate_partners(PDO $pdo, int $excludeId, string $name, string $pincode, string $contact): array
+{
+    $s = $pdo->prepare(
+        'SELECT id, asp_code, business_name, city, pincode, contact_number, status
+         FROM service_providers
+         WHERE id <> ? AND (contact_number = ? OR (business_name = ? AND pincode = ?))
+         ORDER BY id LIMIT 5'
+    );
+    $s->execute([$excludeId, $contact, $name, $pincode]);
+    return $s->fetchAll();
+}
+
 /**
  * Fields that must be filled before a partner can go public
  * ("Galat ya incomplete information public na ho").

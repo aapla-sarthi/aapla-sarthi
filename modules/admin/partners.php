@@ -100,7 +100,7 @@ require __DIR__ . '/includes/layout_top.php';
   <?php if (!$rows): ?>
     <p class="empty">No partners found. <a href="partner_edit.php">Add a tie-up</a>.</p>
   <?php else: ?>
-  <table>
+  <table class="stack">
     <thead><tr>
       <th></th><th>Partner</th><th>Category</th><th>Location</th><th>Member discount</th>
       <th>Tie-up period</th><th>Status</th><th>Website</th><th>Action</th>
@@ -109,19 +109,19 @@ require __DIR__ . '/includes/layout_top.php';
     <?php foreach ($rows as $p):
         [$visKey, $visLabel, $visReason] = partner_visibility($p); ?>
       <tr>
-        <td><?php if ($p['logo_path']): ?><img class="thumb" src="<?= e(partner_logo_url($p['logo_path'])) ?>" alt=""><?php endif; ?></td>
-        <td class="col-name"><a href="partner_edit.php?id=<?= (int) $p['id'] ?>"><b><?= e($p['business_name']) ?></b></a>
+        <td data-label=""><?php if ($p['logo_path']): ?><img class="thumb" src="<?= e(partner_logo_url($p['logo_path'])) ?>" alt=""><?php endif; ?></td>
+        <td class="col-name" data-label="Partner"><a href="partner_edit.php?id=<?= (int) $p['id'] ?>"><b><?= e($p['business_name']) ?></b></a>
           <span class="sub"><?= $p['asp_code'] ? e($p['asp_code']) . ' · ' : '' ?><?= e($p['contact_person']) ?> · <?= e($p['contact_number']) ?></span>
           <?php if ($p['source'] === 'application'): ?><span class="sub">Applied online</span><?php endif; ?></td>
-        <td><?= e($p['category_name'] ?? '—') ?><?php if ($p['subcategory_name']): ?><span class="sub"><?= e($p['subcategory_name']) ?></span><?php endif; ?></td>
-        <td><?= e($p['city'] ?? '') ?><span class="sub"><?= e(trim(($p['district'] ? $p['district'] . ' · ' : '') . $p['pincode'])) ?></span></td>
-        <td><?= e($p['discount_text'] ?? '—') ?></td>
-        <td><?= $p['tieup_start'] ? e(date('d M Y', strtotime($p['tieup_start']))) : '—' ?>
+        <td data-label="Category"><?= e($p['category_name'] ?? '—') ?><?php if ($p['subcategory_name']): ?><span class="sub"><?= e($p['subcategory_name']) ?></span><?php endif; ?></td>
+        <td data-label="Location"><?= e($p['city'] ?? '') ?><span class="sub"><?= e(trim(($p['district'] ? $p['district'] . ' · ' : '') . $p['pincode'])) ?></span></td>
+        <td data-label="Discount"><?= e($p['discount_text'] ?? '—') ?></td>
+        <td data-label="Tie-up"><?= $p['tieup_start'] ? e(date('d M Y', strtotime($p['tieup_start']))) : '—' ?>
           <span class="sub">to <?= $p['tieup_end'] ? e(date('d M Y', strtotime($p['tieup_end']))) : 'no end date' ?></span></td>
-        <td><?= status_badge($p['status']) ?></td>
-        <td><span class="badge badge-<?= e($visKey) ?>" title="<?= e($visReason) ?>"><?= e($visLabel) ?></span>
+        <td data-label="Status"><?= status_badge($p['status']) ?></td>
+        <td data-label="Website"><span class="badge badge-<?= e($visKey) ?>" title="<?= e($visReason) ?>"><?= e($visLabel) ?></span>
           <?php if ($visReason): ?><span class="sub"><?= e($visReason) ?></span><?php endif; ?></td>
-        <td>
+        <td data-label="">
           <div class="actions">
             <?php foreach (['approve' => 'btn-ok', 'reject' => 'btn-bad'] as $act => $cls):
                 if (!in_array($p['status'], PARTNER_TRANSITIONS[$act][0], true)) continue; ?>

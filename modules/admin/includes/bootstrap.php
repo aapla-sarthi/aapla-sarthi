@@ -207,6 +207,24 @@ function qs(array $override = []): string
     return $q ? '?' . http_build_query($q) : '?';
 }
 
+/**
+ * For the audit trail: "Label: old → new; ..." for every field that changed.
+ * Returns '' when nothing changed.
+ */
+function describe_changes(array $old, array $new, array $labels): string
+{
+    $out = [];
+    foreach ($labels as $key => $label) {
+        $a = trim((string) ($old[$key] ?? ''));
+        $b = trim((string) ($new[$key] ?? ''));
+        $same = (is_numeric($a) && is_numeric($b)) ? (float) $a === (float) $b : $a === $b;
+        if (!$same) {
+            $out[] = $label . ': ' . ($a === '' ? '(empty)' : $a) . ' → ' . ($b === '' ? '(empty)' : $b);
+        }
+    }
+    return implode('; ', $out);
+}
+
 function status_badge(string $status): string
 {
     return '<span class="badge badge-' . e($status) . '">' . e(ucfirst($status)) . '</span>';

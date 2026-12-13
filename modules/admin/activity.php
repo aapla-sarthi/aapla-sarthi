@@ -82,17 +82,17 @@ require __DIR__ . '/includes/layout_top.php';
   <?php if (!$rows): ?>
     <p class="empty">No activity found.</p>
   <?php else: ?>
-  <table>
+  <table class="stack">
     <thead><tr><th>Date &amp; time</th><th>Admin</th><th>Action</th><th>Record</th><th>Details</th><th>IP</th></tr></thead>
     <tbody>
     <?php foreach ($rows as $r): ?>
       <tr>
-        <td style="white-space:nowrap"><?= e(date('d M Y, H:i', strtotime($r['created_at']))) ?></td>
-        <td><?= e($r['admin_name'] ?? '—') ?></td>
-        <td><?= e(str_replace('_', ' ', $r['action'])) ?></td>
-        <td><?= $r['entity_type'] ? e($r['entity_type']) . ' #' . e($r['entity_id']) : '—' ?></td>
-        <td><?= e($r['details'] ?? '') ?></td>
-        <td><?= e($r['ip_address'] ?? '') ?></td>
+        <td data-label="When" style="white-space:nowrap"><?= e(date('d M Y, H:i', strtotime($r['created_at']))) ?></td>
+        <td data-label="Admin"><?= e($r['admin_name'] ?? '—') ?></td>
+        <td data-label="Action"><?= e(str_replace('_', ' ', $r['action'])) ?></td>
+        <td data-label="Record"><?= $r['entity_type'] ? e($r['entity_type']) . ' #' . e($r['entity_id']) : '—' ?></td>
+        <td data-label="Details"><?= e($r['details'] ?? '') ?></td>
+        <td data-label="IP"><?= e($r['ip_address'] ?? '') ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody>

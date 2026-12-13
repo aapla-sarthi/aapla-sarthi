@@ -135,3 +135,23 @@ td > input[type=text] { min-width: 200px; }
 td input[type=number] { min-width: 70px; }
 td select { min-width: 110px; }
 .col-name { min-width: 200px; }
+
+/* full application details (registrations) */
+details.more { margin-top: .35rem; }
+details.more summary { cursor: pointer; color: var(--blue); font-size: .82rem; font-weight: 600; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .75rem; margin: .5rem 0 0; font-size: .85rem; min-width: 260px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* phones: each table row becomes a labelled card instead of scrolling sideways */
+@media (max-width: 700px) {
+  table.stack thead { display: none; }
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+  table.stack tr { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  table.stack tr:last-child { border-bottom: 0; }
+  table.stack td { position: relative; border: 0; padding: .25rem .9rem .25rem 7.4rem; min-width: 0; white-space: normal !important; overflow-wrap: anywhere; }
+  table.stack td::before { content: attr(data-label); position: absolute; left: .9rem; top: .3rem; width: 6.2rem; font-size: .8rem; font-weight: 600; color: var(--muted); }
+  table.stack td[data-label=""] { padding-left: .9rem; }
+  table.stack td[data-label=""]::before { content: none; }
+  table.stack .kv { min-width: 0; }
+}

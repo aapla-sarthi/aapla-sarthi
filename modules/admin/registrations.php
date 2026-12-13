@@ -41,6 +41,37 @@ $transitions = [
 ];
 $transitions['distributors'] = $transitions['vendors'];
 
+/**
+ * Every filled-in field of an application, so the admin can verify it
+ * before approving. Columns other teams add later appear automatically.
+ * Returns [[label, value], ...].
+ */
+function registration_details(array $row): array
+{
+    $labels = [
+        'vendor_code' => 'Vendor ID', 'distributor_code' => 'Distributor ID', 'member_code' => 'Member ID',
+        'business_name' => 'Business name', 'full_name' => 'Name', 'business_category' => 'Category',
+        'card_type' => 'Card type', 'contact_person' => 'Contact person', 'contact_number' => 'Contact number',
+        'mobile' => 'Mobile', 'alt_contact' => 'Alternate number', 'email' => 'Email', 'address' => 'Address',
+        'pincode' => 'Pincode', 'registered_at' => 'Registered on', 'activation_date' => 'Activation date',
+        'expiry_date' => 'Expiry date', 'created_at' => 'Applied on', 'approved_at' => 'Approved on',
+        'admin_note' => 'Admin note',
+    ];
+    $skip = ['id', 'status', 'approved_by', 'updated_at'];
+    $out = [];
+    foreach ($row as $col => $value) {
+        if (in_array($col, $skip, true) || $value === null || $value === ''
+            || str_contains($col, 'password') || str_ends_with($col, '_hash')) {
+            continue;
+        }
+        if ((str_ends_with($col, '_at') || str_ends_with($col, '_date')) && strtotime((string) $value)) {
+            $value = date(str_ends_with($col, '_at') ? 'd M Y, H:i' : 'd M Y', strtotime((string) $value));
+        }
+        $out[] = [$labels[$col] ?? ucfirst(str_replace('_', ' ', $col)), (string) $value];
+    }
+    return $out;
+}
+
 $type = get('type', 'vendors');
 if (!isset($types[$type])) {
     $type = 'vendors';
@@ -187,7 +218,7 @@ require __DIR__ . '/includes/layout_top.php';
   <?php if (!$rows): ?>
     <p class="empty">No <?= e(strtolower($T['label'])) ?> found.</p>
   <?php else: ?>
-  <table>
+  <table class="stack">
     <thead><tr>
       <th>ID</th><th>Name</th><th>Contact</th>
       <?php if ($T['extra']): ?><th><?= e($T['extra_label']) ?></th><?php endif; ?>
@@ -196,17 +227,25 @@ require __DIR__ . '/includes/layout_top.php';
     <tbody>
     <?php foreach ($rows as $r): ?>
       <tr>
-        <td><?= $r[$T['code']] ? '<b>' . e($r[$T['code']]) . '</b>' : '<span class="sub">#' . (int) $r['id'] . '</span>' ?></td>
-        <td><?= e($r[$T['name']]) ?>
+        <td data-label="ID"><?= $r[$T['code']] ? '<b>' . e($r[$T['code']]) . '</b>' : '<span class="sub">#' . (int) $r['id'] . '</span>' ?></td>
+        <td data-label="Name"><?= e($r[$T['name']]) ?>
           <?php if ($T['person']): ?><span class="sub"><?= e($r[$T['person']]) ?></span><?php endif; ?>
-          <?php if (!empty($r['admin_note'])): ?><span class="sub">Note: <?= e($r['admin_note']) ?></span><?php endif; ?></td>
-        <td><a href="tel:<?= e($r[$T['phone']]) ?>"><?= e($r[$T['phone']]) ?></a>
+          <?php if (!empty($r['admin_note'])): ?><span class="sub">Note: <?= e($r['admin_note']) ?></span><?php endif; ?>
+          <details class="more">
+            <summary>Full details</summary>
+            <dl class="kv">
+              <?php foreach (registration_details($r) as [$label, $value]): ?>
+                <dt><?= e($label) ?></dt><dd><?= e($value) ?></dd>
+              <?php endforeach; ?>
+            </dl>
+          </details></td>
+        <td data-label="Contact"><a href="tel:<?= e($r[$T['phone']]) ?>"><?= e($r[$T['phone']]) ?></a>
           <?php if (!empty($r['email'])): ?><span class="sub"><?= e($r['email']) ?></span><?php endif; ?></td>
-        <?php if ($T['extra']): ?><td><?= e(ucfirst((string) $r[$T['extra']])) ?></td><?php endif; ?>
-        <td><?= e($r['pincode'] ?? '') ?></td>
-        <td><?= e(date('d M Y', strtotime($r['created_at']))) ?></td>
-        <td><?= status_badge($r['status']) ?></td>
-        <td>
+        <?php if ($T['extra']): ?><td data-label="<?= e($T['extra_label']) ?>"><?= e(ucfirst((string) $r[$T['extra']])) ?></td><?php endif; ?>
+        <td data-label="Pincode"><?= e($r['pincode'] ?? '') ?></td>
+        <td data-label="Applied"><?= e(date('d M Y', strtotime($r['created_at']))) ?></td>
+        <td data-label="Status"><?= status_badge($r['status']) ?></td>
+        <td data-label="">
           <div class="actions">
           <?php foreach ($transitions[$type] as $act => [$from, $to]):
               if (!in_array($r['status'], $from, true)) continue;

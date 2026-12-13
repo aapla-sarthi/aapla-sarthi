@@ -24,6 +24,7 @@ if ($isNew) {
     $form['tieup_start'] = date('Y-m-d');
 }
 $errors = [];
+$dups = [];
 
 // ------------------------------------------------------------ POST: save
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -74,6 +75,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   . ($isNew ? ' Or untick "Approve and publish now" to save it as pending.' : '');
     }
 
+    // Duplicate protection: checked when adding, or when the name, pincode
+    // or contact number of an existing partner is changed.
+    $keyChanged = $isNew
+        || $form['contact_number'] !== $p['contact_number']
+        || $form['pincode'] !== $p['pincode']
+        || mb_strtolower($form['business_name']) !== mb_strtolower($p['business_name']);
+    if (!$errors && $keyChanged) {
+        $dups = find_duplicate_partners($pdo, $id, $form['business_name'], $form['pincode'], $form['contact_number']);
+        if ($dups && !isset($_POST['not_duplicate'])) {
+            $errors[] = 'This tie-up may already exist (same contact number, or same name at the same pincode). '
+                      . 'Check the existing record below before saving.';
+        }
+    }
+    $dupNote = !empty($dups) ? ' Saved although similar to #' . implode(', #', array_column($dups, 'id')) . '.' : '';
+
     $logoPath = $p['logo_path'] ?? null;
     if (!$errors && !empty($_FILES['logo']['name'])) {
         try {
@@ -102,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("INSERT INTO service_providers ({$cols}, source) VALUES (" . str_repeat('?, ', 18) . "'admin')")
                 ->execute($vals);
             $id = (int) $pdo->lastInsertId();
-            admin_audit($pdo, 'create_partner', 'service_providers', $id, $form['business_name']);
+            admin_audit($pdo, 'create_partner', 'service_providers', $id, $form['business_name'] . '.' . $dupNote);
             $msg = 'Tie-up saved as pending.';
             if ($publishNow) {
                 try {
@@ -113,11 +129,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             flash('success', $msg);
         } else {
-            $set = implode(' = ?, ', array_map('trim', explode(',', $cols))) . ' = ?';
-            $vals[] = $id;
-            $pdo->prepare("UPDATE service_providers SET {$set} WHERE id = ?")->execute($vals);
-            admin_audit($pdo, 'update_partner', 'service_providers', $id, $form['business_name']);
-            flash('success', 'Changes saved.');
+            $colList = array_map('trim', explode(',', $cols));
+            // Audit trail: record each changed field as old → new.
+            $oldRow  = $p + category_names($pdo, $p['category_id'], $p['subcategory_id']);
+            $newRow  = array_combine($colList, $vals) + category_names($pdo, $catId, $subId);
+            $changes = describe_changes($oldRow, $newRow, PARTNER_FIELD_LABELS);
+
+            if ($changes === '') {
+                flash('info', 'No changes to save.');
+            } else {
+                $vals[] = $id;
+                $pdo->prepare('UPDATE service_providers SET ' . implode(' = ?, ', $colList) . ' = ? WHERE id = ?')
+                    ->execute($vals);
+                admin_audit($pdo, 'update_partner', 'service_providers', $id,
+                    $p['business_name'] . ' — ' . $changes . '.' . $dupNote);
+                flash('success', 'Changes saved.');
+            }
         }
         redirect('partner_edit.php?id=' . $id);
     }
@@ -141,6 +168,18 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
 <?php if ($errors): ?>
   <div class="alert alert-error" role="alert"><b>Please fix the following:</b>
     <ul style="margin:.4rem 0 0 1.1rem;padding:0"><?php foreach ($errors as $er): ?><li><?= e($er) ?></li><?php endforeach; ?></ul>
+  </div>
+<?php endif; ?>
+
+<?php if ($dups): ?>
+  <div class="alert alert-info">
+    <b>Existing tie-ups that look similar:</b>
+    <ul style="margin:.4rem 0 0 1.1rem;padding:0">
+      <?php foreach ($dups as $d): ?>
+        <li><a href="partner_edit.php?id=<?= (int) $d['id'] ?>" target="_blank" rel="noopener"><?= e(($d['asp_code'] ?: '#' . $d['id']) . ' – ' . $d['business_name']) ?></a>
+          · <?= e(trim(($d['city'] ?? '') . ' ' . $d['pincode'])) ?> · <?= e($d['contact_number']) ?> · <?= e(ucfirst($d['status'])) ?></li>
+      <?php endforeach; ?>
+    </ul>
   </div>
 <?php endif; ?>
 
@@ -293,6 +332,10 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
 
   <?php if ($isNew): ?>
     <label class="check" style="margin-top:1rem"><input type="checkbox" name="publish_now" value="1" <?= ($_SERVER['REQUEST_METHOD'] !== 'POST' || isset($_POST['publish_now'])) ? 'checked' : '' ?>> Approve and publish on the website now</label>
+  <?php endif; ?>
+
+  <?php if ($dups): ?>
+    <label class="check" style="margin-top:1rem"><input type="checkbox" name="not_duplicate" value="1" <?= isset($_POST['not_duplicate']) ? 'checked' : '' ?>> This is a different business (for example, another branch). Save anyway.</label>
   <?php endif; ?>
 
   <div class="actions" style="margin-top:1.25rem">

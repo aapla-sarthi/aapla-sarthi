@@ -8,6 +8,18 @@ require_admin();
  * partners keep their category.
  */
 
+/** Loads a category/subcategory row (table name is always one of ours). */
+function fetch_row(PDO $pdo, string $table, int $id): array
+{
+    $s = $pdo->prepare("SELECT * FROM {$table} WHERE id = ?");
+    $s->execute([$id]);
+    $row = $s->fetch();
+    if (!$row) {
+        throw new RuntimeException('Record not found.');
+    }
+    return $row;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = post('action');
@@ -28,16 +40,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             case 'edit_category':
                 if ($name === '') throw new RuntimeException('Category name is required.');
+                $old = fetch_row($pdo, 'business_categories', $id);
+                $changes = describe_changes($old, ['name' => $name, 'cat_group' => $group, 'sort_order' => $sort],
+                    ['name' => 'Name', 'cat_group' => 'Group', 'sort_order' => 'Order']);
+                if ($changes === '') {
+                    flash('info', 'No changes to save.');
+                    break;
+                }
                 $pdo->prepare('UPDATE business_categories SET name = ?, cat_group = ?, sort_order = ? WHERE id = ?')
                     ->execute([$name, $group, $sort, $id]);
-                admin_audit($pdo, 'update_category', 'business_categories', $id, $name);
+                admin_audit($pdo, 'update_category', 'business_categories', $id, "{$old['name']} — {$changes}.");
                 flash('success', "Category \"{$name}\" saved.");
                 break;
 
             case 'toggle_category':
+                $old = fetch_row($pdo, 'business_categories', $id);
                 $pdo->prepare('UPDATE business_categories SET is_active = 1 - is_active WHERE id = ?')->execute([$id]);
-                admin_audit($pdo, 'toggle_category', 'business_categories', $id);
-                flash('success', 'Category updated.');
+                admin_audit($pdo, 'toggle_category', 'business_categories', $id,
+                    $old['name'] . ($old['is_active'] ? ': Active → Inactive' : ': Inactive → Active'));
+                flash('success', 'Category "' . $old['name'] . '" ' . ($old['is_active'] ? 'deactivated.' : 'activated.'));
                 break;
 
             case 'add_sub':
@@ -51,16 +72,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             case 'edit_sub':
                 if ($name === '') throw new RuntimeException('Subcategory name is required.');
+                $old = fetch_row($pdo, 'business_subcategories', $id);
+                $changes = describe_changes($old, ['name' => $name, 'sort_order' => $sort],
+                    ['name' => 'Name', 'sort_order' => 'Order']);
+                if ($changes === '') {
+                    flash('info', 'No changes to save.');
+                    break;
+                }
                 $pdo->prepare('UPDATE business_subcategories SET name = ?, sort_order = ? WHERE id = ?')
                     ->execute([$name, $sort, $id]);
-                admin_audit($pdo, 'update_subcategory', 'business_subcategories', $id, $name);
+                admin_audit($pdo, 'update_subcategory', 'business_subcategories', $id, "{$old['name']} — {$changes}.");
                 flash('success', "Subcategory \"{$name}\" saved.");
                 break;
 
             case 'toggle_sub':
+                $old = fetch_row($pdo, 'business_subcategories', $id);
                 $pdo->prepare('UPDATE business_subcategories SET is_active = 1 - is_active WHERE id = ?')->execute([$id]);
-                admin_audit($pdo, 'toggle_subcategory', 'business_subcategories', $id);
-                flash('success', 'Subcategory updated.');
+                admin_audit($pdo, 'toggle_subcategory', 'business_subcategories', $id,
+                    $old['name'] . ($old['is_active'] ? ': Active → Inactive' : ': Inactive → Active'));
+                flash('success', 'Subcategory "' . $old['name'] . '" ' . ($old['is_active'] ? 'deactivated.' : 'activated.'));
                 break;
 
             default:
