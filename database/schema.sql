@@ -1,8 +1,14 @@
 -- Aapla Sarthi central database schema
--- Import only after selecting the intended MySQL database.
+-- Compatible with XAMPP (MariaDB) and MySQL Workbench (MySQL 8.0+/9.x)
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- Local setup (For cPanel/production: comment out these 3 lines and select your DB in phpMyAdmin first)
+CREATE DATABASE IF NOT EXISTS aapla_sarthi
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+USE aapla_sarthi;
 
 CREATE TABLE IF NOT EXISTS roles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -17,6 +23,7 @@ CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   email VARCHAR(190) NULL,
   mobile VARCHAR(20) NULL,
+  password_hash VARCHAR(255) NOT NULL,
   status ENUM('pending','active','inactive','rejected','blocked') NOT NULL DEFAULT 'pending',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -350,8 +357,8 @@ CREATE TABLE IF NOT EXISTS discount_transactions (
     (entry_mode = 'ASP' AND asp_id IS NOT NULL AND member_id IS NULL)
   ),
   CONSTRAINT fk_discounts_entered_by FOREIGN KEY (entered_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_discounts_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -407,8 +414,8 @@ CREATE TABLE IF NOT EXISTS commission_ledger (
     AND paid_amount >= 0
     AND pending_amount = commission_amount - paid_amount
   ),
-  CONSTRAINT fk_commissions_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_commissions_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_commissions_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_commissions_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_commissions_registration FOREIGN KEY (source_registration_id) REFERENCES member_registrations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_commissions_payment FOREIGN KEY (source_payment_id) REFERENCES payments(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_commissions_discount FOREIGN KEY (source_discount_id) REFERENCES discount_transactions(id) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -572,6 +579,8 @@ CREATE TABLE IF NOT EXISTS database_backup_logs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DELIMITER //
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_before_insert//
 CREATE TRIGGER trg_discount_transactions_before_insert
 BEFORE INSERT ON discount_transactions
 FOR EACH ROW
@@ -582,6 +591,7 @@ BEGIN
   END IF;
 END//
 
+DROP TRIGGER IF EXISTS trg_discount_transactions_before_update//
 CREATE TRIGGER trg_discount_transactions_before_update
 BEFORE UPDATE ON discount_transactions
 FOR EACH ROW
@@ -592,6 +602,7 @@ BEGIN
   END IF;
 END//
 
+DROP TRIGGER IF EXISTS trg_commission_ledger_before_insert//
 CREATE TRIGGER trg_commission_ledger_before_insert
 BEFORE INSERT ON commission_ledger
 FOR EACH ROW
@@ -603,6 +614,7 @@ BEGIN
   );
 END//
 
+DROP TRIGGER IF EXISTS trg_commission_ledger_before_update//
 CREATE TRIGGER trg_commission_ledger_before_update
 BEFORE UPDATE ON commission_ledger
 FOR EACH ROW
@@ -614,6 +626,7 @@ BEGIN
   );
 END//
 
+DROP TRIGGER IF EXISTS trg_member_cards_before_insert//
 CREATE TRIGGER trg_member_cards_before_insert
 BEFORE INSERT ON member_cards
 FOR EACH ROW
@@ -623,6 +636,7 @@ BEGIN
   END IF;
 END//
 
+DROP TRIGGER IF EXISTS trg_member_cards_before_update//
 CREATE TRIGGER trg_member_cards_before_update
 BEFORE UPDATE ON member_cards
 FOR EACH ROW
@@ -631,4 +645,5 @@ BEGIN
     SET NEW.activation_date = DATE_ADD(NEW.registration_date, INTERVAL 30 DAY);
   END IF;
 END//
+
 DELIMITER ;
