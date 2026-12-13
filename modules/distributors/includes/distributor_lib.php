@@ -1,0 +1,1205 @@
+<?php
+/**
+ * Team E (Distributor Module) Database Repository & Domain Services.
+ *
+ * Uses PDO prepared statements exclusively and scopes all distributor reads/exports
+ * strictly to the authenticated distributor ID (IDOR / BOLA protection).
+ */
+declare(strict_types=1);
+
+/**
+ * Normalize distributor status cleanly across both schema designs.
+ */
+function dist_effective_status(array $row): string
+{
+    if (isset($row['status']) && $row['status'] !== '') {
+        return strtolower((string) $row['status']);
+    }
+    $approval   = strtolower((string) ($row['approval_status'] ?? 'pending'));
+    $activation = strtolower((string) ($row['activation_status'] ?? 'inactive'));
+    if ($activation === 'blocked') {
+        return 'suspended';
+    }
+    if ($approval === 'approved' && $activation === 'active') {
+        return 'approved';
+    }
+    if ($approval === 'approved' && $activation === 'inactive') {
+        return 'approved';
+    }
+    return $approval;
+}
+
+function dist_normalize_row(array $row, array $map): array
+{
+    $row['full_name']      = (string) ($row[$map['name_col']] ?? $row['full_name'] ?? $row['name'] ?? '');
+    $row['contact_number'] = (string) ($row[$map['phone_col']] ?? $row['contact_number'] ?? $row['mobile'] ?? '');
+    $row['admin_note']     = $map['note_col'] ? (string) ($row[$map['note_col']] ?? '') : '';
+    $row['status']         = dist_effective_status($row);
+    return $row;
+}
+
+/**
+ * Read active commission rates from DB commission_rules, falling back to config (10% / 20%).
+ *
+ * @return array{
+ *   source: string,
+ *   distributor_vendor_registration: string,
+ *   distributor_member_registration: string,
+ *   vendor_member_registration: string
+ * }
+ */
+function dist_get_commission_rates(PDO $pdo, SchemaAdapter $schema, array $cfg): array
+{
+    $rates = [
+        'source'                          => 'config_fallback',
+        'distributor_vendor_registration' => (string) $cfg['commission']['distributor_vendor_registration_percent'],
+        'distributor_member_registration' => (string) $cfg['commission']['distributor_member_registration_percent'],
+        'vendor_member_registration'      => (string) $cfg['commission']['vendor_member_registration_percent'],
+    ];
+
+    if (!$schema->hasTable('commission_rules')) {
+        return $rates;
+    }
+
+    try {
+        $stmt = $pdo->query(
+            "SELECT recipient_type, transaction_type, commission_percent
+             FROM commission_rules
+             WHERE is_active = 1
+               AND effective_from <= CURDATE()
+               AND (effective_to IS NULL OR effective_to >= CURDATE())
+             ORDER BY effective_from DESC, id DESC"
+        );
+        $seen = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $key = $row['recipient_type'] . '_' . $row['transaction_type'];
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            if (isset($rates[$key])) {
+                $rates[$key] = number_format((float) $row['commission_percent'], 2, '.', '');
+                $rates['source'] = 'database';
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[aapla-distributors commission_rules] ' . $e->getMessage());
+    }
+
+    return $rates;
+}
+
+/**
+ * Submit a new Distributor application (§9.A, §15, §26).
+ */
+function dist_register_application(PDO $pdo, array $cleanData, SchemaAdapter $schema): array
+{
+    $map = $schema->distributorMap();
+    if (!$map['exists']) {
+        throw new RuntimeException('Distributors table is not initialized yet.');
+    }
+
+    $phoneCol = $map['phone_col'];
+    $statusCheckSql = $map['has_status']
+        ? "status <> 'rejected'"
+        : "approval_status <> 'rejected'";
+
+    $dupStmt = $pdo->prepare(
+        "SELECT id FROM distributors
+         WHERE ({$phoneCol} = ? OR email = ?) AND {$statusCheckSql}
+         LIMIT 1"
+    );
+    $dupStmt->execute([$cleanData['contact_number'], $cleanData['email']]);
+    if ($dupStmt->fetch()) {
+        return [
+            'success' => false,
+            'error'   => 'An active or pending Distributor application already exists for this mobile number or email.',
+        ];
+    }
+
+    $cols   = [$map['name_col'], $phoneCol, 'email', 'address', 'pincode'];
+    $params = [
+        $cleanData['full_name'],
+        $cleanData['contact_number'],
+        $cleanData['email'],
+        $cleanData['address'],
+        $cleanData['pincode'],
+    ];
+
+    if ($map['has_alt_contact']) {
+        $cols[]   = 'alt_contact';
+        $params[] = $cleanData['alt_contact'];
+    }
+    if ($map['has_terms_accepted']) {
+        $cols[]   = 'terms_accepted';
+        $params[] = $cleanData['terms_accepted'];
+    }
+    if ($map['has_terms_accepted_at']) {
+        $cols[]   = 'terms_accepted_at';
+        $params[] = date('Y-m-d H:i:s');
+    }
+
+    // Respect Team G schema if distributor_code was marked NOT NULL; otherwise keep NULL until approved.
+    $cols[] = 'distributor_code';
+    $params[] = $map['code_nullable'] ? null : ('PEND-' . strtoupper(bin2hex(random_bytes(5))));
+
+    $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+    $sql = 'INSERT INTO distributors (' . implode(', ', $cols) . ') VALUES (' . $placeholders . ')';
+    $pdo->prepare($sql)->execute($params);
+    $newId = (int) $pdo->lastInsertId();
+
+    dist_audit($pdo, 'distributor_applied', 'distributors', $newId, 'New distributor registration submitted');
+
+    $adminEmail = (string) dist_config()['mail']['admin_email'];
+    dist_send_notification(
+        $adminEmail,
+        'New Aapla Sarthi Distributor Application #' . $newId,
+        "A new Distributor application has been submitted.\n"
+        . "Application ID: #{$newId}\n"
+        . "Name: {$cleanData['full_name']}\n"
+        . "Mobile: {$cleanData['contact_number']}\n"
+        . "Email: {$cleanData['email']}\n"
+        . "Pincode: {$cleanData['pincode']}\n"
+        . "Please review and approve or reject in the Admin Dashboard."
+    );
+
+    return ['success' => true, 'id' => $newId];
+}
+
+/**
+ * Resolve an active, approved distributor strictly from authenticated user_id (§15, §18).
+ */
+function dist_find_active_distributor_by_user_id(PDO $pdo, int $userId, SchemaAdapter $schema): ?array
+{
+    $map = $schema->distributorMap();
+    if (!$map['exists'] || !$map['has_user_id'] || $userId <= 0) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare('SELECT * FROM distributors WHERE user_id = ? LIMIT 1');
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return null;
+    }
+
+    $norm = dist_normalize_row($row, $map);
+    if ($norm['status'] !== 'approved') {
+        return null;
+    }
+
+    // Verify user account itself is active.
+    if ($schema->hasTable('users')) {
+        $uStmt = $pdo->prepare('SELECT status FROM users WHERE id = ? LIMIT 1');
+        $uStmt->execute([$userId]);
+        $uRow = $uStmt->fetch();
+        if (!$uRow || strtolower((string) $uRow['status']) !== 'active') {
+            return null;
+        }
+    }
+
+    return $norm;
+}
+
+/**
+ * Format generated Distributor ID (e.g., DIS0001).
+ */
+function dist_make_code(int $id): string
+{
+    return 'DIS' . str_pad((string) $id, 4, '0', STR_PAD_LEFT);
+}
+
+/**
+ * Admin approval workflow: transactional lock, idempotent DISxxxx generation,
+ * user account linkage, single-use hashed activation token, and audit log (§9.A, §13.A, §18).
+ */
+function dist_admin_approve(PDO $pdo, int $distId, int $adminUserId, string $note, SchemaAdapter $schema): array
+{
+    $map = $schema->distributorMap();
+    if (!$map['exists']) {
+        throw new RuntimeException('Distributors table missing.');
+    }
+
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM distributors WHERE id = ? FOR UPDATE');
+        $stmt->execute([$distId]);
+        $raw = $stmt->fetch();
+        if (!$raw) {
+            throw new RuntimeException('Distributor application not found.');
+        }
+
+        $rec = dist_normalize_row($raw, $map);
+        if (!in_array($rec['status'], ['pending', 'rejected'], true)) {
+            throw new RuntimeException('Cannot approve: record is already ' . $rec['status'] . '.');
+        }
+
+        $existingCode = trim((string) ($raw['distributor_code'] ?? ''));
+        $isPendingPlaceholder = $existingCode === '' || str_starts_with($existingCode, 'PEND-');
+        $code = $isPendingPlaceholder ? dist_make_code($distId) : $existingCode;
+
+        // Ensure uniqueness even if rows were imported manually.
+        if ($isPendingPlaceholder) {
+            $suffix = 0;
+            while (true) {
+                $candidate = $suffix === 0 ? $code : dist_make_code($distId) . '-' . $suffix;
+                $chk = $pdo->prepare('SELECT id FROM distributors WHERE distributor_code = ? AND id <> ? LIMIT 1');
+                $chk->execute([$candidate, $distId]);
+                if (!$chk->fetch()) {
+                    $code = $candidate;
+                    break;
+                }
+                $suffix++;
+            }
+        }
+
+        // Link or create user account when schema supports password_hash.
+        $linkedUserId = !empty($raw['user_id']) ? (int) $raw['user_id'] : null;
+        $activationToken = null;
+        $userMode = $schema->userSchemaMode();
+
+        if (in_array($userMode, ['admin_draft', 'rbac_tables'], true) && $map['has_user_id']) {
+            if ($linkedUserId === null) {
+                $email = trim((string) ($raw['email'] ?? ''));
+                if ($email !== '') {
+                    $findU = $pdo->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
+                    $findU->execute([$email]);
+                    $uFound = $findU->fetch();
+                    if ($uFound) {
+                        if ($userMode === 'admin_draft' && ($uFound['role'] ?? '') !== 'distributor') {
+                            throw new RuntimeException('Email already belongs to a non-distributor user account.');
+                        }
+                        $linkedUserId = (int) $uFound['id'];
+                    }
+                }
+            }
+
+            if ($linkedUserId === null) {
+                // Create pending user with random unusable password until user activates via token.
+                $unusableHash = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);
+                $uCols = ['email', 'password_hash', 'status'];
+                $uVals = [$raw['email'] ?: null, $unusableHash, 'pending'];
+
+                if ($schema->hasColumn('users', 'role')) {
+                    $uCols[] = 'role';
+                    $uVals[] = 'distributor';
+                }
+                if ($schema->hasColumn('users', 'username')) {
+                    $uCols[] = 'username';
+                    $uVals[] = strtolower($code);
+                }
+                if ($schema->hasColumn('users', 'name')) {
+                    $uCols[] = 'name';
+                    $uVals[] = $rec['full_name'];
+                }
+                if ($schema->hasColumn('users', 'mobile')) {
+                    $uCols[] = 'mobile';
+                    $uVals[] = $rec['contact_number'];
+                }
+
+                $uSql = 'INSERT INTO users (' . implode(', ', $uCols) . ') VALUES (' . implode(', ', array_fill(0, count($uCols), '?')) . ')';
+                $pdo->prepare($uSql)->execute($uVals);
+                $linkedUserId = (int) $pdo->lastInsertId();
+            }
+
+            if ($userMode === 'rbac_tables') {
+                $rStmt = $pdo->prepare("SELECT id FROM roles WHERE name = 'distributor' LIMIT 1");
+                $rStmt->execute();
+                $roleId = $rStmt->fetchColumn();
+                if ($roleId !== false) {
+                    $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)')
+                        ->execute([$linkedUserId, (int) $roleId]);
+                }
+            }
+
+            if ($schema->hasTable('distributor_tokens')) {
+                $rawToken = bin2hex(random_bytes(32));
+                $tokenHash = hash('sha256', $rawToken);
+                $expiresAt = date('Y-m-d H:i:s', time() + 48 * 3600);
+                // Invalidate unused prior activation tokens for this user.
+                $pdo->prepare("UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND purpose = 'activate' AND used_at IS NULL")
+                    ->execute([$linkedUserId]);
+                $pdo->prepare(
+                    "INSERT INTO distributor_tokens (user_id, distributor_id, purpose, token_hash, expires_at)
+                     VALUES (?, ?, 'activate', ?, ?)"
+                )->execute([$linkedUserId, $distId, $tokenHash, $expiresAt]);
+                $activationToken = $rawToken;
+            }
+        }
+
+        $sets = ['distributor_code = ?', 'approved_at = NOW()', 'approved_by = ?'];
+        $vals = [$code, $adminUserId];
+
+        if ($map['has_status']) {
+            $sets[] = 'status = ?';
+            $vals[] = 'approved';
+        }
+        if ($map['has_approval_status']) {
+            $sets[] = 'approval_status = ?';
+            $vals[] = 'approved';
+        }
+        if ($map['has_activation_status']) {
+            $sets[] = 'activation_status = ?';
+            $vals[] = 'active';
+        }
+        if ($map['has_user_id'] && $linkedUserId !== null) {
+            $sets[] = 'user_id = ?';
+            $vals[] = $linkedUserId;
+        }
+        if ($note !== '' && $map['note_col'] === 'admin_note') {
+            $sets[] = 'admin_note = ?';
+            $vals[] = mb_substr($note, 0, 500);
+        }
+
+        $vals[] = $distId;
+        $pdo->prepare('UPDATE distributors SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+
+        dist_audit($pdo, 'approve_distributor', 'distributors', $distId, "Code {$code} approved. " . $note, $adminUserId);
+        if ($ownTx) {
+            $pdo->commit();
+        }
+
+        if (!empty($raw['email']) && $activationToken !== null) {
+            dist_send_notification(
+                (string) $raw['email'],
+                'Your Aapla Sarthi Distributor Application is Approved (' . $code . ')',
+                "Congratulations {$rec['full_name']},\n\n"
+                . "Your Aapla Sarthi Distributor account has been approved.\n"
+                . "Distributor ID: {$code}\n"
+                . "Set your password and activate your login using this one-time link (valid for 48 hours):\n"
+                . "activate.php?token={$activationToken}\n\n"
+                . "Do not share this activation link with anyone."
+            );
+        }
+
+        return [
+            'success'          => true,
+            'code'             => $code,
+            'activation_token' => $activationToken,
+            'email'            => (string) ($raw['email'] ?? ''),
+        ];
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Admin reject / suspend / reactivate transition.
+ */
+function dist_admin_transition(PDO $pdo, int $distId, string $action, int $adminUserId, string $note, SchemaAdapter $schema): string
+{
+    $transitions = [
+        'reject'   => [['pending'], 'rejected'],
+        'suspend'  => [['approved'], 'suspended'],
+        'activate' => [['suspended'], 'approved'],
+    ];
+    if (!isset($transitions[$action])) {
+        throw new InvalidArgumentException('Unsupported distributor action.');
+    }
+    [$allowedFrom, $target] = $transitions[$action];
+    $map = $schema->distributorMap();
+
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM distributors WHERE id = ? FOR UPDATE');
+        $stmt->execute([$distId]);
+        $raw = $stmt->fetch();
+        if (!$raw) {
+            throw new RuntimeException('Distributor record not found.');
+        }
+
+        $rec = dist_normalize_row($raw, $map);
+        if (!in_array($rec['status'], $allowedFrom, true)) {
+            throw new RuntimeException("Cannot {$action}: distributor is currently {$rec['status']}.");
+        }
+
+        $sets = [];
+        $vals = [];
+        if ($map['has_status']) {
+            $sets[] = 'status = ?';
+            $vals[] = $target;
+        }
+        if ($map['has_approval_status'] && in_array($target, ['rejected', 'approved'], true)) {
+            $sets[] = 'approval_status = ?';
+            $vals[] = $target;
+        }
+        if ($map['has_activation_status']) {
+            $sets[] = 'activation_status = ?';
+            $vals[] = $target === 'approved' ? 'active' : ($target === 'suspended' ? 'blocked' : 'inactive');
+        }
+        if ($note !== '' && $map['note_col'] !== null) {
+            $sets[] = $map['note_col'] . ' = ?';
+            $vals[] = mb_substr($note, 0, 500);
+        }
+        $vals[] = $distId;
+        $pdo->prepare('UPDATE distributors SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+
+        if ($map['has_user_id'] && !empty($raw['user_id']) && $schema->hasTable('users')) {
+            $uStatus = $target === 'approved' ? 'active' : ($target === 'suspended' ? 'suspended' : 'rejected');
+            $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$uStatus, (int) $raw['user_id']]);
+        }
+
+        dist_audit($pdo, "{$action}_distributor", 'distributors', $distId, "Status {$rec['status']} -> {$target}. {$note}", $adminUserId);
+        if ($ownTx) {
+            $pdo->commit();
+        }
+        return $target;
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Consume a single-use hashed token to activate account or reset password (§18).
+ */
+function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string $newPassword, SchemaAdapter $schema): array
+{
+    if (!preg_match('/^[a-f0-9]{64}$/i', $rawToken)) {
+        return ['success' => false, 'error' => 'Invalid or malformed security link.'];
+    }
+    if (!$schema->hasTable('distributor_tokens') || $schema->userSchemaMode() === 'no_password_hash') {
+        return ['success' => false, 'error' => 'Activation tokens require distributor_tokens and users.password_hash tables.'];
+    }
+
+    $tokenHash = hash('sha256', strtolower($rawToken));
+
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT t.*, u.status AS user_status
+             FROM distributor_tokens t
+             INNER JOIN users u ON u.id = t.user_id
+             WHERE t.token_hash = ?
+             LIMIT 1
+             FOR UPDATE'
+        );
+        $stmt->execute([$tokenHash]);
+        $tok = $stmt->fetch();
+
+        if (!$tok || $tok['used_at'] !== null || strtotime((string) $tok['expires_at']) < time()) {
+            if ($ownTx) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'error' => 'This activation/reset link is invalid or has expired.'];
+        }
+
+        // Verify associated distributor is still approved.
+        if (!empty($tok['distributor_id'])) {
+            $dStmt = $pdo->prepare('SELECT * FROM distributors WHERE id = ? LIMIT 1');
+            $dStmt->execute([(int) $tok['distributor_id']]);
+            $dRow = $dStmt->fetch();
+            $map  = $schema->distributorMap();
+            if (!$dRow || dist_normalize_row($dRow, $map)['status'] !== 'approved') {
+                if ($ownTx) {
+                    $pdo->rollBack();
+                }
+                return ['success' => false, 'error' => 'Distributor account is not approved for login.'];
+            }
+        }
+
+        $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $pdo->prepare(
+            "UPDATE users
+             SET password_hash = ?, status = 'active', failed_logins = 0, locked_until = NULL
+             WHERE id = ?"
+        )->execute([$hash, (int) $tok['user_id']]);
+
+        $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')->execute([(int) $tok['id']]);
+
+        dist_audit($pdo, 'distributor_password_set', 'users', (int) $tok['user_id'], 'Password set via single-use token', (int) $tok['user_id']);
+        if ($ownTx) {
+            $pdo->commit();
+        }
+
+        return ['success' => true];
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Compute all 7 live DB-backed Distributor Dashboard KPIs (§9.B, §9.C).
+ * Scoped strictly to $distributorId.
+ */
+function dist_dashboard_metrics(PDO $pdo, int $distributorId, array $range, SchemaAdapter $schema): array
+{
+    $metrics = [
+        'total_vendors'          => 0,
+        'total_members'          => 0,
+        'vendor_revenue_paise'   => 0,
+        'member_revenue_paise'   => 0,
+        'total_commission_paise' => 0,
+        'paid_commission_paise'  => 0,
+        'pending_commission_paise' => 0,
+        'capabilities'           => [
+            'vendors_linked'  => false,
+            'members_linked'  => false,
+            'payments_linked' => false,
+            'ledger_linked'   => false,
+        ],
+    ];
+
+    $hasRange = !empty($range['start_datetime']) && !empty($range['end_datetime']);
+    $startDt  = $range['start_datetime'] ?? null;
+    $endDt    = $range['end_datetime'] ?? null;
+
+    // 1. Total Authorised Vendors linked to this distributor
+    if ($schema->hasTable('vendors') && $schema->hasColumn('vendors', 'distributor_id')) {
+        $metrics['capabilities']['vendors_linked'] = true;
+        $dateCol = $schema->hasColumn('vendors', 'created_at') ? 'created_at' : 'approved_at';
+        $sql = 'SELECT COUNT(*) FROM vendors WHERE distributor_id = ?';
+        $params = [$distributorId];
+        if ($hasRange && $dateCol !== '') {
+            $sql .= " AND {$dateCol} BETWEEN ? AND ?";
+            $params[] = $startDt;
+            $params[] = $endDt;
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $metrics['total_vendors'] = (int) $stmt->fetchColumn();
+    }
+
+    // 2. Total Members linked directly OR via this distributor's vendors
+    if ($schema->hasTable('members')) {
+        $hasMemDist = $schema->hasColumn('members', 'distributor_id');
+        $hasVenDist = $schema->hasColumn('members', 'vendor_id')
+            && $schema->hasTable('vendors')
+            && $schema->hasColumn('vendors', 'distributor_id');
+
+        if ($hasMemDist || $hasVenDist) {
+            $metrics['capabilities']['members_linked'] = true;
+            $dateCol = $schema->hasColumn('members', 'registered_at') ? 'm.registered_at' : 'm.created_at';
+            $params = [];
+            if ($hasMemDist && $hasVenDist) {
+                $scopeWhere = '(m.distributor_id = ? OR v.distributor_id = ?)';
+                $params[] = $distributorId;
+                $params[] = $distributorId;
+            } elseif ($hasMemDist) {
+                $scopeWhere = 'm.distributor_id = ?';
+                $params[] = $distributorId;
+            } else {
+                $scopeWhere = 'v.distributor_id = ?';
+                $params[] = $distributorId;
+            }
+
+            $joinSql = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = m.vendor_id' : '';
+            $sql = "SELECT COUNT(DISTINCT m.id) FROM members m {$joinSql} WHERE {$scopeWhere}";
+            if ($hasRange) {
+                $sql .= " AND {$dateCol} BETWEEN ? AND ?";
+                $params[] = $startDt;
+                $params[] = $endDt;
+            }
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            $metrics['total_members'] = (int) $stmt->fetchColumn();
+        }
+    }
+
+    // 3 & 4. Vendor Revenue & Member Revenue from verified successful payments ONLY
+    if ($schema->hasTable('payments')) {
+        $hasPayDist     = $schema->hasColumn('payments', 'distributor_id');
+        $hasPayRegType  = $schema->hasColumn('payments', 'registration_type');
+        $hasPayVendorId = $schema->hasColumn('payments', 'vendor_id');
+        $hasVenDist     = $hasPayVendorId && $schema->hasTable('vendors') && $schema->hasColumn('vendors', 'distributor_id');
+
+        if ($hasPayDist || $hasVenDist) {
+            $metrics['capabilities']['payments_linked'] = true;
+            $typeExpr = $hasPayRegType
+                ? 'p.registration_type'
+                : ($hasPayVendorId ? "CASE WHEN p.vendor_id IS NOT NULL THEN 'vendor_registration' ELSE 'member_registration' END" : "'member_registration'");
+
+            $joinVen = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = p.vendor_id' : '';
+            if ($hasPayDist && $hasVenDist) {
+                $scopeWhere = '(p.distributor_id = ? OR v.distributor_id = ?)';
+                $params = [$distributorId, $distributorId];
+            } elseif ($hasPayDist) {
+                $scopeWhere = 'p.distributor_id = ?';
+                $params = [$distributorId];
+            } else {
+                $scopeWhere = 'v.distributor_id = ?';
+                $params = [$distributorId];
+            }
+
+            $sql = "SELECT DISTINCT p.id, {$typeExpr} AS rtype, p.amount
+                    FROM payments p
+                    {$joinVen}
+                    WHERE {$scopeWhere}
+                      AND p.status = 'successful'
+                      AND p.verification_status = 'verified'";
+            if ($hasRange) {
+                $sql .= ' AND COALESCE(p.payment_date, p.created_at) BETWEEN ? AND ?';
+                $params[] = $startDt;
+                $params[] = $endDt;
+            }
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            foreach ($stmt->fetchAll() as $p) {
+                $paise = CommissionCalculator::rupeesToPaise((string) $p['amount']);
+                if ($p['rtype'] === 'vendor_registration') {
+                    $metrics['vendor_revenue_paise'] += $paise;
+                } else {
+                    $metrics['member_revenue_paise'] += $paise;
+                }
+            }
+        } elseif ($schema->hasTable('member_registrations') && $schema->hasColumn('member_registrations', 'distributor_id')) {
+            // Team G central schema fallback where payments joins through member_registrations.
+            $metrics['capabilities']['payments_linked'] = true;
+            $sql = "SELECT p.amount
+                    FROM payments p
+                    INNER JOIN member_registrations mr ON mr.id = p.registration_id
+                    LEFT JOIN vendors v ON v.id = mr.vendor_id
+                    WHERE (mr.distributor_id = ? OR v.distributor_id = ?)
+                      AND p.status = 'successful'
+                      AND p.verification_status = 'verified'";
+            $params = [$distributorId, $distributorId];
+            if ($hasRange) {
+                $sql .= ' AND COALESCE(p.payment_date, p.created_at) BETWEEN ? AND ?';
+                $params[] = $startDt;
+                $params[] = $endDt;
+            }
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            foreach ($stmt->fetchAll() as $p) {
+                $metrics['member_revenue_paise'] += CommissionCalculator::rupeesToPaise((string) $p['amount']);
+            }
+        }
+    }
+
+    // 5, 6, 7. Commission Earned, Paid & Pending from commission_ledger
+    if ($schema->hasTable('commission_ledger') && $schema->hasColumn('commission_ledger', 'distributor_id')) {
+        $metrics['capabilities']['ledger_linked'] = true;
+        $sql = "SELECT commission_amount, paid_amount, pending_amount, status, payment_status
+                FROM commission_ledger
+                WHERE recipient_type = 'distributor'
+                  AND distributor_id = ?
+                  AND status NOT IN ('cancelled', 'reversed')";
+        $params = [$distributorId];
+        if ($hasRange) {
+            $sql .= ' AND calculation_date BETWEEN ? AND ?';
+            $params[] = $startDt;
+            $params[] = $endDt;
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        foreach ($stmt->fetchAll() as $row) {
+            $metrics['total_commission_paise']   += CommissionCalculator::rupeesToPaise((string) $row['commission_amount']);
+            $metrics['paid_commission_paise']    += CommissionCalculator::rupeesToPaise((string) $row['paid_amount']);
+            $metrics['pending_commission_paise'] += CommissionCalculator::rupeesToPaise((string) $row['pending_amount']);
+        }
+    }
+
+    return $metrics;
+}
+
+/**
+ * Fetch 16-column Distributor Ledger rows (§9.E) scoped strictly to $distributorId.
+ *
+ * @return array{total: int, rows: array<int, array<string, mixed>>}
+ */
+function dist_ledger_rows(
+    PDO $pdo,
+    int $distributorId,
+    array $range,
+    SchemaAdapter $schema,
+    int $limit = DIST_PAGE_SIZE,
+    int $offset = 0,
+    string $statusFilter = ''
+): array {
+    if (!$schema->hasTable('commission_ledger') || !$schema->hasColumn('commission_ledger', 'distributor_id')) {
+        return ['total' => 0, 'rows' => []];
+    }
+
+    $where  = ["cl.recipient_type = 'distributor'", 'cl.distributor_id = ?'];
+    $params = [$distributorId];
+
+    if (!empty($range['start_datetime']) && !empty($range['end_datetime'])) {
+        $where[]  = 'cl.calculation_date BETWEEN ? AND ?';
+        $params[] = $range['start_datetime'];
+        $params[] = $range['end_datetime'];
+    }
+
+    if ($statusFilter !== '' && in_array($statusFilter, CommissionCalculator::VALID_STATUSES, true)) {
+        $where[]  = 'cl.status = ?';
+        $params[] = $statusFilter;
+    }
+
+    $whereSql = 'WHERE ' . implode(' AND ', $where);
+
+    $hasPayments = $schema->hasTable('payments');
+    $hasVendors  = $schema->hasTable('vendors');
+    $hasMembers  = $schema->hasTable('members');
+    $hasMemberRegs = $schema->hasTable('member_registrations');
+    $hasClMemberId = $schema->hasColumn('commission_ledger', 'member_id');
+    $hasClRegId    = $schema->hasColumn('commission_ledger', 'source_registration_id');
+
+    $joins = [];
+    if ($hasPayments) {
+        $joins[] = 'LEFT JOIN payments p ON p.id = cl.source_payment_id';
+    }
+    if ($hasMemberRegs && $hasClRegId) {
+        $joins[] = 'LEFT JOIN member_registrations mr ON mr.id = cl.source_registration_id';
+    }
+    if ($hasVendors) {
+        $joins[] = 'LEFT JOIN vendors v ON v.id = cl.vendor_id';
+    }
+    if ($hasMembers) {
+        if ($hasClMemberId) {
+            $joins[] = 'LEFT JOIN members m ON m.id = cl.member_id';
+        } elseif ($hasMemberRegs && $hasClRegId) {
+            $joins[] = 'LEFT JOIN members m ON m.id = mr.member_id';
+        } elseif ($hasPayments) {
+            $joins[] = 'LEFT JOIN members m ON m.id = p.member_id';
+        }
+    }
+
+    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM commission_ledger cl {$whereSql}");
+    $cntStmt->execute($params);
+    $total = (int) $cntStmt->fetchColumn();
+
+    $selectCols = [
+        'cl.id AS ledger_id',
+        'cl.calculation_date AS entry_date',
+        'cl.source_type',
+        'cl.commission_percent',
+        'cl.commissionable_amount',
+        'cl.commission_amount',
+        'cl.paid_amount',
+        'cl.pending_amount',
+        'cl.status AS commission_status',
+        'cl.payment_status AS ledger_payment_status',
+        'cl.payment_reference',
+        ($hasPayments ? 'p.gateway_transaction_id AS txn_id' : 'NULL AS txn_id'),
+        ($hasPayments ? 'COALESCE(p.amount, cl.commissionable_amount) AS registration_amount' : 'cl.commissionable_amount AS registration_amount'),
+        ($hasPayments ? 'COALESCE(p.status, cl.payment_status) AS gateway_payment_status' : 'cl.payment_status AS gateway_payment_status'),
+        ($hasVendors ? 'v.business_name AS vendor_name' : 'NULL AS vendor_name'),
+        ($hasVendors ? 'v.vendor_code AS vendor_code' : 'NULL AS vendor_code'),
+        ($hasMembers ? 'm.full_name AS member_name' : 'NULL AS member_name'),
+        ($hasMembers ? 'm.member_code AS member_code' : 'NULL AS member_code'),
+    ];
+
+    $joinSql = implode("\n", $joins);
+    $sql = 'SELECT ' . implode(', ', $selectCols) . "
+            FROM commission_ledger cl
+            {$joinSql}
+            {$whereSql}
+            ORDER BY cl.calculation_date DESC, cl.id DESC
+            LIMIT ? OFFSET ?";
+
+    $stmt = $pdo->prepare($sql);
+    $idx = 1;
+    foreach ($params as $p) {
+        $stmt->bindValue($idx++, $p);
+    }
+    $stmt->bindValue($idx++, max(1, $limit), PDO::PARAM_INT);
+    $stmt->bindValue($idx, max(0, $offset), PDO::PARAM_INT);
+    $stmt->execute();
+
+    $rows = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $isVendorReg = $r['source_type'] === 'vendor_registration';
+        $regAmount   = (string) ($r['registration_amount'] ?? $r['commissionable_amount']);
+        $commAmount  = (string) $r['commission_amount'];
+
+        $rows[] = [
+            'ledger_id'          => (int) $r['ledger_id'],
+            'date'               => (string) $r['entry_date'],
+            'transaction_id'     => (string) ($r['txn_id'] ?: ('CL-' . $r['ledger_id'])),
+            'vendor_name'        => (string) ($r['vendor_name'] ?? ''),
+            'vendor_id'          => (string) ($r['vendor_code'] ?? ''),
+            'member_name'        => (string) ($r['member_name'] ?? ''),
+            'member_id'          => (string) ($r['member_code'] ?? ''),
+            'registration_type'  => $isVendorReg ? 'Authorised Vendor Registration' : 'Member Registration',
+            'registration_amount'=> $regAmount,
+            'vendor_revenue'     => $isVendorReg ? $regAmount : '',
+            'member_revenue'     => $isVendorReg ? '' : $regAmount,
+            'vendor_commission'  => $isVendorReg ? $commAmount : '',
+            'member_commission'  => $isVendorReg ? '' : $commAmount,
+            'total_commission'   => $commAmount,
+            'commission_paid'    => (string) $r['paid_amount'],
+            'commission_pending' => (string) $r['pending_amount'],
+            'payment_status'     => ucfirst((string) ($r['commission_status'] ?: $r['ledger_payment_status'])),
+            'payment_reference'  => (string) ($r['payment_reference'] ?? ''),
+        ];
+    }
+
+    return ['total' => $total, 'rows' => $rows];
+}
+
+/**
+ * List Authorised Vendors linked strictly to $distributorId.
+ */
+function dist_linked_vendors(PDO $pdo, int $distributorId, array $range, SchemaAdapter $schema, int $limit = 10): array
+{
+    if (!$schema->hasTable('vendors') || !$schema->hasColumn('vendors', 'distributor_id')) {
+        return [];
+    }
+    $phoneCol = $schema->hasColumn('vendors', 'contact_number') ? 'contact_number' : 'mobile';
+    $statCol  = $schema->hasColumn('vendors', 'status') ? 'status' : 'approval_status';
+    $dateCol  = $schema->hasColumn('vendors', 'created_at') ? 'created_at' : 'approved_at';
+
+    $sql = "SELECT id, vendor_code, business_name, contact_person, {$phoneCol} AS contact_number, pincode, {$statCol} AS status, {$dateCol} AS joined_at
+            FROM vendors
+            WHERE distributor_id = ?";
+    $params = [$distributorId];
+    if (!empty($range['start_datetime']) && !empty($range['end_datetime'])) {
+        $sql .= " AND {$dateCol} BETWEEN ? AND ?";
+        $params[] = $range['start_datetime'];
+        $params[] = $range['end_datetime'];
+    }
+    $sql .= ' ORDER BY id DESC LIMIT ?';
+
+    $stmt = $pdo->prepare($sql);
+    $idx = 1;
+    foreach ($params as $p) {
+        $stmt->bindValue($idx++, $p);
+    }
+    $stmt->bindValue($idx, max(1, $limit), PDO::PARAM_INT);
+    $stmt->execute();
+    return $stmt->fetchAll();
+}
+
+/**
+ * List Members linked strictly to $distributorId (directly or via distributor's vendors).
+ */
+function dist_linked_members(PDO $pdo, int $distributorId, array $range, SchemaAdapter $schema, int $limit = 10): array
+{
+    if (!$schema->hasTable('members')) {
+        return [];
+    }
+    $hasMemDist = $schema->hasColumn('members', 'distributor_id');
+    $hasVenDist = $schema->hasColumn('members', 'vendor_id')
+        && $schema->hasTable('vendors')
+        && $schema->hasColumn('vendors', 'distributor_id');
+    if (!$hasMemDist && !$hasVenDist) {
+        return [];
+    }
+
+    $dateCol = $schema->hasColumn('members', 'registered_at') ? 'm.registered_at' : 'm.created_at';
+    $cardCol = $schema->hasColumn('members', 'card_type') ? 'm.card_type' : "'standard'";
+    $params = [];
+    if ($hasMemDist && $hasVenDist) {
+        $where = '(m.distributor_id = ? OR v.distributor_id = ?)';
+        $params[] = $distributorId;
+        $params[] = $distributorId;
+    } elseif ($hasMemDist) {
+        $where = 'm.distributor_id = ?';
+        $params[] = $distributorId;
+    } else {
+        $where = 'v.distributor_id = ?';
+        $params[] = $distributorId;
+    }
+
+    $joinSql = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = m.vendor_id' : '';
+    $venSelect = $hasVenDist ? 'v.vendor_code, v.business_name AS vendor_name' : 'NULL AS vendor_code, NULL AS vendor_name';
+
+    $sql = "SELECT DISTINCT m.id, m.member_code, m.full_name, {$cardCol} AS card_type, m.status, {$dateCol} AS joined_at, {$venSelect}
+            FROM members m
+            {$joinSql}
+            WHERE {$where}";
+    if (!empty($range['start_datetime']) && !empty($range['end_datetime'])) {
+        $sql .= " AND {$dateCol} BETWEEN ? AND ?";
+        $params[] = $range['start_datetime'];
+        $params[] = $range['end_datetime'];
+    }
+    $sql .= ' ORDER BY m.id DESC LIMIT ?';
+
+    $stmt = $pdo->prepare($sql);
+    $idx = 1;
+    foreach ($params as $p) {
+        $stmt->bindValue($idx++, $p);
+    }
+    $stmt->bindValue($idx, max(1, $limit), PDO::PARAM_INT);
+    $stmt->execute();
+    return $stmt->fetchAll();
+}
+
+/**
+ * Read-only payout / settlement history strictly scoped to $distributorId (§21).
+ */
+function dist_payout_history(PDO $pdo, int $distributorId, SchemaAdapter $schema): array
+{
+    if (!$schema->hasTable('commission_payouts') || !$schema->hasTable('commission_ledger')) {
+        return [];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT cp.id, cp.commission_id, cp.payout_amount, cp.payout_status, cp.payout_reference, cp.payout_date, cp.notes,
+                cl.source_type, cl.commission_percent
+         FROM commission_payouts cp
+         INNER JOIN commission_ledger cl ON cl.id = cp.commission_id
+         WHERE cl.recipient_type = 'distributor'
+           AND cl.distributor_id = ?
+         ORDER BY cp.id DESC
+         LIMIT 50"
+    );
+    $stmt->execute([$distributorId]);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Admin-only idempotent commission recording for a verified successful payment (§9.D, §21).
+ * Prevents duplicate commission entries on callback/admin retry.
+ */
+function dist_admin_record_commission_for_payment(
+    PDO $pdo,
+    int $paymentId,
+    int $adminUserId,
+    SchemaAdapter $schema,
+    array $cfg
+): array {
+    if (!$schema->hasTable('payments') || !$schema->hasTable('commission_ledger')) {
+        throw new RuntimeException('payments and commission_ledger tables are required.');
+    }
+
+    $rates = dist_get_commission_rates($pdo, $schema, $cfg);
+
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $pStmt = $pdo->prepare('SELECT * FROM payments WHERE id = ? FOR UPDATE');
+        $pStmt->execute([$paymentId]);
+        $payment = $pStmt->fetch();
+        if (!$payment) {
+            throw new RuntimeException('Payment not found.');
+        }
+
+        if (!CommissionCalculator::isPaymentEligible($payment)) {
+            throw new RuntimeException('Payment is not verified and successful; commission cannot be created.');
+        }
+
+        $vendorId = !empty($payment['vendor_id']) ? (int) $payment['vendor_id'] : null;
+        $memberId = !empty($payment['member_id']) ? (int) $payment['member_id'] : null;
+        $regId    = !empty($payment['registration_id']) ? (int) $payment['registration_id'] : null;
+        $distributorId = !empty($payment['distributor_id']) ? (int) $payment['distributor_id'] : 0;
+
+        if ($regId !== null && $schema->hasTable('member_registrations')) {
+            $mrStmt = $pdo->prepare('SELECT member_id, vendor_id, distributor_id FROM member_registrations WHERE id = ? LIMIT 1');
+            $mrStmt->execute([$regId]);
+            $mrRow = $mrStmt->fetch();
+            if ($mrRow) {
+                $memberId ??= !empty($mrRow['member_id']) ? (int) $mrRow['member_id'] : null;
+                $vendorId ??= !empty($mrRow['vendor_id']) ? (int) $mrRow['vendor_id'] : null;
+                if ($distributorId <= 0 && !empty($mrRow['distributor_id'])) {
+                    $distributorId = (int) $mrRow['distributor_id'];
+                }
+            }
+        }
+        if ($distributorId <= 0 && $vendorId !== null && $schema->hasColumn('vendors', 'distributor_id')) {
+            $vStmt = $pdo->prepare('SELECT distributor_id FROM vendors WHERE id = ? LIMIT 1');
+            $vStmt->execute([$vendorId]);
+            $vRow = $vStmt->fetch();
+            $distributorId = (int) ($vRow['distributor_id'] ?? 0);
+        }
+        if ($distributorId <= 0) {
+            throw new RuntimeException('Payment has no linked Distributor.');
+        }
+
+        $regType = (string) ($payment['registration_type'] ?? 'member_registration');
+        $sourceType = $regType === 'vendor_registration' ? 'vendor_registration' : 'member_registration';
+        $ratePercent = $sourceType === 'vendor_registration'
+            ? $rates['distributor_vendor_registration']
+            : $rates['distributor_member_registration'];
+
+        $baseRupees = !empty($payment['commissionable_amount'])
+            ? (string) $payment['commissionable_amount']
+            : (string) $payment['amount'];
+
+        $calc = CommissionCalculator::calculate($payment, $baseRupees, $ratePercent);
+        $key  = CommissionCalculator::buildIdempotencyKey('distributor', $distributorId, $sourceType, $paymentId);
+
+        $dup = $pdo->prepare('SELECT id FROM commission_ledger WHERE commission_key = ? LIMIT 1');
+        $dup->execute([$key]);
+        $existing = $dup->fetch();
+        if ($existing) {
+            if ($ownTx) {
+                $pdo->rollBack();
+            }
+            return ['created' => false, 'ledger_id' => (int) $existing['id'], 'message' => 'Commission already recorded (idempotent skip).'];
+        }
+
+        $ruleId = null;
+        if ($schema->hasTable('commission_rules')) {
+            $rStmt = $pdo->prepare(
+                "SELECT id FROM commission_rules
+                 WHERE recipient_type = 'distributor' AND transaction_type = ? AND is_active = 1
+                 ORDER BY effective_from DESC, id DESC LIMIT 1"
+            );
+            $rStmt->execute([$sourceType]);
+            $rRow = $rStmt->fetch();
+            $ruleId = $rRow ? (int) $rRow['id'] : null;
+        }
+
+        $cols = [
+            'recipient_type', 'distributor_id', 'vendor_id', 'source_type', 'source_payment_id',
+            'commission_rule_id', 'commission_key', 'commission_percent', 'commissionable_amount',
+            'commission_amount', 'status', 'payment_status', 'calculation_date', 'paid_amount',
+            'pending_amount', 'calculated_by',
+        ];
+        $vals = [
+            'distributor', $distributorId, $vendorId, $sourceType, $paymentId,
+            $ruleId, $key, $calc['rate_percent'], CommissionCalculator::paiseToRupees($calc['commissionable_paise']),
+            $calc['commission_rupees'], 'pending', 'pending', date('Y-m-d H:i:s'), '0.00',
+            $calc['commission_rupees'], $adminUserId,
+        ];
+        if ($schema->hasColumn('commission_ledger', 'member_id')) {
+            $cols[] = 'member_id';
+            $vals[] = $memberId;
+        }
+        if ($schema->hasColumn('commission_ledger', 'source_registration_id')) {
+            $cols[] = 'source_registration_id';
+            $vals[] = $regId;
+        }
+
+        $insSql = 'INSERT INTO commission_ledger (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')';
+        $pdo->prepare($insSql)->execute($vals);
+        $ledgerId = (int) $pdo->lastInsertId();
+
+        dist_audit($pdo, 'create_distributor_commission', 'commission_ledger', $ledgerId, "Key={$key} Rate={$calc['rate_percent']}% Amount={$calc['commission_rupees']}", $adminUserId);
+        if ($ownTx) {
+            $pdo->commit();
+        }
+
+        return ['created' => true, 'ledger_id' => $ledgerId, 'amount' => $calc['commission_rupees'], 'rate' => $calc['rate_percent']];
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Admin-only commission settlement state transition (§21).
+ */
+function dist_admin_transition_commission(
+    PDO $pdo,
+    int $ledgerId,
+    string $nextStatus,
+    int $adminUserId,
+    string $payoutRef = '',
+    string $notes = '',
+    ?SchemaAdapter $schema = null
+): void {
+    if (!in_array($nextStatus, CommissionCalculator::VALID_STATUSES, true)) {
+        throw new InvalidArgumentException('Invalid commission status.');
+    }
+
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM commission_ledger WHERE id = ? FOR UPDATE');
+        $stmt->execute([$ledgerId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            throw new RuntimeException('Commission ledger entry not found.');
+        }
+
+        $current = (string) $row['status'];
+        if (!CommissionCalculator::canTransition($current, $nextStatus)) {
+            throw new RuntimeException("Transition {$current} -> {$nextStatus} is not permitted.");
+        }
+
+        $commPaise = CommissionCalculator::rupeesToPaise((string) $row['commission_amount']);
+        $paidPaise = CommissionCalculator::rupeesToPaise((string) $row['paid_amount']);
+        $pendingPaise = $commPaise - $paidPaise;
+        $payStatus = (string) $row['payment_status'];
+        $payoutDateSql = '';
+
+        if ($nextStatus === CommissionCalculator::STATUS_PAID) {
+            if (trim($payoutRef) === '') {
+                throw new RuntimeException('Payment reference is required when marking commission Paid.');
+            }
+            if ($paidPaise >= $commPaise && $commPaise > 0) {
+                throw new RuntimeException('Commission is already fully paid (duplicate payout prevented).');
+            }
+            $payAmountPaise = $pendingPaise;
+            $paidPaise      = $commPaise;
+            $pendingPaise   = 0;
+            $payStatus      = 'paid';
+
+            if ($schema && $schema->hasTable('commission_payouts')) {
+                $pdo->prepare(
+                    "INSERT INTO commission_payouts (commission_id, payout_amount, payout_status, payout_reference, payout_date, processed_by, notes)
+                     VALUES (?, ?, 'paid', ?, NOW(), ?, ?)"
+                )->execute([
+                    $ledgerId,
+                    CommissionCalculator::paiseToRupees($payAmountPaise),
+                    mb_substr(trim($payoutRef), 0, 100),
+                    $adminUserId,
+                    $notes !== '' ? mb_substr($notes, 0, 500) : null,
+                ]);
+            }
+            $payoutDateSql = ', payout_date = NOW()';
+        } elseif ($nextStatus === CommissionCalculator::STATUS_REVERSED) {
+            $payStatus    = 'reversed';
+            $pendingPaise = 0;
+        } elseif ($nextStatus === CommissionCalculator::STATUS_CANCELLED) {
+            $payStatus    = 'cancelled';
+            $pendingPaise = 0;
+        }
+
+        $sets = [
+            'status = ?',
+            'payment_status = ?',
+            'paid_amount = ?',
+            'pending_amount = ?',
+            "payment_reference = COALESCE(NULLIF(?, ''), payment_reference)",
+        ];
+        $vals = [
+            $nextStatus,
+            $payStatus,
+            CommissionCalculator::paiseToRupees($paidPaise),
+            CommissionCalculator::paiseToRupees($pendingPaise),
+            trim($payoutRef),
+        ];
+        if ($schema && $schema->hasColumn('commission_ledger', 'notes')) {
+            $sets[] = "notes = COALESCE(NULLIF(?, ''), notes)";
+            $vals[] = trim($notes);
+        }
+        if ($payoutDateSql !== '' && $schema && $schema->hasColumn('commission_ledger', 'payout_date')) {
+            $sets[] = 'payout_date = NOW()';
+        }
+        $vals[] = $ledgerId;
+        $sql = 'UPDATE commission_ledger SET ' . implode(', ', $sets) . ' WHERE id = ?';
+        $pdo->prepare($sql)->execute($vals);
+
+        dist_audit(
+            $pdo,
+            'commission_status_' . $nextStatus,
+            'commission_ledger',
+            $ledgerId,
+            "Status {$current} -> {$nextStatus}" . ($payoutRef !== '' ? " Ref={$payoutRef}" : '') . ($notes !== '' ? " Note={$notes}" : ''),
+            $adminUserId
+        );
+        if ($ownTx) {
+            $pdo->commit();
+        }
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
