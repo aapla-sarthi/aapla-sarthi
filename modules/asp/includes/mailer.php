@@ -63,16 +63,20 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
     }
 
     $catName = '';
-    if (!empty($application['category_id'])) {
-        $s = $pdo->prepare('SELECT name FROM business_categories WHERE id = ?');
-        $s->execute([(int) $application['category_id']]);
-        $catName = (string) $s->fetchColumn();
-    }
     $subName = '';
-    if (!empty($application['subcategory_id'])) {
-        $s = $pdo->prepare('SELECT name FROM business_subcategories WHERE id = ?');
-        $s->execute([(int) $application['subcategory_id']]);
-        $subName = (string) $s->fetchColumn();
+    try {
+        if (!empty($application['category_id'])) {
+            $s = $pdo->prepare('SELECT name FROM business_categories WHERE id = ?');
+            $s->execute([(int) $application['category_id']]);
+            $catName = (string) $s->fetchColumn();
+        }
+        if (!empty($application['subcategory_id'])) {
+            $s = $pdo->prepare('SELECT name FROM business_subcategories WHERE id = ?');
+            $s->execute([(int) $application['subcategory_id']]);
+            $subName = (string) $s->fetchColumn();
+        }
+    } catch (Throwable $e) {
+        error_log("[aapla-asp] Failed category lookup for ASP #{$applicationId}: " . $e->getMessage());
     }
 
     $categoryDisplay = $catName !== '' ? $catName : 'N/A';
