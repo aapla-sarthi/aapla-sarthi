@@ -4,7 +4,7 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Local setup (For cPanel/production: comment out these 3 lines and select your DB in phpMyAdmin first)
+-- Local setup
 CREATE DATABASE IF NOT EXISTS aapla_sarthi
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
@@ -374,16 +374,6 @@ CREATE TABLE IF NOT EXISTS discount_transactions (
     (entry_mode = 'ASP' AND asp_id IS NOT NULL AND member_id IS NULL)
   ),
   CONSTRAINT fk_discounts_entered_by FOREIGN KEY (entered_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-<<<<<<< HEAD
-  CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-=======
-<<<<<<< Updated upstream
-  CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
->>>>>>> team-g
-  CONSTRAINT fk_discounts_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
-=======
   CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_discounts_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
@@ -416,7 +406,6 @@ CREATE TABLE IF NOT EXISTS discount_submission_reminder_attempts (
   UNIQUE KEY uk_discount_reminder_attempt_number (reminder_id, attempt_number),
   INDEX idx_discount_reminder_attempts_date (reminder_id, attempted_at),
   CONSTRAINT fk_discount_reminder_attempts_reminder FOREIGN KEY (reminder_id) REFERENCES discount_submission_reminders(reminder_id) ON DELETE RESTRICT ON UPDATE CASCADE
->>>>>>> Stashed changes
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS commission_rules (
@@ -635,9 +624,7 @@ CREATE TABLE IF NOT EXISTS database_backup_logs (
   CONSTRAINT fk_backup_initiated_by FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DELIMITER //
-DELIMITER ;
-
+-- Submission status view
 CREATE OR REPLACE VIEW discount_purchase_submission_status AS
 SELECT
   dp.purchase_id,
@@ -653,16 +640,30 @@ SELECT
     WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
   ) THEN 'submitted' ELSE 'pending' END AS asp_submission_status,
   CASE
-    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
-      AND EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
-      THEN 'both_submitted'
-    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
-      THEN 'asp_pending'
-    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
-      THEN 'member_pending'
+    WHEN EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+    )
+    AND EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+    ) THEN 'both_submitted'
+    WHEN EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+    ) THEN 'asp_pending'
+    WHEN EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+    ) THEN 'member_pending'
     ELSE 'neither_submitted'
   END AS submission_status
 FROM discount_purchases dp;
+
+-- Triggers
+DELIMITER //
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_before_insert//
 CREATE TRIGGER trg_discount_transactions_before_insert
 BEFORE INSERT ON discount_transactions
 FOR EACH ROW
@@ -676,7 +677,8 @@ BEGIN
         (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
       )
   ) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
   END IF;
 
   IF NEW.bill_amount > 0 THEN
@@ -699,7 +701,8 @@ BEGIN
         (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
       )
   ) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
   END IF;
 
   IF NEW.bill_amount > 0 THEN
@@ -751,3 +754,5 @@ BEGIN
     SET NEW.activation_date = DATE_ADD(NEW.registration_date, INTERVAL 30 DAY);
   END IF;
 END//
+
+DELIMITER ;
