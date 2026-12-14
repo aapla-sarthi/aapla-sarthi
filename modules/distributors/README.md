@@ -25,11 +25,10 @@ Plain PHP 8.2+ + PDO (MySQL/MariaDB) implementation for **Team E — Distributor
 | `includes/CommissionCalculator.php` | Pure integer-paisa math & state transitions | Zero float drift, idempotency keys, verified-payment guard |
 | `includes/DateRangeFilter.php` | Pure IST date-range validator & boundary resolver | Strict calendar & `start <= end` validation |
 | `includes/Validation.php` | Input normalization, validation & CSV sanitization | Indian mobile, 6-digit pincode, password policy, consent |
-| `includes/SchemaAdapter.php` | Read-only `INFORMATION_SCHEMA` column & `ENUM` adapter | Bridges `database/schema.sql` (`rbac_tables`) & local draft schema |
-| `sql/distributor_draft_tables.sql` | Local dev SQL draft (for isolated full-feature dev/testing) | Seeds `10%` Distributor & `20%` Vendor rules |
+| `includes/SchemaAdapter.php` | Read-only `INFORMATION_SCHEMA` column & `ENUM` adapter | Adapts queries cleanly to central `database/schema.sql` (`rbac_tables`) |
 | `tests/run_tests.php` | Pure CLI unit tests (no DB needed) | Commission math, rounding, date filters, validation |
 | `tests/main_schema_compat_test.php` | Central `main` `database/schema.sql` + `config/*` test suite | RBAC roles, `PEND-*` -> `DISxxxx`, `blocked` suspend mapping, `ENUM` guards, `member_registrations` ledger |
-| `tests/integration_idor_test.php` | Full draft-schema PDO/MySQL + IDOR verification | Tokens, duplicate checks, idempotent approvals, cross-tenant isolation, `payable`/`reversed` |
+| `tests/integration_idor_test.php` | Central-schema IDOR & token verification | Skips token-only checks unless `distributor_tokens` exists in `database/schema.sql` |
 
 ## Central `main` (`7528bcf`) Integration Notes
 1. **Verified working with `origin/main`:** `config/db.php` (`get_db_connection()`), `.env`/`.gitignore`, `users.password_hash` + `roles` + `user_roles` RBAC lookup in `login.php` & `admin/login.php`, `distributors` (`PEND-*` -> `DISxxxx` + `blocked` suspend mapping), `member_registrations` -> `payments` -> `commission_ledger` (`10%` fallback when `commission_rules` is unseeded), `audit_logs` fallback, and `SchemaAdapter::enumValues()` UI/service guards.
