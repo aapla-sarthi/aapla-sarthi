@@ -361,9 +361,9 @@ function asp_public_visibility_sql(): string
             AND (bsc.id IS NULL OR bsc.is_active = 1)
             ";
 }
-
 /**
- * Searches public approved & active providers by pincode, business name, and category.
+ * Searches public approved & active providers by pincode, business name, category and area.
+ * Uses only columns that exist in database/schema.sql.
  * Strictly excludes private contact details, admin notes, and verification documents.
  */
 function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $offset): array
@@ -371,24 +371,18 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
     $where = [asp_public_visibility_sql()];
     $params = [];
 
-    $pincode = preg_replace('/\D/', '', (string) ($filters['pincode'] ?? ''));
-    $q       = trim((string) ($filters['q'] ?? ''));
-    $catId   = (int) ($filters['category'] ?? 0);
-    $subId   = (int) ($filters['subcategory'] ?? 0);
-    $group   = in_array(($filters['group'] ?? ''), ['healthcare', 'general'], true) ? $filters['group'] : '';
+    $pincode  = preg_replace('/\D/', '', (string) ($filters['pincode'] ?? ''));
+    $q        = trim((string) ($filters['q'] ?? ''));
+    $catId    = (int) ($filters['category'] ?? 0);
+    $subId    = (int) ($filters['subcategory'] ?? 0);
+    $group    = in_array(($filters['group'] ?? ''), ['healthcare', 'general'], true) ? $filters['group'] : '';
     $locality = trim((string) ($filters['locality'] ?? ''));
-    $sort = in_array(($filters['sort'] ?? ''), ['nearest', 'farthest', 'az', 'za', 'recent'], true) ? $filters['sort'] : 'recent';
-    $originLat = filter_var($filters['lat'] ?? null, FILTER_VALIDATE_FLOAT);
-    $originLng = filter_var($filters['lng'] ?? null, FILTER_VALIDATE_FLOAT);
-    $hasOrigin = $originLat !== false && $originLng !== false && $originLat >= -90 && $originLat <= 90 && $originLng >= -180 && $originLng <= 180;
-    $radius = in_array((string) ($filters['distance'] ?? ''), ['1', '3', '5', '10', '20'], true) ? (int) $filters['distance'] : 0;
-    $openNow = ($filters['open_now'] ?? '') === '1';
+    $sort     = in_array(($filters['sort'] ?? ''), ['az', 'za', 'recent'], true) ? $filters['sort'] : 'recent';
 
     if ($group !== '') {
         $where[] = 'LOWER(bc_parent.name) = ?';
         $params[] = $group === 'healthcare' ? 'healthcare' : 'general business';
     }
-
     if ($pincode !== '') {
         $where[] = 'sp.pincode LIKE ?';
         $params[] = $pincode . '%';
@@ -406,18 +400,8 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
         $params[] = $subId;
     }
     if ($locality !== '') {
-        $where[] = '(sp.locality LIKE ? OR sp.address LIKE ?)';
-        array_push($params, '%' . $locality . '%', '%' . $locality . '%');
-    }
-    if ($hasOrigin) {
-        $distanceSql = '(6371 * ACOS(LEAST(1, GREATEST(-1, COS(RADIANS(?)) * COS(RADIANS(sp.latitude)) * COS(RADIANS(sp.longitude) - RADIANS(?)) + SIN(RADIANS(?)) * SIN(RADIANS(sp.latitude))))))';
-        if ($radius > 0) {
-            $where[] = 'sp.latitude IS NOT NULL AND sp.longitude IS NOT NULL AND ' . $distanceSql . ' <= ?';
-            array_push($params, $originLat, $originLng, $originLat, $radius);
-        }
-    }
-    if ($openNow) {
-        $where[] = "sp.hours_verified = 1 AND sp.open_days IS NOT NULL AND sp.open_time IS NOT NULL AND sp.close_time IS NOT NULL AND FIND_IN_SET(ELT(DAYOFWEEK(CURDATE()), 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'), LOWER(sp.open_days)) > 0 AND ((sp.open_time <= sp.close_time AND CURTIME() BETWEEN sp.open_time AND sp.close_time) OR (sp.open_time > sp.close_time AND (CURTIME() >= sp.open_time OR CURTIME() <= sp.close_time)))";
+        $where[] = 'sp.address LIKE ?';
+        $params[] = '%' . $locality . '%';
     }
 
     $whereSql = implode(' AND ', $where);
@@ -433,27 +417,19 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
     $cntStmt->execute($params);
     $total = (int) $cntStmt->fetchColumn();
 
-    // Privacy-safe projection: NO contact_person, contact_number, alt_contact, email, admin_note, or docs.
-    $selectDistance = $hasOrigin
-        ? ', CASE WHEN sp.latitude IS NOT NULL AND sp.longitude IS NOT NULL THEN ' . $distanceSql . ' ELSE NULL END AS distance_km'
-        : ', NULL AS distance_km';
     $orderBy = match ($sort) {
-        'nearest' => 'distance_km IS NULL ASC, distance_km ASC, sp.business_name ASC',
-        'farthest' => 'distance_km IS NULL ASC, distance_km DESC, sp.business_name ASC',
-        'az' => 'sp.business_name ASC',
-        'za' => 'sp.business_name DESC',
+        'az'    => 'sp.business_name ASC',
+        'za'    => 'sp.business_name DESC',
         default => 'sp.created_at DESC, sp.id DESC',
     };
+
+    // Privacy-safe projection: NO contact_person, contact_number, alternate_number, email, rejection_reason or docs.
     $listStmt = $pdo->prepare(
         "SELECT sp.id, sp.asp_code, sp.business_name,
                 bc.name AS category_name,
                 CASE WHEN LOWER(bc_parent.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
                 bsc.name AS subcategory_name,
-                sp.address, sp.locality, sp.pincode,
-                CASE WHEN sp.public_contact_approved = 1 THEN sp.public_contact ELSE NULL END AS public_contact,
-                sp.latitude, sp.longitude, sp.hours_verified, sp.open_days, sp.open_time, sp.close_time,
-                CURRENT_DATE AS server_date, CURRENT_TIME AS server_time
-                {$selectDistance}
+                sp.address, sp.pincode
          FROM service_providers sp
          LEFT JOIN business_categories bc ON bc.id = sp.category_id
          LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
@@ -462,16 +438,11 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
          ORDER BY {$orderBy}
          LIMIT ? OFFSET ?"
     );
-    $listParams = [];
-    if ($hasOrigin) {
-        array_push($listParams, $originLat, $originLng, $originLat);
-    }
-    array_push($listParams, ...$params);
-    foreach ($listParams as $i => $val) {
+    foreach ($params as $i => $val) {
         $listStmt->bindValue($i + 1, $val);
     }
-    $listStmt->bindValue(count($listParams) + 1, $limit, PDO::PARAM_INT);
-    $listStmt->bindValue(count($listParams) + 2, $offset, PDO::PARAM_INT);
+    $listStmt->bindValue(count($params) + 1, $limit, PDO::PARAM_INT);
+    $listStmt->bindValue(count($params) + 2, $offset, PDO::PARAM_INT);
     $listStmt->execute();
 
     return [
@@ -496,7 +467,7 @@ function asp_get_public_provider(PDO $pdo, int $id): ?array
                 bc.name AS category_name,
                 CASE WHEN LOWER(bc_parent.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
                 bsc.name AS subcategory_name,
-                sp.address, sp.locality, sp.pincode,
+                sp.address, sp.pincode,
                 sp.approved_at
          FROM service_providers sp
          LEFT JOIN business_categories bc ON bc.id = sp.category_id
