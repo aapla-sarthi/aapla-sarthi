@@ -13,28 +13,14 @@
 declare(strict_types=1);
 
 /**
- * Resolves the configured support email (config.local.php -> env -> website_settings).
+ * Resolves the configured support email (config.local.php or environment).
  */
-function asp_resolve_support_email(PDO $pdo): string
+function asp_resolve_support_email(): string
 {
     $cfg = asp_config()['mail'];
     $support = trim((string) ($cfg['support_email'] ?? ''));
     if ($support !== '' && filter_var($support, FILTER_VALIDATE_EMAIL)) {
         return $support;
-    }
-
-    // Optional integration with Team G's future website_settings table.
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT setting_value FROM website_settings WHERE setting_key IN ('asp_support_email', 'support_email') LIMIT 1"
-        );
-        $stmt->execute();
-        $dbEmail = trim((string) $stmt->fetchColumn());
-        if ($dbEmail !== '' && filter_var($dbEmail, FILTER_VALIDATE_EMAIL)) {
-            return $dbEmail;
-        }
-    } catch (Throwable $e) {
-        // website_settings does not exist yet before Team G's later batches.
     }
 
     return '';
@@ -47,7 +33,7 @@ function asp_resolve_support_email(PDO $pdo): string
 function asp_notify_support_new_application(PDO $pdo, array $application, int $applicationId): array
 {
     $cfg = asp_config()['mail'];
-    $to = asp_resolve_support_email($pdo);
+    $to = asp_resolve_support_email();
 
     if ($to === '') {
         asp_log_notification('skipped_no_support_email', [
@@ -101,6 +87,8 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
         'Alt Phone      : ' . (($application['alt_contact'] ?? '') !== '' ? $application['alt_contact'] : 'Not provided'),
         'Email          : ' . ($application['email'] ?? ''),
         'Address        : ' . ($application['address'] ?? ''),
+        'City / Town    : ' . ($application['city'] ?? ''),
+        'District       : ' . ($application['district'] ?? ''),
         'Pincode        : ' . ($application['pincode'] ?? ''),
         'Status         : pending',
         'Submitted At   : ' . date('Y-m-d H:i:s'),

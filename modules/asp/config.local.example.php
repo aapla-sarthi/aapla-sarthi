@@ -1,17 +1,10 @@
 <?php
 /**
  * Local configuration template for the ASP module (Team C).
- * Copy to config.local.php for ASP-specific mail settings or a local DB fallback.
+ * Copy to config.local.php for ASP-specific mail settings.
  * Never commit config.local.php.
  */
 return [
-    'db' => [
-        'host' => '127.0.0.1',
-        'port' => 3306,
-        'name' => 'aapla_sarthi',
-        'user' => 'root',
-        'pass' => '',
-    ],
     'mail' => [
         // Configured support email that receives new ASP application alerts.
         'support_email' => 'support.aaplasarthi@gmail.com',
