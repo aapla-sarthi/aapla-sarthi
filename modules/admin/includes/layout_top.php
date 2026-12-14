@@ -5,6 +5,7 @@ $nav = [
     ['index.php',         'dashboard',     'Dashboard'],
     ['registrations.php', 'registrations', 'Registrations'],
     ['payments.php',      'payments',      'Payments'],
+    ['cards.php',         'cards',         'Cards'],
     ['partners.php',      'partners',      'Tie-ups / Partners'],
     ['categories.php',    'categories',    'Categories'],
     ['banners.php',       'banners',       'Home Banners'],
@@ -16,7 +17,7 @@ $nav = [
     ['activity.php',      'activity',      'Activity Log'],
 ];
 // Sections still to be built (shown so the roadmap is visible).
-$soon = ['Cards', 'Discounts', 'Commissions', 'Reports'];
+$soon = ['Discounts', 'Commissions', 'Reports'];
 ?><!doctype html>
 <html lang="en">
 <head>
