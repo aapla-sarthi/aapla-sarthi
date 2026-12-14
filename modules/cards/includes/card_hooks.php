@@ -38,3 +38,23 @@ if (!function_exists('getPaymentRedirectUrl')) {
         );
     }
 }
+
+if (!function_exists('getRenewalRedirectUrl')) {
+    /**
+     * Build the relative card renewal URL for Team B Member 3 (Payments & Activation).
+     */
+    function getRenewalRedirectUrl(int $cardId): string
+    {
+        return sprintf('renew.php?card_id=%d', $cardId);
+    }
+}
+
+if (!function_exists('getCardPdfDownloadUrl')) {
+    /**
+     * Build the relative digital card PDF download URL for Team B Member 4 (PDF, QR & Email).
+     */
+    function getCardPdfDownloadUrl(int $cardId): string
+    {
+        return sprintf('download_card.php?card_id=%d', $cardId);
+    }
+}
