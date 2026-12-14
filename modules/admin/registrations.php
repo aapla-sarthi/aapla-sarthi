@@ -3,7 +3,7 @@ require __DIR__ . '/includes/bootstrap.php';
 $me = require_admin();
 
 /*
- * Registration management for Vendors, Distributors and Members
+ * Registration management for Vendors, Distributors and Members (Health / Gold Card)
  * (central tables in database/schema.sql). Tie-up / ASP applications are on partners.php.
  * Table and column names come only from this whitelist, never from input.
  *
@@ -18,19 +18,24 @@ const APPROVAL_STATE_SQL = [
     'suspended' => "activation_status = 'blocked'",
 ];
 const MEMBER_STATUSES = ['pending', 'approved', 'active', 'inactive', 'rejected', 'blocked'];
+const CARD_TYPES = ['health' => 'Health Card', 'gold' => 'Gold Card', 'none' => 'No card'];
+// A member's card type comes from their latest registration (member_registrations).
+const MEMBER_CARD_SQL = '(SELECT r.card_type FROM member_registrations r WHERE r.member_id = members.id ORDER BY r.id DESC LIMIT 1)';
 
 $types = [
     'vendors' => [
         'label' => 'Vendors', 'code' => 'vendor_code', 'name' => 'business_name', 'person' => 'contact_person',
         'phone' => 'contact_number', 'extra' => 'business_category', 'extra_label' => 'Category',
         'date' => 'application_date', 'model' => 'approval',
+        // Approval also creates the vendor's login and emails it, so it stays in the Vendor module.
+        'managed_by' => '../vendors/admin_vendors.php', 'managed_label' => 'Vendor management page',
     ],
     'distributors' => [
         'label' => 'Distributors', 'code' => 'distributor_code', 'name' => 'name', 'person' => null,
         'phone' => 'mobile', 'extra' => null, 'extra_label' => null,
         'date' => 'registered_at', 'model' => 'approval',
         // Approval also creates the distributor's login, so it stays in the Distributor module.
-        'managed_by' => '../distributors/admin/approvals.php',
+        'managed_by' => '../distributors/admin/approvals.php', 'managed_label' => 'Distributor approvals page',
     ],
     'members' => [
         'label' => 'Members', 'code' => 'member_code', 'name' => 'full_name', 'person' => null,
@@ -41,12 +46,7 @@ $types = [
 
 // action => [allowed current states, columns to set]
 $transitions = [
-    'vendors' => [
-        'approve'  => [['pending', 'rejected'], ['approval_status' => 'approved', 'activation_status' => 'active']],
-        'reject'   => [['pending'], ['approval_status' => 'rejected']],
-        'suspend'  => [['approved'], ['activation_status' => 'blocked']],
-        'activate' => [['suspended'], ['activation_status' => 'active']],
-    ],
+    'vendors'      => [],
     'distributors' => [],
     'members' => [
         // Members become active through verified payment + activation rule (Team B).
@@ -81,7 +81,7 @@ function registration_details(array $row): array
         'contact_person' => 'Contact person', 'contact_number' => 'Contact number', 'mobile' => 'Mobile',
         'alternate_number' => 'Alternate number', 'alternate_mobile' => 'Alternate mobile', 'email' => 'Email',
         'address' => 'Address', 'landmark' => 'Landmark', 'district' => 'District', 'pincode' => 'Pincode',
-        'date_of_birth' => 'Date of birth', 'gender' => 'Gender', 'registration_type' => 'Registered via',
+        'date_of_birth' => 'Date of birth', 'gender' => 'Gender', 'registration_type' => 'Registered via', 'card_type' => 'Card',
         'application_date' => 'Applied on', 'registered_at' => 'Registered on', 'approved_at' => 'Approved on',
         'approval_status' => 'Approval', 'activation_status' => 'Activation', 'status' => 'Status',
         'rejection_reason' => 'Rejection reason', 'terms_accepted_at' => 'Terms accepted on',
@@ -180,6 +180,11 @@ if ($T['model'] === 'member' && in_array($status, MEMBER_STATUSES, true)) {
 } elseif ($T['model'] === 'approval' && isset(APPROVAL_STATE_SQL[$status])) {
     $where[] = APPROVAL_STATE_SQL[$status];
 }
+$card = $T['model'] === 'member' && isset(CARD_TYPES[get('card')]) ? get('card') : '';
+if ($card !== '') {
+    $where[]  = MEMBER_CARD_SQL . ' = ?';
+    $params[] = $card;
+}
 if ($q !== '') {
     $cols = array_filter([$T['code'], $T['name'], $T['person'], $T['phone'], 'pincode']);
     $where[] = '(' . implode(' OR ', array_map(fn($c) => "{$c} LIKE ?", $cols)) . ')';
@@ -194,7 +199,7 @@ $total = (int) $cnt->fetchColumn();
 
 $pendingCol = $T['model'] === 'member' ? 'status' : 'approval_status';
 $list = $pdo->prepare(
-    "SELECT * FROM {$type} {$whereSql}
+    'SELECT *' . ($T['model'] === 'member' ? ', ' . MEMBER_CARD_SQL . ' AS card_type' : '') . " FROM {$type} {$whereSql}
      ORDER BY ({$pendingCol} = 'pending') DESC, {$T['date']} DESC
      LIMIT " . ADMIN_PAGE_SIZE . " OFFSET {$offset}"
 );
@@ -232,19 +237,30 @@ require __DIR__ . '/includes/layout_top.php';
       <?php endforeach; ?>
     </select>
   </div>
+  <?php if ($T['model'] === 'member'): ?>
+  <div>
+    <label for="card">Card</label>
+    <select id="card" name="card">
+      <option value="">All</option>
+      <?php foreach (CARD_TYPES as $k => $label): ?>
+        <option value="<?= e($k) ?>" <?= $k === $card ? 'selected' : '' ?>><?= e($label) ?></option>
+      <?php endforeach; ?>
+    </select>
+  </div>
+  <?php endif; ?>
   <div style="flex:1;min-width:200px">
     <label for="q">Search</label>
     <input id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="Name, ID, mobile or pincode">
   </div>
   <button class="btn btn-blue" type="submit">Filter</button>
-  <?php if ($status !== '' || $q !== ''): ?><a class="btn btn-light" href="?type=<?= e($type) ?>">Clear</a><?php endif; ?>
+  <?php if ($status !== '' || $q !== '' || $card !== ''): ?><a class="btn btn-light" href="?type=<?= e($type) ?>">Clear</a><?php endif; ?>
 </form>
 
 <?php if ($type === 'members'): ?>
   <p class="hint">Members become active automatically after verified payment and the activation rule (Health/Gold Card module). Here you can suspend or re-activate a member.</p>
 <?php elseif (!empty($T['managed_by'])): ?>
-  <p class="hint">Approving a distributor also creates their login, so approvals are done in the
-    <a href="<?= e($T['managed_by']) ?>">Distributor approvals page</a>.</p>
+  <p class="hint">Approving <?= $type === 'vendors' ? 'a vendor' : 'a distributor' ?> also creates their login, so approve, reject, suspend and activate are done in the
+    <a href="<?= e($T['managed_by']) ?>"><?= e($T['managed_label']) ?></a>.</p>
 <?php endif; ?>
 
 <div class="table-wrap">
@@ -274,7 +290,8 @@ require __DIR__ . '/includes/layout_top.php';
           </details></td>
         <td data-label="Contact"><a href="tel:<?= e($r[$T['phone']]) ?>"><?= e($r[$T['phone']]) ?></a>
           <?php if (!empty($r['email'])): ?><span class="sub"><?= e($r['email']) ?></span><?php endif; ?></td>
-        <?php if ($T['extra']): ?><td data-label="<?= e($T['extra_label']) ?>"><?= e(ucfirst(str_replace('_', ' ', (string) $r[$T['extra']]))) ?></td><?php endif; ?>
+        <?php if ($T['extra']): ?><td data-label="<?= e($T['extra_label']) ?>"><?= e(ucfirst(str_replace('_', ' ', (string) $r[$T['extra']]))) ?>
+          <?php if (!empty($r['card_type'])): ?><span class="sub"><?= e(CARD_TYPES[$r['card_type']] ?? $r['card_type']) ?></span><?php endif; ?></td><?php endif; ?>
         <td data-label="Pincode"><?= e($r['pincode'] ?? '') ?></td>
         <td data-label="Applied"><?= e(date('d M Y', strtotime($r[$T['date']]))) ?></td>
         <td data-label="Status"><?= status_badge($state) ?></td>

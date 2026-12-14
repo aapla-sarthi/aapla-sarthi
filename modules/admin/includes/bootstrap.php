@@ -156,9 +156,12 @@ function describe_audit(?string $prevJson, ?string $newJson): string
     $prev = json_decode((string) $prevJson, true) ?: [];
     $new  = json_decode((string) $newJson, true) ?: [];
     $parts = [];
-    if (isset($new['note'])) {
-        $parts[] = (string) $new['note'];
-        unset($new['note']);
+    // 'note' is written by admin_audit(), 'details' by the shared log_audit() in config/auth.php.
+    foreach (['note', 'details'] as $k) {
+        if (isset($new[$k]) && is_scalar($new[$k])) {
+            $parts[] = (string) $new[$k];
+            unset($new[$k]);
+        }
     }
     foreach ($new as $label => $value) {
         $show = fn($v) => ($v === '' || $v === null) ? '(empty)' : (is_scalar($v) ? (string) $v : json_encode($v, JSON_UNESCAPED_UNICODE));

@@ -163,3 +163,22 @@ details.more summary { cursor: pointer; color: var(--blue); font-size: .82rem; f
 .ad-preview-text p { margin: .35rem 0; }
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .1rem 1rem; }
 .check-grid .check { margin: .35rem 0; }
+
+/* Reports: print / save-as-PDF view */
+.print-report { background: #fff; padding: 1.25rem; }
+.print-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+.print-head { display: flex; gap: .75rem; align-items: center; border-bottom: 3px solid var(--yellow); padding-bottom: .5rem; margin-bottom: .75rem; }
+.print-head h1 { margin: 0; font-size: 1.2rem; color: var(--blue); }
+.print-head p { margin: .15rem 0 0; color: var(--muted); font-size: .85rem; }
+.print-summary { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: 0 0 .5rem; font-size: .9rem; }
+.print-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+.print-table th, .print-table td { border: 1px solid var(--line); padding: .3rem .4rem; text-align: left; vertical-align: top; }
+.print-table th { background: var(--blue-soft); color: var(--blue); }
+.print-table td.num { text-align: right; white-space: nowrap; }
+.print-table thead { display: table-header-group; }
+.print-table tr { page-break-inside: avoid; }
+@media print {
+  .no-print { display: none !important; }
+  .print-report { padding: 0; }
+  @page { margin: 12mm; }
+}

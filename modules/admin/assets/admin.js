@@ -31,6 +31,18 @@
     filterSubs();
   }
 
+  // Reports: print button, and changing the report reloads its own filters
+  document.querySelectorAll('[data-print]').forEach(function (b) {
+    b.addEventListener('click', function () { window.print(); });
+  });
+  document.querySelectorAll('select[data-autosubmit]').forEach(function (sel) {
+    sel.addEventListener('change', function () {
+      var f = sel.form, other = f.querySelector('[name=filter]');
+      if (other) other.value = '';
+      f.submit();
+    });
+  });
+
   // Image preview before upload: <input type="file" data-preview="imgId">
   document.querySelectorAll('input[type=file][data-preview]').forEach(function (input) {
     input.addEventListener('change', function () {

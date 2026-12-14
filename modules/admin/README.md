@@ -2,13 +2,13 @@
 
 The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), no framework, works on XAMPP and cPanel.
 
-## What is built (batch 1)
+## What is built
 
 | Page | What the admin can do |
 | --- | --- |
 | `login.php` / `logout.php` | Secure admin login: hashed passwords, lock after 5 failed tries for 15 min, 30 min idle timeout, CSRF on every form |
 | `index.php` | Dashboard: pending approvals, live partners, tie-ups expiring in 30 days, expired tie-ups that were auto-hidden, latest tie-ups, recent activity |
-| `registrations.php` | Vendors: approve, reject, suspend, activate. Distributors: full details, approval in the Distributor module. Members: suspend / re-activate. Full application details, search, status filter, pagination |
+| `registrations.php` | Vendors and distributors: full application details, search, status filter; approve / reject / suspend / activate is done in their own modules (links on the page). Members: Health Card / Gold Card filter, suspend / re-activate. Tie-up / ASP applications open on `partners.php` |
 | `payments.php` | Payment management: all payments with status, gateway verification, refund status, order and transaction IDs; filters, search, details with refunds, CSV export. Reconciliation checks (paid but unverified, missing transaction ID, paid but registration not done, amount mismatch, duplicate payment, refund mismatch, pending over 24 h, registration successful without payment). Revenue by day / month / year for Health and Gold Cards, refunds subtracted, CSV export. Read-only for money: no payment can be marked paid by hand |
 | `cards.php` | Card management: all Health/Gold cards with member, registration, payment, activation and expiry dates and status; filters (waiting, expiring in 30 days, expired, suspended), search, CSV. Verify a card by number (same result as the QR code). Card details with PDF and QR (opened through an admin-only link), payments and renewal history. Suspend / remove suspension / cancel (reason required), correct activation and expiry dates (reason required). "Apply activation & expiry rules" activates paid cards on their activation date and expires cards past their expiry date |
 | `discounts.php` | Discount management: every purchase with the member's entry and the ASP's entry side by side (matched / amounts differ / waiting for one side); filters, search, CSV. Verify (refused while amounts differ), reject (reason required), correct an entry (reason required, old -> new in the audit trail, the corrected entry goes back to pending). Member-wise and business-wise totals and day / week / month / year reports from verified purchases, each purchase counted once, CSV export |
@@ -16,6 +16,7 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | `partners.php` | All tie-up partners (Authorised Service Providers): filter by status, **category**, **location** (city / district / pincode), search; quick approve / reject |
 | `partner_edit.php` | Add a tie-up directly from the dashboard or edit one: name, logo/photo, category + speciality, address, city, district, pincode, **Google Map link**, contact, **member discount**, **tie-up start/end dates**. Approve, reject, suspend, cancel, re-activate, show/hide on website |
 | `categories.php` | Add / edit / order / activate / deactivate categories and subcategories (doctor specialities, diagnostic types) |
+| `reports.php` | Reports & Export: registrations, payments, members, vendors, distributors, Authorised Service Providers, discounts, commissions and advertising performance. Filter by date and status, see totals, download CSV (opens in Excel) or open a print view and save it as PDF. Every download and print is in the activity log |
 | `activity.php` | Full audit trail of admin actions with filters and CSV export |
 | `banners.php` | Home page banner slider: image, title, description, button + link, order, start/end dates, activate/deactivate, edit, delete |
 | `ads.php` | Central advertising: image, title, description, link, one or more display locations, order, slide interval, start/end dates, preview before publishing (new ads start inactive), click count, activate/deactivate, edit, delete |
@@ -73,7 +74,7 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 
 The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
 
-Distributor approval stays in the Distributor module (`modules/distributors/admin/approvals.php`) because it also creates the distributor's login; the Registrations page lists distributors and links there.
+Distributor approval stays in the Distributor module (`modules/distributors/admin/approvals.php`) and vendor approval in the Vendor module (`modules/vendors/admin_vendors.php`), because approving also creates the login and sends the credentials. The Registrations page lists both and links there.
 
 ## Local setup
 
@@ -92,6 +93,6 @@ Pages use the shared `config/auth.php`: `require_role(['admin'])`, shared sessio
 
 Backups are written in plain PHP (no `mysqldump`, which cPanel often blocks) to `storage/backups/`. The folder creates its own `.htaccess` (blocks web access) and `.gitignore` (never committed). Download important backups and keep a copy off the server.
 
-## Still to build (next batches)
+## Waiting on other teams
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist.

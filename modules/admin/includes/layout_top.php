@@ -8,6 +8,7 @@ $nav = [
     ['cards.php',         'cards',         'Cards'],
     ['discounts.php',     'discounts',     'Discounts'],
     ['commissions.php',   'commissions',   'Commissions'],
+    ['reports.php',       'reports',       'Reports & Export'],
     ['partners.php',      'partners',      'Tie-ups / Partners'],
     ['categories.php',    'categories',    'Categories'],
     ['banners.php',       'banners',       'Home Banners'],
@@ -18,8 +19,6 @@ $nav = [
     ['backup.php',        'backup',        'Database Backup'],
     ['activity.php',      'activity',      'Activity Log'],
 ];
-// Sections still to be built (shown so the roadmap is visible).
-$soon = ['Reports'];
 ?><!doctype html>
 <html lang="en">
 <head>
@@ -49,10 +48,6 @@ $soon = ['Reports'];
   <nav class="sidebar" id="sidebar" aria-label="Admin sections">
     <?php foreach ($nav as [$href, $key, $label]): ?>
       <a href="<?= e($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"<?= $active === $key ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
-    <?php endforeach; ?>
-    <div class="nav-sep">Coming next</div>
-    <?php foreach ($soon as $label): ?>
-      <span class="nav-soon"><?= e($label) ?></span>
     <?php endforeach; ?>
   </nav>
   <main class="content">
