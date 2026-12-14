@@ -24,3 +24,17 @@ if (!function_exists('triggerFreeAwarenessCardPdfAndEmail')) {
         ];
     }
 }
+
+if (!function_exists('getPaymentRedirectUrl')) {
+    /**
+     * Build the relative payment handoff URL for Team B Member 3 (Payments & Activation).
+     */
+    function getPaymentRedirectUrl(int $registrationId, int $cardId): string
+    {
+        return sprintf(
+            'payment.php?registration_id=%d&card_id=%d',
+            $registrationId,
+            $cardId
+        );
+    }
+}
