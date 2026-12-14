@@ -15,6 +15,7 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | `activity.php` | Full audit trail of admin actions with filters and CSV export |
 | `banners.php` | Home page banner slider: image, title, description, button + link, order, start/end dates, activate/deactivate, edit, delete |
 | `ads.php` | Central advertising: image, title, description, link, one or more display locations, order, slide interval, start/end dates, preview before publishing (new ads start inactive), click count, activate/deactivate, edit, delete |
+| `settings.php` | Website settings: company name (English + Marathi), taglines, logo, contact details, notification emails, payment gateway name and mode, card and renewal amounts, footer, Terms version, maintenance mode. SMTP status shown read-only |
 | `social.php` | Social media links: platform, original https link, icon, display location (footer / header / contact), order, activate/deactivate, edit, delete |
 
 ### Client tie-up rules (how they are enforced)
@@ -27,6 +28,8 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 6. **Automatic removal**: the `public_partners` view only returns partners that are approved, active, published and inside their tie-up dates. An expired, cancelled or blocked tie-up disappears from the site with no manual step.
 
 > **Team A (home page / ad slider / footer):** show banners where `is_active = 1` and the current time is between `start_date` and `end_date` (NULL = no limit), ordered by `display_order`. Show an ad on a page when it is mapped to that page's `advertisement_locations.code` in `advertisement_location_map`, with the same active/date rules; slide every `sliding_interval_seconds`. Increase `click_count` when an ad is clicked. Social icons: `social_links` where `is_active = 1` for the `display_location`, opened with `target="_blank" rel="noopener"`. Images are paths from the project root (`assets/uploads/banners/`, `assets/uploads/ads/`).
+
+> **Teams A and B (public pages, card registration):** read settings from `website_settings` (`is_public = 1`). Keys: `site_name`, `site_name_marathi`, `tagline`, `tagline_secondary`, `logo_path`, `contact_phone`, `contact_whatsapp`, `contact_email`, `contact_address`, `footer_text`, `copyright_text`, `maintenance_mode` (`1` = show `maintenance_message` instead of public pages), `health_card_amount`, `gold_card_amount`, `health_card_renewal_amount`, `gold_card_renewal_amount`. Notification addresses (not public): `notify_member_email`, `notify_asp_email`. SMTP and payment gateway passwords/keys stay in `.env`, never in the database.
 
 > **Team C (public ASP search / profile page):** read partners **only** from the `public_partners` view so these rules apply everywhere. Logos are stored as paths relative to the project root, e.g. `assets/uploads/partners/abc123.webp`.
 
@@ -44,6 +47,7 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 | Banners | `banners` |
 | Advertisements | `advertisements`, `advertisement_locations`, `advertisement_location_map` |
 | Social media | `social_links` |
+| Website settings | `website_settings` |
 
 The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
 
@@ -64,4 +68,4 @@ Pages use the shared `config/auth.php`: `require_role(['admin'])`, shared sessio
 
 ## Still to build (next batches)
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, website/SMTP/payment settings, language content, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, language content, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
