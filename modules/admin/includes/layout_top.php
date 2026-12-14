@@ -10,6 +10,7 @@ $nav = [
     ['ads.php',           'ads',           'Advertisements'],
     ['social.php',        'social',        'Social Media'],
     ['settings.php',      'settings',      'Website Settings'],
+    ['languages.php',     'languages',     'Languages'],
     ['activity.php',      'activity',      'Activity Log'],
 ];
 // Sections still to be built (shown so the roadmap is visible).
