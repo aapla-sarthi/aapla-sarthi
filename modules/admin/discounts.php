@@ -94,13 +94,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             default:
                 throw new RuntimeException('Unknown action.');
         }
-    } catch (RuntimeException $ex) {
-        flash('error', $ex->getMessage());
-    } catch (PDOException $ex) {
+    } catch (PDOException $ex) {   // before RuntimeException: PDOException is a RuntimeException
         if ($ex->getCode() !== '23000' && $ex->getCode() !== 'HY000') {
             throw $ex;
         }
         flash('error', 'The database refused these amounts. Check the bill and discount.');
+    } catch (RuntimeException $ex) {
+        flash('error', $ex->getMessage());
     }
     redirect('discounts.php?purchase=' . $pid);
 }

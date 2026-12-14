@@ -12,6 +12,7 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | `payments.php` | Payment management: all payments with status, gateway verification, refund status, order and transaction IDs; filters, search, details with refunds, CSV export. Reconciliation checks (paid but unverified, missing transaction ID, paid but registration not done, amount mismatch, duplicate payment, refund mismatch, pending over 24 h, registration successful without payment). Revenue by day / month / year for Health and Gold Cards, refunds subtracted, CSV export. Read-only for money: no payment can be marked paid by hand |
 | `cards.php` | Card management: all Health/Gold cards with member, registration, payment, activation and expiry dates and status; filters (waiting, expiring in 30 days, expired, suspended), search, CSV. Verify a card by number (same result as the QR code). Card details with PDF and QR (opened through an admin-only link), payments and renewal history. Suspend / remove suspension / cancel (reason required), correct activation and expiry dates (reason required). "Apply activation & expiry rules" activates paid cards on their activation date and expires cards past their expiry date |
 | `discounts.php` | Discount management: every purchase with the member's entry and the ASP's entry side by side (matched / amounts differ / waiting for one side); filters, search, CSV. Verify (refused while amounts differ), reject (reason required), correct an entry (reason required, old -> new in the audit trail, the corrected entry goes back to pending). Member-wise and business-wise totals and day / week / month / year reports from verified purchases, each purchase counted once, CSV export |
+| `commissions.php` | Commission management: ledger of distributor and vendor commissions with the calculation (commissionable amount, rate, rule), paid / pending and payment status; filters, search, CSV. Approve, cancel (reason required, only before any payout), record payouts with payout date and payment reference (never more than the pending amount; the same reference cannot be recorded twice for one entry), cancel a wrong payout (reason required), adjust the commission amount (reason required, old -> new in the history). Entries whose source payment is not verified or was refunded are flagged. Distributor-wise and vendor-wise totals, day / week / month / year reports and a payouts export. **Commission rates** tab: the Admin sets the rates in `commission_rules` (by start date); a rate already used by ledger entries keeps its % and start date |
 | `partners.php` | All tie-up partners (Authorised Service Providers): filter by status, **category**, **location** (city / district / pincode), search; quick approve / reject |
 | `partner_edit.php` | Add a tie-up directly from the dashboard or edit one: name, logo/photo, category + speciality, address, city, district, pincode, **Google Map link**, contact, **member discount**, **tie-up start/end dates**. Approve, reject, suspend, cancel, re-activate, show/hide on website |
 | `categories.php` | Add / edit / order / activate / deactivate categories and subcategories (doctor specialities, diagnostic types) |
@@ -44,6 +45,8 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 
 > **Team D (discount entry):** the admin Discounts page reads `discount_purchases` and `discount_transactions` as the schema defines them: one purchase, at most one `member` entry and one `ASP` entry. Leave new entries `pending`; the admin verifies them. Totals use the ASP entry when both exist, so a purchase is never counted twice.
 
+> **Teams E and F (commission calculation):** keep calculating commissions into `commission_ledger` with the rate from `commission_rules` and `commission_rule_id` filled, only for verified successful payments, and leave new entries `pending`. The Admin approves, pays (`commission_payouts`) and adjusts them. The central schema's `commission_ledger.status` has `pending`, `approved`, `paid`, `cancelled`; the brief also lists `payable` and `reversed`. The Commissions page shows those two automatically if they are added to `database/schema.sql`.
+
 > **Team C (public ASP search / profile page):** read partners **only** from the `public_partners` view so these rules apply everywhere. Logos are stored as paths relative to the project root, e.g. `assets/uploads/partners/abc123.webp`.
 
 ## Database
@@ -66,6 +69,7 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 | Payments | `payments`, `payment_refunds`, `member_registrations`, `members` |
 | Cards | `member_cards`, `card_renewals` |
 | Discounts | `discount_purchases`, `discount_transactions` |
+| Commissions | `commission_rules`, `commission_ledger`, `commission_payouts` |
 
 The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
 
@@ -90,4 +94,4 @@ Backups are written in plain PHP (no `mysqldump`, which cPanel often blocks) to 
 
 ## Still to build (next batches)
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. commissions and ledgers, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
