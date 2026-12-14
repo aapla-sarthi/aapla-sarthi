@@ -5,9 +5,7 @@
  * File: modules/vendors/register.php
  */
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+declare(strict_types=1);
 
 // Load Team G's shared auth/CSRF helpers if already merged into main
 $authFile = __DIR__ . '/../../config/auth.php';
@@ -15,14 +13,21 @@ if (file_exists($authFile)) {
     require_once $authFile;
 }
 
-// Generate CSRF token (uses Team G helper if available, otherwise safe fallback)
-if (function_exists('generate_csrf_token')) {
-    $csrfToken = generate_csrf_token();
-} else {
-    if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Fallback CSRF token generation if Team G's csrf_input() is not present
+$csrfToken = '';
+if (!function_exists('csrf_input')) {
+    if (function_exists('generate_csrf_token')) {
+        $csrfToken = generate_csrf_token();
+    } else {
+        if (empty($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        $csrfToken = (string) $_SESSION['csrf_token'];
     }
-    $csrfToken = $_SESSION['csrf_token'];
 }
 
 // Retrieve and clear PRG flash messages & old form inputs set by Member 3 (process_registration.php)
@@ -38,10 +43,12 @@ unset(
     $_SESSION['old_input']
 );
 
-// Helper for safe XSS-escaped output
-function e(string $value): string
-{
-    return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+// Helper for safe XSS-escaped output (guarded to avoid redeclaration with config/security.php)
+if (!function_exists('e')) {
+    function e(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    }
 }
 
 $pageTitle = 'Authorised Vendor Registration | Aapla Sarthi';
@@ -142,14 +149,14 @@ if (file_exists($headerFile)) {
                     <div id="flash-alert-container" aria-live="polite">
                         <?php if (!empty($flashSuccess)): ?>
                             <div class="alert alert-success alert-dismissible fade show" role="alert">
-                                <strong>Success:</strong> <?= e($flashSuccess) ?>
+                                <strong>Success:</strong> <?= e((string) $flashSuccess) ?>
                                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                             </div>
                         <?php endif; ?>
 
                         <?php if (!empty($flashError)): ?>
                             <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                                <strong>Error:</strong> <?= e($flashError) ?>
+                                <strong>Error:</strong> <?= e((string) $flashError) ?>
                                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                             </div>
                         <?php endif; ?>
@@ -159,7 +166,7 @@ if (file_exists($headerFile)) {
                                 <strong>Please fix the following errors:</strong>
                                 <ul class="mb-0 mt-2">
                                     <?php foreach ($fieldErrors as $err): ?>
-                                        <li><?= e((string)$err) ?></li>
+                                        <li><?= e((string) $err) ?></li>
                                     <?php endforeach; ?>
                                 </ul>
                                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -175,7 +182,7 @@ if (file_exists($headerFile)) {
                         novalidate
                     >
                         <!-- Hidden CSRF Token -->
-                        <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                        <?= function_exists('csrf_input') ? csrf_input() : '<input type="hidden" name="csrf_token" value="' . e($csrfToken) . '">' ?>
 
                         <div class="row g-3">
 
@@ -189,7 +196,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['business_name']) ? 'is-invalid' : '' ?>"
                                     id="business_name"
                                     name="business_name"
-                                    value="<?= e((string)($oldInput['business_name'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['business_name'] ?? '')) ?>"
                                     placeholder="e.g., Shree Ganesh Enterprises"
                                     maxlength="150"
                                     required
@@ -207,7 +214,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['business_category']) ? 'is-invalid' : '' ?>"
                                     id="business_category"
                                     name="business_category"
-                                    value="<?= e((string)($oldInput['business_category'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['business_category'] ?? '')) ?>"
                                     placeholder="e.g., Retail, Pharmacy, Cyber Cafe, Insurance"
                                     maxlength="120"
                                     required
@@ -225,7 +232,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['contact_person_name']) ? 'is-invalid' : '' ?>"
                                     id="contact_person_name"
                                     name="contact_person_name"
-                                    value="<?= e((string)($oldInput['contact_person_name'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['contact_person_name'] ?? '')) ?>"
                                     placeholder="Full name of owner / contact person"
                                     maxlength="120"
                                     required
@@ -243,7 +250,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['contact_number']) ? 'is-invalid' : '' ?>"
                                     id="contact_number"
                                     name="contact_number"
-                                    value="<?= e((string)($oldInput['contact_number'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['contact_number'] ?? '')) ?>"
                                     placeholder="10-digit mobile number"
                                     inputmode="numeric"
                                     pattern="[0-9]{10}"
@@ -263,7 +270,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['alternate_contact_number']) ? 'is-invalid' : '' ?>"
                                     id="alternate_contact_number"
                                     name="alternate_contact_number"
-                                    value="<?= e((string)($oldInput['alternate_contact_number'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['alternate_contact_number'] ?? '')) ?>"
                                     placeholder="10-digit alternate number"
                                     inputmode="numeric"
                                     pattern="[0-9]{10}"
@@ -282,7 +289,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['email']) ? 'is-invalid' : '' ?>"
                                     id="email"
                                     name="email"
-                                    value="<?= e((string)($oldInput['email'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['email'] ?? '')) ?>"
                                     placeholder="vendor@example.com"
                                     maxlength="150"
                                 >
@@ -302,7 +309,7 @@ if (file_exists($headerFile)) {
                                     placeholder="Shop/Office No., Building, Street, Landmark, City, District, State"
                                     maxlength="500"
                                     required
-                                ><?= e((string)($oldInput['business_address'] ?? '')) ?></textarea>
+                                ><?= e((string) ($oldInput['business_address'] ?? '')) ?></textarea>
                                 <div class="invalid-feedback">Please enter your complete business address.</div>
                             </div>
 
@@ -316,7 +323,7 @@ if (file_exists($headerFile)) {
                                     class="form-control <?= isset($fieldErrors['pincode']) ? 'is-invalid' : '' ?>"
                                     id="pincode"
                                     name="pincode"
-                                    value="<?= e((string)($oldInput['pincode'] ?? '')) ?>"
+                                    value="<?= e((string) ($oldInput['pincode'] ?? '')) ?>"
                                     placeholder="6-digit Indian PIN code"
                                     inputmode="numeric"
                                     pattern="[0-9]{6}"
@@ -340,11 +347,11 @@ if (file_exists($headerFile)) {
                                     >
                                     <label class="form-check-label small" for="terms_accepted">
                                         I confirm that the business details provided above are accurate and I agree to the
-                                        <strong>Aapla Sarthi Authorised Vendor Terms & Conditions</strong> and consent to verification by the Admin team.
+                                        <strong>Aapla Sarthi Authorised Vendor Terms &amp; Conditions</strong> and consent to verification by the Admin team.
                                         <span class="required-star">*</span>
                                     </label>
                                     <div class="invalid-feedback">
-                                        You must agree to the Terms & Consent before submitting your registration.
+                                        You must agree to the Terms &amp; Consent before submitting your registration.
                                     </div>
                                 </div>
                             </div>
@@ -405,4 +412,3 @@ if (file_exists($footerFile)) {
 } else {
     echo '<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script></body></html>';
 }
-?>

@@ -5,9 +5,9 @@ declare(strict_types=1);
  * Team F — Member 6: Authorised Vendor Dashboard (modules/vendors/dashboard.php)
  *
  * Implements:
- * - Central authentication & RBAC guard via config/auth.php (require_role(['vendor']))
+ * - Central authentication & RBAC guard via config/auth.php & ledger_query.php
  * - Strict session-scoped vendor lookup (prevents IDOR across vendors)
- * - 9 Live KPI cards loaded dynamically from MySQL via PDO prepared statements
+ * - 9 Live KPI cards loaded via Member 1's get_vendor_dashboard_kpis($pdo)
  * - Interactive dashboard visualizations (monthly trend + card-type breakdown + payout bar)
  * - Optional date filter for trend/activity inspection
  * - Central Advertisement Slider wired to advertisements + advertisement_locations ('vendor_dashboard')
@@ -18,6 +18,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/ledger_query.php';
 
 $loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
 require_role(['vendor'], $loginTarget);
@@ -64,6 +65,19 @@ if ($vendor['approval_status'] !== 'approved' || $vendor['activation_status'] !=
 
 $vendorId = (int) $vendor['id'];
 
+// ---------------------------------------------------------------------------
+// 9 Live KPI Cards (Centralized via Member 1's ledger_query.php)
+// ---------------------------------------------------------------------------
+$kpis = get_vendor_dashboard_kpis($pdo);
+
+$totalRevenue = (float) $kpis['total_member_revenue'];
+$totalCommission = (float) $kpis['total_commission'];
+$commissionPaid = (float) $kpis['commission_paid'];
+$commissionPending = (float) $kpis['commission_pending'];
+$paidSharePercent = $totalCommission > 0.0
+    ? min(100.0, round(($commissionPaid / $totalCommission) * 100.0, 1))
+    : 0.0;
+
 // Validate optional GET date filter (used for filtered view & trend breakdown; keeps fixed 9 KPIs accurate)
 $rawFrom = trim((string) ($_GET['from_date'] ?? ''));
 $rawTo = trim((string) ($_GET['to_date'] ?? ''));
@@ -91,71 +105,7 @@ if ($rawFrom !== '' && $rawTo !== '' && $rawFrom > $rawTo) {
 }
 
 // ---------------------------------------------------------------------------
-// 9 Live KPI Cards (Zero hardcoded mock data — 100% live MySQL aggregates)
-// ---------------------------------------------------------------------------
-
-// KPIs 1-5: Daily, Weekly, Monthly, Yearly & Total Registered Members linked to vendor
-$memberKpiStmt = $pdo->prepare(
-    'SELECT
-       COALESCE(SUM(CASE WHEN DATE(m.registered_at) = CURDATE() THEN 1 ELSE 0 END), 0) AS daily_members,
-       COALESCE(SUM(CASE WHEN YEARWEEK(m.registered_at, 1) = YEARWEEK(CURDATE(), 1) THEN 1 ELSE 0 END), 0) AS weekly_members,
-       COALESCE(SUM(CASE WHEN YEAR(m.registered_at) = YEAR(CURDATE()) AND MONTH(m.registered_at) = MONTH(CURDATE()) THEN 1 ELSE 0 END), 0) AS monthly_members,
-       COALESCE(SUM(CASE WHEN YEAR(m.registered_at) = YEAR(CURDATE()) THEN 1 ELSE 0 END), 0) AS yearly_members,
-       COUNT(*) AS total_members
-     FROM members m
-     WHERE m.vendor_id = :vendor_id
-       AND m.status IN ("approved", "active")'
-);
-$memberKpiStmt->execute([':vendor_id' => $vendorId]);
-$memberKpis = $memberKpiStmt->fetch() ?: [
-    'daily_members' => 0,
-    'weekly_members' => 0,
-    'monthly_members' => 0,
-    'yearly_members' => 0,
-    'total_members' => 0,
-];
-
-// KPI 6: Total Member Registration Revenue (verified & successful payments only)
-$revenueStmt = $pdo->prepare(
-    'SELECT
-       COALESCE(SUM(p.amount - p.refunded_amount), 0.00) AS total_revenue
-     FROM payments p
-     INNER JOIN member_registrations mr ON mr.id = p.registration_id
-     WHERE mr.vendor_id = :vendor_id
-       AND mr.status = "successful"
-       AND p.status IN ("successful", "partially_refunded")
-       AND p.verification_status = "verified"'
-);
-$revenueStmt->execute([':vendor_id' => $vendorId]);
-$totalRevenue = (float) ($revenueStmt->fetchColumn() ?: 0.00);
-
-// KPIs 7-9: Total Commission, Commission Paid, Commission Pending (from commission_ledger)
-$commissionStmt = $pdo->prepare(
-    'SELECT
-       COALESCE(SUM(cl.commission_amount), 0.00) AS total_commission,
-       COALESCE(SUM(cl.paid_amount), 0.00) AS commission_paid,
-       COALESCE(SUM(cl.pending_amount), 0.00) AS commission_pending
-     FROM commission_ledger cl
-     WHERE cl.recipient_type = "vendor"
-       AND cl.vendor_id = :vendor_id
-       AND cl.status <> "cancelled"'
-);
-$commissionStmt->execute([':vendor_id' => $vendorId]);
-$commissionKpis = $commissionStmt->fetch() ?: [
-    'total_commission' => 0.00,
-    'commission_paid' => 0.00,
-    'commission_pending' => 0.00,
-];
-
-$totalCommission = (float) $commissionKpis['total_commission'];
-$commissionPaid = (float) $commissionKpis['commission_paid'];
-$commissionPending = (float) $commissionKpis['commission_pending'];
-$paidSharePercent = $totalCommission > 0.0
-    ? min(100.0, round(($commissionPaid / $totalCommission) * 100.0, 1))
-    : 0.0;
-
-// ---------------------------------------------------------------------------
-// Visualization Data (Filtered cleanly by optional date range)
+// Visualization Data (Filtered cleanly by optional date range; uses mr.status = 'successful')
 // ---------------------------------------------------------------------------
 $trendConditions = [
     'mr.vendor_id = :vendor_id',
@@ -180,9 +130,7 @@ $trendStmt = $pdo->prepare(
        COUNT(*) AS reg_count,
        COALESCE(SUM(mr.amount), 0.00) AS reg_revenue
      FROM member_registrations mr
-     INNER JOIN members m ON m.id = mr.member_id
      WHERE ' . implode(' AND ', $trendConditions) . '
-       AND m.status IN ("approved", "active")
      GROUP BY DATE_FORMAT(mr.registration_date, "%Y-%m"), DATE_FORMAT(mr.registration_date, "%b %Y")
      ORDER BY ym ASC
      LIMIT 12'
@@ -211,9 +159,7 @@ $cardDistStmt = $pdo->prepare(
        COUNT(*) AS card_count,
        COALESCE(SUM(mr.amount), 0.00) AS card_revenue
      FROM member_registrations mr
-     INNER JOIN members m ON m.id = mr.member_id
      WHERE ' . implode(' AND ', $cardConditions) . '
-       AND m.status IN ("approved", "active")
      GROUP BY mr.card_type'
 );
 $cardDistStmt->execute($cardParams);
@@ -701,7 +647,7 @@ if ($hasCentralHeader) {
       <div class="col-12 col-sm-6 col-lg-4">
         <div class="ref-card p-3 p-md-4 h-100">
           <div class="ref-kpi-label">1. Daily Registered Members</div>
-          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['daily_members'])); ?></div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $kpis['daily_members'])); ?></div>
           <div style="font-size:12px; color:var(--ref-muted);">Registered today</div>
         </div>
       </div>
@@ -710,7 +656,7 @@ if ($hasCentralHeader) {
       <div class="col-12 col-sm-6 col-lg-4">
         <div class="ref-card p-3 p-md-4 h-100">
           <div class="ref-kpi-label">2. Weekly Registered Members</div>
-          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['weekly_members'])); ?></div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $kpis['weekly_members'])); ?></div>
           <div style="font-size:12px; color:var(--ref-muted);">Current week</div>
         </div>
       </div>
@@ -719,7 +665,7 @@ if ($hasCentralHeader) {
       <div class="col-12 col-sm-6 col-lg-4">
         <div class="ref-card p-3 p-md-4 h-100">
           <div class="ref-kpi-label">3. Monthly Registered Members</div>
-          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['monthly_members'])); ?></div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $kpis['monthly_members'])); ?></div>
           <div style="font-size:12px; color:var(--ref-muted);">Current month</div>
         </div>
       </div>
@@ -728,7 +674,7 @@ if ($hasCentralHeader) {
       <div class="col-12 col-sm-6 col-lg-4">
         <div class="ref-card p-3 p-md-4 h-100">
           <div class="ref-kpi-label">4. Yearly Registered Members</div>
-          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['yearly_members'])); ?></div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $kpis['yearly_members'])); ?></div>
           <div style="font-size:12px; color:var(--ref-muted);">Current year</div>
         </div>
       </div>
@@ -737,8 +683,8 @@ if ($hasCentralHeader) {
       <div class="col-12 col-sm-6 col-lg-4">
         <div class="ref-card p-3 p-md-4 h-100">
           <div class="ref-kpi-label">5. Total Members</div>
-          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $memberKpis['total_members'])); ?></div>
-          <div style="font-size:12px; color:var(--ref-muted);">All approved/active members</div>
+          <div class="ref-kpi-value my-2" style="color:var(--ref-blue);"><?php echo e((string) ((int) $kpis['total_members'])); ?></div>
+          <div style="font-size:12px; color:var(--ref-muted);">All verified member registrations</div>
         </div>
       </div>
 
@@ -747,7 +693,7 @@ if ($hasCentralHeader) {
         <div class="ref-card p-3 p-md-4 h-100">
           <div class="ref-kpi-label">6. Total Member Registration Revenue</div>
           <div class="ref-kpi-value my-2" style="color:var(--ref-blue);">&#8377;<?php echo e(number_format($totalRevenue, 2)); ?></div>
-          <div style="font-size:12px; color:var(--ref-muted);">Verified successful payments</div>
+          <div style="font-size:12px; color:var(--ref-muted);">Verified successful registrations</div>
         </div>
       </div>
 

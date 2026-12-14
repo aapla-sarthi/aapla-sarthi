@@ -9,7 +9,7 @@ declare(strict_types=1);
  * - Restricted Admin workspace secured via config/auth.php (require_role(['admin']))
  *   plus active DB admin-role verification.
  * - Live MySQL applicant listing with search and status filters
- *   (pending, approved, rejected, suspended).
+ *   (pending, approved, rejected, suspended) using portable LIKE escaping (ESCAPE '|').
  * - Administrative state transitions: Approve, Reject, Suspend, Activate
  *   enforced via PDO transactions + row locking (FOR UPDATE), CSRF validation,
  *   and Post-Redirect-Get (PRG) pattern.
@@ -120,11 +120,12 @@ function allowed_vendor_actions(array $vendor): array
 }
 
 /**
- * Escape LIKE wildcards safely for PDO LIKE queries using backslash escape.
+ * Escape LIKE wildcards safely using '|' so queries work regardless of
+ * MySQL NO_BACKSLASH_ESCAPES SQL mode.
  */
 function escape_like_term(string $term): string
 {
-    return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+    return str_replace(['|', '%', '_'], ['||', '|%', '|_'], $term);
 }
 
 /**
@@ -510,7 +511,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($linkedUserId === null) {
-                // Check for an existing user with matching email or mobile to avoid duplicate-key collisions.
                 if ($vendorEmail !== null) {
                     $findUser = $pdo->prepare(
                         'SELECT id, email, mobile, status
@@ -819,15 +819,15 @@ if ($statusFilter === 'pending') {
 
 if ($searchQuery !== '') {
     $likePattern = '%' . escape_like_term($searchQuery) . '%';
-    $whereClauses[] = '(
-        v.vendor_code LIKE :q_code ESCAPE "\\\\"
-        OR v.business_name LIKE :q_bname ESCAPE "\\\\"
-        OR v.business_category LIKE :q_bcat ESCAPE "\\\\"
-        OR v.contact_person LIKE :q_cperson ESCAPE "\\\\"
-        OR v.contact_number LIKE :q_cnum ESCAPE "\\\\"
-        OR v.email LIKE :q_email ESCAPE "\\\\"
-        OR v.pincode LIKE :q_pin ESCAPE "\\\\"
-    )';
+    $whereClauses[] = "(
+        v.vendor_code LIKE :q_code ESCAPE '|'
+        OR v.business_name LIKE :q_bname ESCAPE '|'
+        OR v.business_category LIKE :q_bcat ESCAPE '|'
+        OR v.contact_person LIKE :q_cperson ESCAPE '|'
+        OR v.contact_number LIKE :q_cnum ESCAPE '|'
+        OR v.email LIKE :q_email ESCAPE '|'
+        OR v.pincode LIKE :q_pin ESCAPE '|'
+    )";
     $queryParams[':q_code'] = $likePattern;
     $queryParams[':q_bname'] = $likePattern;
     $queryParams[':q_bcat'] = $likePattern;
@@ -1688,4 +1688,3 @@ if ($hasCentralFooter) {
 </html>
 <?php
 }
-
