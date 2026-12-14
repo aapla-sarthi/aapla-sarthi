@@ -11,10 +11,11 @@ $nav = [
     ['social.php',        'social',        'Social Media'],
     ['settings.php',      'settings',      'Website Settings'],
     ['languages.php',     'languages',     'Languages'],
+    ['backup.php',        'backup',        'Database Backup'],
     ['activity.php',      'activity',      'Activity Log'],
 ];
 // Sections still to be built (shown so the roadmap is visible).
-$soon = ['Payments', 'Cards', 'Discounts', 'Commissions', 'Backup', 'Reports'];
+$soon = ['Payments', 'Cards', 'Discounts', 'Commissions', 'Reports'];
 ?><!doctype html>
 <html lang="en">
 <head>

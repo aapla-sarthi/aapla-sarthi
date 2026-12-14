@@ -17,6 +17,7 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | `ads.php` | Central advertising: image, title, description, link, one or more display locations, order, slide interval, start/end dates, preview before publishing (new ads start inactive), click count, activate/deactivate, edit, delete |
 | `settings.php` | Website settings: company name (English + Marathi), taglines, logo, contact details, notification emails, payment gateway name and mode, card and renewal amounts, footer, Terms version, maintenance mode. SMTP status shown read-only |
 | `languages.php` | Languages: turn English / Marathi / Hindi on or off, choose the default; add, edit, search and delete website text per language, with a "missing in" filter |
+| `backup.php` | Database backup and restore: back up now (all tables, views, triggers, compressed), backup history, download, delete file, restore from history or an uploaded backup (needs your password + typing RESTORE; a safety backup is taken first; the audit log and backup history are kept) |
 | `social.php` | Social media links: platform, original https link, icon, display location (footer / header / contact), order, activate/deactivate, edit, delete |
 
 ### Client tie-up rules (how they are enforced)
@@ -52,6 +53,7 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 | Social media | `social_links` |
 | Website settings | `website_settings` |
 | Languages | `languages`, `translations` |
+| Database backup | `database_backup_logs` (files in `storage/backups/`) |
 
 The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
 
@@ -70,6 +72,10 @@ Distributor approval stays in the Distributor module (`modules/distributors/admi
 
 Pages use the shared `config/auth.php`: `require_role(['admin'])`, shared sessions and CSRF tokens, and `get_db_connection()` from `config/db.php`.
 
+## Backups on the server
+
+Backups are written in plain PHP (no `mysqldump`, which cPanel often blocks) to `storage/backups/`. The folder creates its own `.htaccess` (blocks web access) and `.gitignore` (never committed). Download important backups and keep a copy off the server.
+
 ## Still to build (next batches)
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
