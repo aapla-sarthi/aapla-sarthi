@@ -625,7 +625,7 @@ $dateFilters = function () { ?>
 <?php if ($tab === 'rules'): ?>
 <section class="card">
   <h2>Rates in use today</h2>
-  <p class="hint">The Distributor and Vendor modules calculate commission with these rates. The brief's proposed rates (distributor 30% on vendor registration and 10% on member registration; vendor 20% on member registration) must be confirmed by the NGO before they are entered here.</p>
+  <p class="hint">The Distributor and Vendor modules calculate commission with these rates. Confirmed rates: <b>Distributor 10%</b> (vendor and member registration) and <b>Vendor 20%</b> (member registration). Enter them here from the date they start; until then the modules use these same rates as their built-in default.</p>
   <div class="table-wrap"><table class="stack">
     <thead><tr><th>Recipient</th><th>Transaction</th><th>Rate today</th><th>Since</th></tr></thead>
     <tbody>
