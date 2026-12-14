@@ -8,11 +8,14 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | --- | --- |
 | `login.php` / `logout.php` | Secure admin login: hashed passwords, lock after 5 failed tries for 15 min, 30 min idle timeout, CSRF on every form |
 | `index.php` | Dashboard: pending approvals, live partners, tie-ups expiring in 30 days, expired tie-ups that were auto-hidden, latest tie-ups, recent activity |
-| `registrations.php` | Vendors and Distributors: approve (generates `VEN0001` / `DIS0001`), reject, suspend, activate. Members: suspend / re-activate. Search, status filter, pagination |
+| `registrations.php` | Vendors: approve, reject, suspend, activate. Distributors: full details, approval in the Distributor module. Members: suspend / re-activate. Full application details, search, status filter, pagination |
 | `partners.php` | All tie-up partners (Authorised Service Providers): filter by status, **category**, **location** (city / district / pincode), search; quick approve / reject |
 | `partner_edit.php` | Add a tie-up directly from the dashboard or edit one: name, logo/photo, category + speciality, address, city, district, pincode, **Google Map link**, contact, **member discount**, **tie-up start/end dates**. Approve, reject, suspend, cancel, re-activate, show/hide on website |
 | `categories.php` | Add / edit / order / activate / deactivate categories and subcategories (doctor specialities, diagnostic types) |
 | `activity.php` | Full audit trail of admin actions with filters and CSV export |
+| `banners.php` | Home page banner slider: image, title, description, button + link, order, start/end dates, activate/deactivate, edit, delete |
+| `ads.php` | Central advertising: image, title, description, link, one or more display locations, order, slide interval, start/end dates, preview before publishing (new ads start inactive), click count, activate/deactivate, edit, delete |
+| `social.php` | Social media links: platform, original https link, icon, display location (footer / header / contact), order, activate/deactivate, edit, delete |
 
 ### Client tie-up rules (how they are enforced)
 
@@ -22,6 +25,8 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 4. **Partner details**: name, logo, address, map link, contact, discount are all stored.
 5. **Admin approval**: a partner cannot be approved or published while required details are missing.
 6. **Automatic removal**: the `public_partners` view only returns partners that are approved, active, published and inside their tie-up dates. An expired, cancelled or blocked tie-up disappears from the site with no manual step.
+
+> **Team A (home page / ad slider / footer):** show banners where `is_active = 1` and the current time is between `start_date` and `end_date` (NULL = no limit), ordered by `display_order`. Show an ad on a page when it is mapped to that page's `advertisement_locations.code` in `advertisement_location_map`, with the same active/date rules; slide every `sliding_interval_seconds`. Increase `click_count` when an ad is clicked. Social icons: `social_links` where `is_active = 1` for the `display_location`, opened with `target="_blank" rel="noopener"`. Images are paths from the project root (`assets/uploads/banners/`, `assets/uploads/ads/`).
 
 > **Team C (public ASP search / profile page):** read partners **only** from the `public_partners` view so these rules apply everywhere. Logos are stored as paths relative to the project root, e.g. `assets/uploads/partners/abc123.webp`.
 
@@ -36,6 +41,9 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 | Tie-ups | `service_providers`, `public_partners` view |
 | Categories | `business_categories` (group > category > subcategory via `parent_id`) |
 | Activity log | `audit_logs` (changed fields in `previous_values` / `new_values`) |
+| Banners | `banners` |
+| Advertisements | `advertisements`, `advertisement_locations`, `advertisement_location_map` |
+| Social media | `social_links` |
 
 The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
 
@@ -56,4 +64,4 @@ Pages use the shared `config/auth.php`: `require_role(['admin'])`, shared sessio
 
 ## Still to build (next batches)
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, advertising manager, social media links, website/SMTP/payment settings, language content, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, website/SMTP/payment settings, language content, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).

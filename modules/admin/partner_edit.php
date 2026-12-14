@@ -258,7 +258,7 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
     </div>
     <div class="full">
       <label for="logo">Photo / logo</label>
-      <input id="logo" name="logo" type="file" accept="image/jpeg,image/png,image/webp">
+      <input id="logo" name="logo" type="file" accept="image/jpeg,image/png,image/webp" data-preview="logo-preview">
       <p class="hint">JPG, PNG or WEBP, up to 2 MB.</p>
       <?php $logoUrl = partner_logo_url($p['logo_path'] ?? null); ?>
       <img id="logo-preview" class="thumb" style="width:96px;height:96px" alt="Logo preview" src="<?= e($logoUrl ?? '') ?>" <?= $logoUrl ? '' : 'hidden' ?>>

@@ -9,6 +9,8 @@
  *   suspended (= approved + blocked), cancelled (= approved + inactive).
  */
 
+require_once __DIR__ . '/content_lib.php';
+
 const PARTNER_STATES = ['pending', 'approved', 'rejected', 'suspended', 'cancelled'];
 
 // SQL condition for each state (alias sp = service_providers).
@@ -141,33 +143,10 @@ function valid_map_url(string $url): bool
     return false;
 }
 
-/**
- * Validates and stores an uploaded logo. Returns the relative path
- * (from the project root) or throws RuntimeException with a user message.
- */
+/** Validates and stores an uploaded logo (assets/uploads/partners/). */
 function store_partner_logo(array $file): string
 {
-    if ($file['error'] !== UPLOAD_ERR_OK) {
-        throw new RuntimeException('Logo upload failed. Please try again.');
-    }
-    if ($file['size'] > 2 * 1024 * 1024) {
-        throw new RuntimeException('Logo must be 2 MB or smaller.');
-    }
-    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
-    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? null;
-    if (!$ext || @getimagesize($file['tmp_name']) === false) {
-        throw new RuntimeException('Logo must be a JPG, PNG or WEBP image.');
-    }
-    $relDir = 'assets/uploads/partners';
-    $absDir = PROJECT_ROOT . '/' . $relDir;
-    if (!is_dir($absDir) && !mkdir($absDir, 0755, true)) {
-        throw new RuntimeException('Could not create the upload folder.');
-    }
-    $name = bin2hex(random_bytes(12)) . '.' . $ext;
-    if (!move_uploaded_file($file['tmp_name'], "{$absDir}/{$name}")) {
-        throw new RuntimeException('Could not save the logo.');
-    }
-    return "{$relDir}/{$name}";
+    return store_uploaded_image($file, 'partners');
 }
 
 function partner_logo_url(?string $path): ?string

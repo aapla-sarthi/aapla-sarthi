@@ -31,15 +31,14 @@
     filterSubs();
   }
 
-  // Logo preview
-  var logo = document.getElementById('logo');
-  var preview = document.getElementById('logo-preview');
-  if (logo && preview) {
-    logo.addEventListener('change', function () {
-      var f = logo.files && logo.files[0];
-      if (f) { preview.src = URL.createObjectURL(f); preview.hidden = false; }
+  // Image preview before upload: <input type="file" data-preview="imgId">
+  document.querySelectorAll('input[type=file][data-preview]').forEach(function (input) {
+    input.addEventListener('change', function () {
+      var img = document.getElementById(input.getAttribute('data-preview'));
+      var f = input.files && input.files[0];
+      if (img && f) { img.src = URL.createObjectURL(f); img.hidden = false; }
     });
-  }
+  });
 })();
 
 // Categories page: re-open the subcategory list we were editing.

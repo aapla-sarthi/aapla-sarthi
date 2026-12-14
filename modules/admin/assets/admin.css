@@ -155,3 +155,11 @@ details.more summary { cursor: pointer; color: var(--blue); font-size: .82rem; f
   table.stack td[data-label=""]::before { content: none; }
   table.stack .kv { min-width: 0; }
 }
+
+/* advertisement preview and location checkboxes */
+.ad-preview { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: .75rem; padding: .75rem; border: 1px dashed var(--blue); border-radius: var(--radius); background: var(--blue-soft); }
+.ad-preview img { max-width: 360px; width: 100%; border-radius: 8px; }
+.ad-preview-text { flex: 1; min-width: 200px; }
+.ad-preview-text p { margin: .35rem 0; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .1rem 1rem; }
+.check-grid .check { margin: .35rem 0; }
