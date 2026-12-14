@@ -62,9 +62,9 @@ asp_render_public_top($pageTitle, 'search');
     <dt>Complete Address</dt>
     <dd><?= e($provider['address']) ?></dd>
 
-    <?php if (!empty($provider['city']) || !empty($provider['district'])): ?>
-      <dt>Area / District</dt>
-      <dd><?= e(trim(($provider['city'] ?? '') . ($provider['district'] ? ', ' . $provider['district'] : ''), ', ')) ?></dd>
+    <?php if (!empty($provider['locality'])): ?>
+      <dt>Area / Locality</dt>
+      <dd><?= e($provider['locality']) ?></dd>
     <?php endif; ?>
 
     <dt>Pincode</dt>

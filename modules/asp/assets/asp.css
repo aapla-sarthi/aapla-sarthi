@@ -253,6 +253,10 @@ label.asp-label {
   margin-bottom: 1rem;
 }
 .asp-filter-item { flex: 1; min-width: 170px; }
+.asp-search-filters { align-items: end; }
+.asp-search-filters .asp-filter-item { min-width: min(190px, 100%); }
+.asp-check-filter { display: flex; align-items: center; gap: .45rem; min-height: 42px; font-weight: 600; }
+.asp-search-note { flex-basis: 100%; margin: 0; color: var(--asp-muted); font-size: .82rem; }
 
 /* ---------- Buttons ---------- */
 .asp-btn {

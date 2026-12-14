@@ -90,6 +90,11 @@ if (is_file($centralDb) && filesize($centralDb) > 0) {
     require_once $centralDb;
 }
 
+// Prefer Team G's shared environment-backed connection when it is available.
+if (function_exists('get_db_connection')) {
+    $pdo = get_db_connection();
+}
+
 if (!isset($pdo) || !($pdo instanceof PDO)) {
     $dbCfg = asp_config()['db'];
     $dsn = sprintf(
@@ -204,6 +209,14 @@ function csrf_check(): void
 // ---------------------------------------------------------------- Admin Auth
 function current_asp_admin(): ?array
 {
+    if (isset($_SESSION['auth_user']) && is_array($_SESSION['auth_user']) && ($_SESSION['auth_user']['role'] ?? '') === 'admin') {
+        return [
+            'id' => $_SESSION['auth_user']['id'] ?? null,
+            'role' => 'admin',
+            'name' => $_SESSION['auth_user']['display_name'] ?? '',
+            'email' => $_SESSION['auth_user']['email'] ?? '',
+        ];
+    }
     if (isset($_SESSION['user']) && is_array($_SESSION['user']) && ($_SESSION['user']['role'] ?? '') === 'admin') {
         return $_SESSION['user'];
     }
@@ -216,7 +229,7 @@ function current_asp_admin(): ?array
 function require_asp_admin(): array
 {
     if (function_exists('require_role')) {
-        require_role(['admin']);
+        require_role(['admin'], 'login.php');
         $u = current_asp_admin();
         if ($u) {
             return $u;

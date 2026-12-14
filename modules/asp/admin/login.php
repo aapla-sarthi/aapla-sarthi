@@ -1,7 +1,7 @@
 <?php
 /**
  * ASP Admin Login (Chirag Bangal)
- * Authenticates against the shared `users` table (`role = 'admin'`).
+ * Authenticates against Team G's shared users, user_roles, and roles tables.
  */
 declare(strict_types=1);
 
@@ -13,55 +13,71 @@ if (current_asp_admin()) {
 }
 
 $error = '';
-$username = '';
+$email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    $username = post_str('username');
+    $email = strtolower(post_str('email'));
     $password = (string) ($_POST['password'] ?? '');
 
-    if ($username === '' || $password === '') {
-        $error = 'Enter your username and password.';
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+        $error = 'Enter your email address and password.';
     } else {
-        $stmt = $pdo->prepare(
-            "SELECT id, role, username, name, email, password_hash, status, failed_logins, locked_until
-             FROM users
-             WHERE username = ? AND role = 'admin'
-             LIMIT 1"
-        );
-        $stmt->execute([$username]);
-        $user = $stmt->fetch();
-
-        if ($user && $user['locked_until'] && strtotime((string) $user['locked_until']) > time()) {
+        $rateKey = hash('sha256', $email . '|' . client_ip());
+        $attempt = $_SESSION['asp_login_attempts'][$rateKey] ?? ['count' => 0, 'locked_until' => 0];
+        if ((int) ($attempt['locked_until'] ?? 0) > time()) {
             $error = 'Account is temporarily locked due to failed attempts. Please try again later.';
-        } elseif (!$user || $user['status'] !== 'active' || !password_verify($password, (string) $user['password_hash'])) {
-            if ($user) {
-                $fails = (int) $user['failed_logins'] + 1;
-                $lockUntil = $fails >= ASP_MAX_FAILED_LOGINS
-                    ? date('Y-m-d H:i:s', time() + ASP_LOCK_MINUTES * 60)
-                    : null;
-                $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
-                    ->execute([$fails, $lockUntil, (int) $user['id']]);
-            }
-            $error = 'Invalid admin credentials or inactive account.';
         } else {
-            $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = NOW() WHERE id = ?')
-                ->execute([(int) $user['id']]);
+            $stmt = $pdo->prepare(
+                "SELECT u.id, u.email, u.password_hash, u.status
+                 FROM users u
+                 JOIN user_roles ur ON ur.user_id = u.id
+                 JOIN roles r ON r.id = ur.role_id
+                 WHERE LOWER(u.email) = ? AND r.name = 'admin' AND r.is_active = 1
+                 LIMIT 1"
+            );
+            $stmt->execute([$email]);
+            $user = $stmt->fetch();
 
-            session_regenerate_id(true);
-            $adminData = [
-                'id'       => (int) $user['id'],
-                'role'     => 'admin',
-                'username' => $user['username'],
-                'name'     => $user['name'],
-                'email'    => $user['email'],
-            ];
-            $_SESSION['admin'] = $adminData;
-            $_SESSION['user']  = $adminData;
-            $_SESSION['admin_last_seen'] = time();
+            if (!$user || $user['status'] !== 'active' || !password_verify($password, (string) $user['password_hash'])) {
+                $attempt['count'] = (int) ($attempt['count'] ?? 0) + 1;
+                if ($attempt['count'] >= ASP_MAX_FAILED_LOGINS) {
+                    $attempt['count'] = 0;
+                    $attempt['locked_until'] = time() + ASP_LOCK_MINUTES * 60;
+                }
+                $_SESSION['asp_login_attempts'][$rateKey] = $attempt;
+                $error = 'Invalid admin credentials or inactive account.';
+            } else {
+                unset($_SESSION['asp_login_attempts'][$rateKey]);
+                if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
+                    $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+                        ->execute([password_hash($password, PASSWORD_DEFAULT), (int) $user['id']]);
+                }
+                $identity = [
+                    'id' => (int) $user['id'],
+                    'role' => 'admin',
+                    'display_name' => $email,
+                    'status' => (string) $user['status'],
+                ];
+                if (function_exists('establish_authenticated_session')) {
+                    establish_authenticated_session($identity);
+                } else {
+                    session_regenerate_id(true);
+                    $_SESSION['auth_user'] = $identity;
+                }
+                $adminData = [
+                    'id'       => (int) $user['id'],
+                    'role'     => 'admin',
+                    'name'     => $email,
+                    'email'    => $email,
+                ];
+                $_SESSION['admin'] = $adminData;
+                $_SESSION['user']  = $adminData;
+                $_SESSION['admin_last_seen'] = time();
 
-            asp_audit($pdo, 'asp_admin_login', 'users', (int) $user['id'], 'Signed into ASP admin');
-            redirect('applications.php');
+                asp_audit($pdo, 'asp_admin_login', 'users', (int) $user['id'], 'Signed into ASP admin');
+                redirect('applications.php');
+            }
         }
     }
 }
@@ -95,8 +111,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php endif; ?>
     <form method="post" action="login.php">
       <?= csrf_field() ?>
-      <label class="asp-label" for="username">Username</label>
-      <input class="asp-input" id="username" name="username" type="text" autocomplete="username" required value="<?= e($username) ?>">
+      <label class="asp-label" for="email">Email</label>
+      <input class="asp-input" id="email" name="email" type="email" autocomplete="username" required value="<?= e($email) ?>">
 
       <label class="asp-label" for="password" style="margin-top:.8rem">Password</label>
       <input class="asp-input" id="password" name="password" type="password" autocomplete="current-password" required>

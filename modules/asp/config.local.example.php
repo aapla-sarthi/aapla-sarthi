@@ -1,7 +1,7 @@
 <?php
 /**
  * Local configuration template for the ASP module (Team C).
- * Copy to config.local.php for local testing before Team G merges config/db.php.
+ * Copy to config.local.php for ASP-specific mail settings or a local DB fallback.
  * Never commit config.local.php.
  */
 return [
