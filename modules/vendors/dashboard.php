@@ -262,28 +262,47 @@ if ($hasCentralHeader) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#173A8A">
+  <meta name="theme-color" content="#0B3D91">
   <title><?php echo e($pageTitle); ?> | Aapla Sarthi</title>
   <?php if (is_file(__DIR__ . '/../../assets/images/favicon.png')): ?>
     <link rel="icon" type="image/png" href="../../assets/images/favicon.png">
   <?php endif; ?>
-  <?php if (is_file(__DIR__ . '/../../assets/css/style.css')): ?>
-    <link rel="stylesheet" href="../../assets/css/style.css">
-  <?php endif; ?>
 </head>
-<body>
-<header class="site-header" id="siteHeader">
-  <div class="container header-inner" style="display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:76px;">
-    <a href="dashboard.php" class="brand" style="display:flex; align-items:center; gap:10px; text-decoration:none;">
-      <?php if (is_file(__DIR__ . '/../../assets/images/logo.png')): ?>
-        <img src="../../assets/images/logo.png" alt="Aapla Sarthi" class="brand-logo" width="52" height="52">
-      <?php endif; ?>
-      <span class="brand-text" style="display:flex; flex-direction:column; line-height:1.1;">
-        <span class="brand-name" style="font-weight:800; font-size:19px; color:#173A8A;">AAPLA SARTHI</span>
-        <span class="brand-tagline" style="font-size:12px; color:#5A6478; font-weight:600;">One Card, Multiple Benefits</span>
-      </span>
+<body class="vd-fallback-body">
+<header class="vd-fallback-header">
+  <div class="vd-container vd-fallback-header-inner">
+    <a href="dashboard.php" class="vd-fallback-brand">
+      <div class="vd-fallback-logo">
+        <?php if (is_file(__DIR__ . '/../../assets/images/logo.png')): ?>
+          <img src="../../assets/images/logo.png" alt="Aapla Sarthi" draggable="false">
+        <?php endif; ?>
+      </div>
+      <div>
+        <div class="vd-fallback-wordmark">
+          <span style="color:#0A3D8F;">Aapla</span>
+          <span style="color:#0E9F6E;">Sarthi</span>
+        </div>
+        <div class="vd-fallback-humanity">WE BELIEVE IN HUMANITY</div>
+        <div class="vd-fallback-regno">&#x0928;&#x094B;&#x0902;&#x0926;&#x0923;&#x0940; &#x0915;&#x094D;&#x0930;.: MH-18-0002258</div>
+      </div>
     </a>
-    <span class="brand-marathi" style="font-weight:800; color:#173A8A; font-size:16px;">&#x0906;&#x092A;&#x0932;&#x093E; &#x0938;&#x093E;&#x0930;&#x0925;&#x0940;</span>
+
+    <div class="vd-fallback-nav-group">
+      <nav class="vd-fallback-nav" aria-label="Vendor Navigation">
+        <a href="dashboard.php" class="vd-nav-link is-active">Dashboard</a>
+        <a href="members.php" class="vd-nav-link">Members</a>
+        <a href="ledger.php" class="vd-nav-link">Ledger</a>
+        <a href="reports.php" class="vd-nav-link">Reports</a>
+        <a href="profile.php" class="vd-nav-link">Profile</a>
+      </nav>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="vd-code-pill"><?php echo e($vendor['vendor_code']); ?></span>
+        <form method="post" action="logout.php" class="vd-logout-form">
+          <?php echo csrf_input(); ?>
+          <button type="submit" class="vd-logout-btn">Logout</button>
+        </form>
+      </div>
+    </div>
   </div>
 </header>
 <main class="site-main" id="main">
@@ -292,15 +311,125 @@ if ($hasCentralHeader) {
 ?>
 
 <style>
+  :root {
+    --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
+    --ref-green: #0E9F6E;
+    --ref-green-deep: #0A9B4A;
+    --ref-bg: #EDF1F8;
+    --ref-card: #FFFFFF;
+    --ref-text: #1A2540;
+    --ref-muted: #68748C;
+    --ref-border: #DDE4F0;
+    --ref-readout-bg: #F2F7FF;
+    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+  }
+  .vd-fallback-body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .vd-fallback-body *, .vd-workspace * {
+    box-sizing: border-box;
+  }
+  .vd-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .vd-fallback-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background-color: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid #F3F4F6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    min-height: 82px;
+  }
+  .vd-fallback-header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .vd-fallback-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-decoration: none;
+  }
+  .vd-fallback-logo {
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .vd-fallback-logo img {
+    max-height: 58px;
+    width: auto;
+    object-fit: contain;
+    display: block;
+  }
+  .vd-fallback-wordmark {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1;
+    display: flex;
+    gap: 4px;
+  }
+  .vd-fallback-humanity {
+    color: #DC2626;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    margin-top: 5px;
+  }
+  .vd-fallback-regno {
+    color: #9CA3AF;
+    font-size: 10px;
+    font-weight: 500;
+    margin-top: 3px;
+  }
+  .vd-fallback-nav-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .vd-fallback-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+  }
   .vd-workspace {
-    background-color: var(--bg-tint, #F4F7FC);
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    font-family: Inter, "Noto Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
     min-height: 70vh;
     padding-bottom: 48px;
   }
   .vd-subbar {
     background-color: #FFFFFF;
-    border-bottom: 1px solid var(--line, #DCE3F0);
-    box-shadow: 0 2px 8px rgba(15, 42, 107, 0.05);
+    border-bottom: 1px solid #E5E7EB;
+    box-shadow: 0 1px 3px rgba(11, 61, 145, 0.04);
   }
   .vd-subbar-inner {
     display: flex;
@@ -321,59 +450,60 @@ if ($hasCentralHeader) {
   .vd-vendor-name {
     font-weight: 700;
     font-size: 14px;
-    color: var(--ink, #13213F);
+    color: var(--ref-text);
     overflow-wrap: anywhere;
   }
   .vd-portal-nav {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 16px;
   }
-  .vd-nav-pill {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 7px 14px;
-    border-radius: 999px;
-    border: 1px solid var(--line, #DCE3F0);
-    background-color: #FFFFFF;
-    color: var(--blue, #173A8A);
-    font-size: 13.5px;
-    font-weight: 700;
+  .vd-nav-link {
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
     text-decoration: none;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: color 0.15s ease;
   }
-  .vd-nav-pill:hover {
-    background-color: var(--blue-soft, #E8EEFA);
-    border-color: var(--blue, #173A8A);
-    color: var(--blue, #173A8A);
+  .vd-nav-link:hover {
+    color: var(--ref-blue);
   }
-  .vd-nav-pill.is-active {
-    background-color: var(--blue, #173A8A);
-    border-color: var(--blue, #173A8A);
-    color: #FFFFFF;
-    box-shadow: inset 0 -3px 0 var(--yellow, #FFDF00);
+  .vd-nav-link.is-active {
+    color: var(--ref-blue);
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    text-decoration-thickness: 2px;
+  }
+  .vd-code-pill {
+    border: 1px solid #E5E7EB;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ref-blue);
+    background-color: #FFFFFF;
   }
   .vd-logout-form {
     display: inline;
     margin: 0;
   }
   .vd-logout-btn {
-    padding: 7px 14px;
+    border: 1px solid #FCA5A5;
     border-radius: 999px;
-    border: 1.5px solid #DC2626;
-    background-color: #FFFFFF;
-    color: #B91C1C;
-    font: inherit;
-    font-size: 13px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12px;
     font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
   .vd-logout-btn:hover {
-    background-color: #DC2626;
-    color: #FFFFFF;
+    background-color: #FEF2F2;
+    color: #B91C1C;
   }
   .vd-main-pad {
     padding-top: 26px;
@@ -381,19 +511,12 @@ if ($hasCentralHeader) {
     gap: 22px;
   }
   .vd-card {
-    background-color: #FFFFFF;
-    border: 1px solid var(--line, #DCE3F0);
-    border-radius: var(--radius, 14px);
-    box-shadow: var(--shadow, 0 6px 24px rgba(15, 42, 107, 0.10));
+    background-color: var(--ref-card);
+    border: 1px solid var(--ref-border);
+    border-radius: 16px;
+    box-shadow: var(--ref-shadow);
     padding: 22px 24px;
     min-width: 0;
-  }
-  .vd-card-blue-top {
-    border-top: 5px solid var(--blue, #173A8A);
-  }
-  .vd-card-gold-top {
-    border-top: 5px solid var(--yellow, #FFDF00);
-    background: linear-gradient(165deg, #FFFDF2 0%, #FFFFFF 55%);
   }
   .vd-hero-flex {
     display: flex;
@@ -411,47 +534,48 @@ if ($hasCentralHeader) {
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
   .vd-badge {
     display: inline-flex;
     align-items: center;
     padding: 4px 12px;
     border-radius: 999px;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.03em;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
   }
   .vd-badge-blue {
-    background-color: var(--blue-soft, #E8EEFA);
-    color: var(--blue, #173A8A);
-    border: 1px solid #C9D7F2;
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid var(--ref-border);
   }
   .vd-badge-green {
-    background-color: #E6F4EA;
-    color: #0B7A43;
-    border: 1px solid #B7E4C7;
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #3BD984 0%, #0A9B4A 55%, #066B33 100%);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.4), 0 2px 6px rgba(0, 0, 0, 0.14);
   }
   .vd-hero-title {
     margin: 0 0 6px;
     font-size: 24px;
     font-weight: 800;
-    color: var(--blue, #173A8A);
+    letter-spacing: -0.025em;
+    color: var(--ref-blue);
     overflow-wrap: anywhere;
   }
   .vd-hero-sub {
     margin: 0;
-    font-size: 13.5px;
-    color: var(--muted, #5A6478);
+    font-size: 13px;
+    color: var(--ref-muted);
   }
-  .vd-commission-pill {
+  .vd-readout {
     display: inline-flex;
     align-items: center;
-    padding: 11px 18px;
-    background-color: #FFFBE0;
-    border: 2px dashed var(--yellow-dark, #E6C800);
-    border-radius: var(--radius-sm, 8px);
-    color: var(--blue-deep, #0B1F52);
+    border: 1.5px dashed var(--ref-green-deep);
+    background-color: var(--ref-readout-bg);
+    color: var(--ref-green-deep);
+    border-radius: 12px;
+    padding: 10px 16px;
     font-size: 14px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
@@ -467,37 +591,53 @@ if ($hasCentralHeader) {
   .vd-eyebrow {
     font-size: 12px;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--blue, #173A8A);
+    color: var(--ref-blue);
     margin: 0 0 4px;
   }
   .vd-h2 {
     margin: 0;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 800;
-    color: var(--blue, #173A8A);
+    letter-spacing: -0.025em;
+    color: var(--ref-blue);
+    line-height: 1.3;
   }
   .vd-muted-note {
-    font-size: 13px;
-    color: var(--muted, #5A6478);
+    font-size: 12.5px;
+    color: var(--ref-muted);
     margin: 0;
   }
   .vd-ad-wrapper.section {
     padding: 0;
     background: transparent;
   }
+  .vd-ad-wrapper .ad-caption strong {
+    color: #FFFFFF;
+  }
+  .vd-ad-wrapper .slider-btn {
+    border-color: var(--ref-blue);
+    color: var(--ref-blue);
+  }
+  .vd-ad-wrapper .slider-btn:hover {
+    background-color: var(--ref-blue);
+    color: #FFFFFF;
+  }
+  .vd-ad-wrapper .slider-dot.is-active {
+    background-color: var(--ref-blue);
+  }
   .vd-ad-fallback-stage {
     position: relative;
     overflow: hidden;
-    border-radius: var(--radius-sm, 8px);
-    background-color: var(--bg-tint, #F4F7FC);
-    border: 1px solid var(--line, #DCE3F0);
-    padding: 18px 20px;
+    border-radius: 12px;
+    background-color: #F8FAFC;
+    border: 1px solid #E5E7EB;
+    padding: 16px 18px;
   }
   .vd-ad-fallback-item {
     display: none;
-    gap: 18px;
+    gap: 16px;
     align-items: center;
   }
   .vd-ad-fallback-item.is-active {
@@ -507,8 +647,8 @@ if ($hasCentralHeader) {
   .vd-ad-fallback-img {
     max-height: 150px;
     width: auto;
-    border-radius: var(--radius-sm, 8px);
-    border: 1px solid var(--line, #DCE3F0);
+    border-radius: 10px;
+    border: 1px solid #E5E7EB;
     object-fit: cover;
   }
   .vd-ad-fallback-body {
@@ -517,15 +657,15 @@ if ($hasCentralHeader) {
   }
   .vd-ad-fallback-title {
     margin: 0 0 4px;
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 800;
-    color: var(--blue, #173A8A);
+    color: var(--ref-blue);
     overflow-wrap: anywhere;
   }
   .vd-ad-fallback-desc {
     margin: 0 0 12px;
-    font-size: 14px;
-    color: var(--muted, #5A6478);
+    font-size: 13px;
+    color: #4B5563;
     overflow-wrap: anywhere;
   }
   .vd-kpi-grid {
@@ -534,50 +674,46 @@ if ($hasCentralHeader) {
     gap: 16px;
   }
   .vd-kpi-card {
-    background-color: #FFFFFF;
-    border: 1px solid var(--line, #DCE3F0);
-    border-top: 4px solid var(--blue, #173A8A);
-    border-radius: var(--radius, 14px);
-    box-shadow: var(--shadow, 0 6px 24px rgba(15, 42, 107, 0.10));
-    padding: 18px 20px;
+    background-color: var(--ref-card);
+    border: 1px solid var(--ref-border);
+    border-radius: 16px;
+    box-shadow: var(--ref-shadow);
+    padding: 20px 22px;
     min-width: 0;
   }
-  .vd-kpi-card.is-commission {
-    border-top-color: var(--yellow, #FFDF00);
-    background: linear-gradient(165deg, #FFFDF2 0%, #FFFFFF 60%);
-  }
   .vd-kpi-label {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted, #5A6478);
+    letter-spacing: 0.05em;
+    color: #374151;
     margin: 0 0 8px;
   }
   .vd-kpi-value {
-    font-size: 27px;
+    font-size: 26px;
     font-weight: 800;
-    color: var(--blue, #173A8A);
+    letter-spacing: -0.02em;
+    color: var(--ref-blue);
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
     margin: 0 0 6px;
     overflow-wrap: anywhere;
   }
   .vd-kpi-card.is-commission .vd-kpi-value {
-    color: #0B7A43;
+    color: var(--ref-green-deep);
   }
   .vd-kpi-sub {
-    font-size: 12.5px;
-    color: var(--muted, #5A6478);
+    font-size: 12px;
+    color: var(--ref-muted);
     margin: 0;
   }
   .vd-alert-warn {
     background-color: #FFFBEB;
     border: 1px solid #FDE68A;
     color: #92400E;
-    border-radius: var(--radius-sm, 8px);
+    border-radius: 10px;
     padding: 10px 14px;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
     margin-bottom: 14px;
   }
@@ -589,12 +725,29 @@ if ($hasCentralHeader) {
   }
   .vd-field-label {
     display: block;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--ink, #13213F);
+    color: #374151;
     margin-bottom: 6px;
+  }
+  .vd-field-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 12px;
+    border: 1.5px solid var(--ref-border);
+    border-radius: 12px;
+    background-color: #FFFFFF;
+    color: var(--ref-text);
+    font: inherit;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .vd-field-input:focus {
+    border-color: var(--ref-blue-deep);
+    box-shadow: 0 0 0 3px rgba(11, 61, 145, 0.14);
   }
   .vd-filter-actions {
     display: flex;
@@ -602,10 +755,63 @@ if ($hasCentralHeader) {
     align-items: center;
     gap: 10px;
   }
-  .vd-filter-actions .btn {
-    min-height: 44px;
-    font-size: 14px;
-    padding: 9px 18px;
+  .vd-btn-gradient {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #0B3D91 0%, #0A9B4A 100%);
+    border: none;
+    border-radius: 12px;
+    padding: 11px 18px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(11, 61, 145, 0.24);
+    transition: filter 0.15s ease;
+  }
+  .vd-btn-gradient:hover {
+    filter: brightness(1.06);
+    color: #FFFFFF;
+  }
+  .vd-btn-reset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid var(--ref-border);
+    background-color: #FFFFFF;
+    color: var(--ref-text);
+    border-radius: 12px;
+    padding: 10px 16px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .vd-btn-reset:hover {
+    background-color: #F8FAFC;
+    color: var(--ref-blue);
+  }
+  .vd-btn-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background-color: var(--ref-blue);
+    color: #FFFFFF;
+    border: none;
+    padding: 11px 18px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .vd-btn-pill:hover {
+    background-color: #083170;
+    color: #FFFFFF;
   }
   .vd-charts-grid {
     display: grid;
@@ -620,18 +826,18 @@ if ($hasCentralHeader) {
   }
   .vd-chart-title {
     margin: 0 0 4px;
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 800;
-    color: var(--blue, #173A8A);
+    color: var(--ref-blue);
   }
   .vd-empty-box {
     text-align: center;
     padding: 36px 16px;
-    background-color: var(--bg-tint, #F4F7FC);
-    border: 1px dashed var(--line, #DCE3F0);
-    border-radius: var(--radius-sm, 8px);
-    color: var(--muted, #5A6478);
-    font-size: 14px;
+    background-color: #F8FAFC;
+    border: 1px solid #E5E7EB;
+    border-radius: 12px;
+    color: var(--ref-muted);
+    font-size: 13px;
   }
   .vd-progress-head {
     display: flex;
@@ -643,15 +849,15 @@ if ($hasCentralHeader) {
   }
   .vd-progress-track {
     width: 100%;
-    height: 14px;
-    background-color: var(--blue-soft, #E8EEFA);
+    height: 12px;
+    background-color: #EEF4FF;
     border-radius: 999px;
     overflow: hidden;
     margin-bottom: 10px;
   }
   .vd-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--blue, #173A8A) 0%, #0F9D58 100%);
+    background: linear-gradient(90deg, #0B3D91 0%, #0A9B4A 100%);
     border-radius: 999px;
   }
   .vd-progress-meta {
@@ -659,9 +865,53 @@ if ($hasCentralHeader) {
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px;
-    font-size: 13px;
-    color: var(--muted, #5A6478);
+    font-size: 12.5px;
+    color: var(--ref-muted);
     font-variant-numeric: tabular-nums;
+  }
+  .vd-fallback-footer {
+    background-color: #FFFFFF;
+    border-top: 1px solid #E5E7EB;
+    padding: 28px 0;
+    margin-top: auto;
+  }
+  .vd-footer-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .vd-footer-box {
+    border: 1px solid #F3F4F6;
+    border-radius: 16px;
+    background-color: rgba(249, 250, 251, 0.75);
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-decoration: none;
+    color: var(--ref-blue);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .vd-footer-arrow {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid #E5E7EB;
+    background-color: #FFFFFF;
+    color: #6B7280;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+  }
+  .vd-footer-copy {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #F3F4F6;
+    text-align: center;
+    font-size: 11px;
+    color: #9CA3AF;
   }
   @media (max-width: 960px) {
     .vd-kpi-grid {
@@ -674,6 +924,9 @@ if ($hasCentralHeader) {
       grid-column: 1 / -1;
     }
     .vd-charts-grid {
+      grid-template-columns: 1fr;
+    }
+    .vd-footer-grid {
       grid-template-columns: 1fr;
     }
   }
@@ -691,19 +944,20 @@ if ($hasCentralHeader) {
 </style>
 
 <div class="vd-workspace">
-  <!-- Persistent Vendor Portal Navigation -->
+  <?php if ($hasCentralHeader): ?>
+  <!-- Persistent Vendor Portal Navigation (shown under Team A site header) -->
   <div class="vd-subbar">
-    <div class="container vd-subbar-inner">
+    <div class="vd-container vd-subbar-inner">
       <div class="vd-vendor-id-group">
         <span class="vd-badge vd-badge-blue">Vendor Code: <?php echo e($vendor['vendor_code']); ?></span>
         <span class="vd-vendor-name"><?php echo e($vendor['business_name']); ?></span>
       </div>
       <nav class="vd-portal-nav" aria-label="Vendor Portal Navigation">
-        <a href="dashboard.php" class="vd-nav-pill is-active">Dashboard</a>
-        <a href="members.php" class="vd-nav-pill">Members</a>
-        <a href="ledger.php" class="vd-nav-pill">Ledger</a>
-        <a href="reports.php" class="vd-nav-pill">Reports</a>
-        <a href="profile.php" class="vd-nav-pill">Profile</a>
+        <a href="dashboard.php" class="vd-nav-link is-active">Dashboard</a>
+        <a href="members.php" class="vd-nav-link">Members</a>
+        <a href="ledger.php" class="vd-nav-link">Ledger</a>
+        <a href="reports.php" class="vd-nav-link">Reports</a>
+        <a href="profile.php" class="vd-nav-link">Profile</a>
         <form method="post" action="logout.php" class="vd-logout-form">
           <?php echo csrf_input(); ?>
           <button type="submit" class="vd-logout-btn">Logout</button>
@@ -711,10 +965,11 @@ if ($hasCentralHeader) {
       </nav>
     </div>
   </div>
+  <?php endif; ?>
 
-  <div class="container vd-main-pad">
+  <div class="vd-container vd-main-pad">
     <!-- Vendor Overview Header Card -->
-    <section class="vd-card vd-card-blue-top" aria-label="Authorised Vendor Summary">
+    <section class="vd-card" aria-label="Authorised Vendor Summary">
       <div class="vd-hero-flex">
         <div class="vd-hero-meta">
           <div class="vd-badge-row">
@@ -723,12 +978,12 @@ if ($hasCentralHeader) {
           </div>
           <h1 class="vd-hero-title"><?php echo e($vendor['business_name']); ?></h1>
           <p class="vd-hero-sub">
-            Contact: <strong style="color:var(--ink, #13213F);"><?php echo e($vendor['contact_person']); ?></strong> &bull;
-            Pincode: <strong style="color:var(--ink, #13213F);"><?php echo e($vendor['pincode']); ?></strong> &bull;
-            Code: <strong style="color:var(--ink, #13213F);"><?php echo e($vendor['vendor_code']); ?></strong>
+            Contact: <strong style="color:var(--ref-text);"><?php echo e($vendor['contact_person']); ?></strong> &bull;
+            Pincode: <strong style="color:var(--ref-text);"><?php echo e($vendor['pincode']); ?></strong> &bull;
+            Code: <strong style="color:var(--ref-text);"><?php echo e($vendor['vendor_code']); ?></strong>
           </p>
         </div>
-        <div class="vd-commission-pill">
+        <div class="vd-readout">
           <?php echo e($activeCommissionLabel); ?> Verified Member Commission
         </div>
       </div>
@@ -738,10 +993,10 @@ if ($hasCentralHeader) {
     <section class="vd-card" aria-label="Central Advertisement Slider">
       <div class="vd-section-head">
         <div>
-          <p class="vd-eyebrow">Promotions &amp; Partner Updates</p>
-          <h2 class="vd-h2" style="font-size:18px;">Central Advertisement Slider</h2>
+          <p class="vd-eyebrow">Central Advertisement Slider</p>
+          <h2 class="vd-h2" style="font-size:18px;">Partner Updates</h2>
         </div>
-        <span class="vd-badge vd-badge-blue">Partner Slot</span>
+        <span class="vd-badge vd-badge-blue">Aapla Sarthi Partner Updates</span>
       </div>
 
       <?php if ($centralSliderAds !== [] && function_exists('as_render_ad_slider')): ?>
@@ -767,7 +1022,7 @@ if ($hasCentralHeader) {
                 <h3 class="vd-ad-fallback-title"><?php echo e($ad['title']); ?></h3>
                 <p class="vd-ad-fallback-desc"><?php echo e($ad['description'] ?? ''); ?></p>
                 <?php if ($clickHref !== null): ?>
-                  <a href="<?php echo e($clickHref); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="min-height:38px; padding:7px 16px; font-size:13px;">
+                  <a href="<?php echo e($clickHref); ?>" target="_blank" rel="noopener noreferrer" class="vd-btn-gradient" style="padding:7px 16px; font-size:12px;">
                     Open Link
                   </a>
                 <?php endif; ?>
@@ -776,8 +1031,8 @@ if ($hasCentralHeader) {
           <?php endforeach; ?>
           <?php if (count($centralAds) > 1): ?>
             <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
-              <button type="button" class="btn btn-outline" style="min-height:36px; padding:5px 14px; font-size:13px;" data-fallback-prev>Prev</button>
-              <button type="button" class="btn btn-outline" style="min-height:36px; padding:5px 14px; font-size:13px;" data-fallback-next>Next</button>
+              <button type="button" class="vd-btn-reset" style="padding:6px 14px; font-size:12px;" data-fallback-prev>Prev</button>
+              <button type="button" class="vd-btn-reset" style="padding:6px 14px; font-size:12px;" data-fallback-next>Next</button>
             </div>
           <?php endif; ?>
         </div>
@@ -872,16 +1127,16 @@ if ($hasCentralHeader) {
       <form method="get" action="dashboard.php" class="vd-filter-form">
         <div>
           <label for="from_date" class="vd-field-label">Chart From Date</label>
-          <input type="date" class="form-control" id="from_date" name="from_date" value="<?php echo e($rawFrom); ?>">
+          <input type="date" class="vd-field-input" id="from_date" name="from_date" value="<?php echo e($rawFrom); ?>">
         </div>
         <div>
           <label for="to_date" class="vd-field-label">Chart To Date</label>
-          <input type="date" class="form-control" id="to_date" name="to_date" value="<?php echo e($rawTo); ?>">
+          <input type="date" class="vd-field-input" id="to_date" name="to_date" value="<?php echo e($rawTo); ?>">
         </div>
         <div class="vd-filter-actions">
-          <button type="submit" class="btn btn-primary">Filter Charts</button>
-          <a href="dashboard.php" class="btn btn-outline">Reset</a>
-          <a href="ledger.php" class="btn btn-accent">Open Full Ledger &rarr;</a>
+          <button type="submit" class="vd-btn-gradient">Filter Charts</button>
+          <a href="dashboard.php" class="vd-btn-reset">Reset</a>
+          <a href="ledger.php" class="vd-btn-pill">Open Full Ledger &rarr;</a>
         </div>
       </form>
     </section>
@@ -919,15 +1174,15 @@ if ($hasCentralHeader) {
 
         <div class="vd-card">
           <div class="vd-progress-head">
-            <h3 class="vd-chart-title" style="margin:0; font-size:17px;">Commission Settlement Progress</h3>
+            <h3 class="vd-chart-title" style="margin:0; font-size:16px;">Commission Settlement Progress</h3>
             <span class="vd-badge vd-badge-blue"><?php echo e((string) $paidSharePercent); ?>% Paid</span>
           </div>
           <div class="vd-progress-track" role="progressbar" aria-valuenow="<?php echo e((string) $paidSharePercent); ?>" aria-valuemin="0" aria-valuemax="100">
             <div class="vd-progress-fill" style="width: <?php echo e((string) $paidSharePercent); ?>%;"></div>
           </div>
           <div class="vd-progress-meta">
-            <span>Paid: <strong style="color:var(--ink, #13213F);">&#8377;<?php echo e(number_format($commissionPaid, 2)); ?></strong></span>
-            <span>Pending: <strong style="color:#0B7A43;">&#8377;<?php echo e(number_format($commissionPending, 2)); ?></strong></span>
+            <span>Paid: <strong style="color:var(--ref-text);">&#8377;<?php echo e(number_format($commissionPaid, 2)); ?></strong></span>
+            <span>Pending: <strong style="color:var(--ref-green-deep);">&#8377;<?php echo e(number_format($commissionPending, 2)); ?></strong></span>
           </div>
         </div>
       </div>
@@ -978,7 +1233,7 @@ if ($hasCentralHeader) {
           {
             label: 'Registered Members',
             data: trendData.map(function (d) { return d.count; }),
-            backgroundColor: '#173A8A',
+            backgroundColor: '#0A3D8F',
             borderRadius: 6,
             yAxisID: 'y'
           },
@@ -986,8 +1241,8 @@ if ($hasCentralHeader) {
             label: 'Revenue (INR)',
             data: trendData.map(function (d) { return d.revenue; }),
             type: 'line',
-            borderColor: '#0F9D58',
-            backgroundColor: '#0F9D58',
+            borderColor: '#0A9B4A',
+            backgroundColor: '#0A9B4A',
             borderWidth: 3,
             tension: 0.25,
             yAxisID: 'y1'
@@ -1018,7 +1273,7 @@ if ($hasCentralHeader) {
         labels: ['Health Card', 'Gold Card', 'Other / Unassigned'],
         datasets: [{
           data: cardCounts,
-          backgroundColor: ['#173A8A', '#FFDF00', '#0F9D58'],
+          backgroundColor: ['#0A3D8F', '#D4A017', '#0A9B4A'],
           borderWidth: 1
         }]
       },
@@ -1037,10 +1292,25 @@ if ($hasCentralFooter) {
 } else {
     ?>
 </main>
-<footer class="site-footer" style="background:#173A8A; color:#fff; padding:24px 0; border-top:5px solid #FFDF00;">
-  <div class="container" style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; font-size:14px;">
-    <div><strong style="color:#FFDF00;">AAPLA SARTHI</strong> &bull; One Card, Multiple Benefits</div>
-    <div>Authorised Vendor Portal</div>
+<footer class="vd-fallback-footer">
+  <div class="vd-container">
+    <div class="vd-footer-grid">
+      <a href="members.php" class="vd-footer-box">
+        <span>Registered Members</span>
+        <span class="vd-footer-arrow">&rarr;</span>
+      </a>
+      <a href="ledger.php" class="vd-footer-box">
+        <span>12-Column Vendor Ledger</span>
+        <span class="vd-footer-arrow">&rarr;</span>
+      </a>
+      <a href="reports.php" class="vd-footer-box">
+        <span>Date-Wise Reports</span>
+        <span class="vd-footer-arrow">&rarr;</span>
+      </a>
+    </div>
+    <div class="vd-footer-copy">
+      &copy; <?php echo date('Y'); ?> Aapla Sarthi - We Believe in Humanity &bull; &#x0928;&#x094B;&#x0902;&#x0926;&#x0923;&#x0940; &#x0915;&#x094D;&#x0930;.: MH-18-0002258 &bull; Authorised Vendor Portal
+    </div>
   </div>
 </footer>
 </body>
