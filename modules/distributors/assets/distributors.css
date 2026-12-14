@@ -444,3 +444,31 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   justify-content: space-between;
   gap: .5rem;
 }
+.section-tutorial {
+  margin-top: .85rem;
+  border: 1px dashed #b9c8e8;
+  border-radius: 10px;
+  background: #f8faff;
+}
+.section-tutorial summary {
+  padding: .65rem .85rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  font-size: .9rem;
+  color: var(--as-blue-dark);
+}
+.section-tutorial-body {
+  padding: .75rem .85rem .85rem;
+  border-top: 1px solid var(--as-line);
+}
+.tutorial-lang-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  margin-bottom: .65rem;
+}

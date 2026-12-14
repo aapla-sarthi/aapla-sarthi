@@ -92,9 +92,34 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
     </p>
   </div>
   <div class="dist-hero-badges">
+    <a class="btn btn-primary btn-sm" href="vendor_register.php">+ Register Vendor</a>
     <span class="dist-pill-yellow">Distributor Rate: <?= e($rates['distributor_vendor_registration']) ?>% (Vendor &amp; Member)</span>
     <span class="dist-pill-yellow">Vendor Rate: <?= e($rates['vendor_member_registration']) ?>%</span>
   </div>
+</section>
+
+<?php $kycSummary = dist_read_kyc_summary((int) $distributor['id']); ?>
+<section class="card" style="padding:.85rem 1rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem">
+    <div>
+      <strong>Direct Referral Code:</strong> <code><?= e($distributor['distributor_code']) ?></code>
+      <span class="sub">Direct Vendor Registration: <strong>Allowed</strong> (<a href="vendor_register.php">Register Vendor</a>) · Direct Member Registration: <strong>Not Allowed</strong> (share your referral code)</span>
+    </div>
+    <div style="text-align:right">
+      <?php if ($kycSummary): ?>
+        <span class="badge badge-approved">Aadhaar KYC: <?= e((string) ($kycSummary['aadhaar_masked'] ?? 'Submitted')) ?></span>
+        <?php if (!empty($kycSummary['upi_id'])): ?>
+          <span class="badge">UPI: <?= e((string) $kycSummary['upi_id']) ?></span>
+        <?php endif; ?>
+        <?php if (!empty($kycSummary['bank_account_masked'])): ?>
+          <span class="badge">Bank: <?= e((string) $kycSummary['bank_account_masked']) ?></span>
+        <?php endif; ?>
+      <?php else: ?>
+        <span class="badge">KYC: Aadhaar Only (PAN not required)</span>
+      <?php endif; ?>
+    </div>
+  </div>
+  <?php dist_render_section_tutorial('referral_tracking'); ?>
 </section>
 
 <?php if (!$range['valid']): ?>
@@ -185,9 +210,11 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
 </section>
 
 <div class="alert alert-info" style="margin-bottom:1rem">
-  <strong>Commission Policy (§9.D &amp; §21):</strong>
-  Calculations apply strictly to server-verified successful transactions using Admin-approved rates
-  (configured source: <code><?= e($rates['source']) ?></code>). Settlements are processed solely by Admin.
+  <strong>Commission &amp; Refund Policy (§9.D &amp; §21):</strong>
+  Commission is paid <strong>only once on eligible first-time direct registrations</strong> (no commission on 365-day renewals;
+  if an onboarded Vendor registers Members, commission goes directly to that Vendor). Registration fees are strictly
+  <strong>non-refundable</strong>; exceptional refunds are handled separately by Admin.
+  (Rate source: <code><?= e($rates['source']) ?></code>)
 </div>
 
 <section class="card">
@@ -259,6 +286,7 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
       <?php endif; ?>
     </nav>
   <?php endif; ?>
+  <?php dist_render_section_tutorial('commission_ledger'); ?>
 </section>
 
 <div class="grid-2">
@@ -283,6 +311,7 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
         </table>
       <?php endif; ?>
     </div>
+    <?php dist_render_section_tutorial('vendor_network'); ?>
   </section>
 
   <section class="card">
@@ -306,6 +335,7 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
         </table>
       <?php endif; ?>
     </div>
+    <?php dist_render_section_tutorial('member_referrals'); ?>
   </section>
 </div>
 
@@ -332,6 +362,7 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
       </table>
     <?php endif; ?>
   </div>
+  <?php dist_render_section_tutorial('payout_settlements'); ?>
 </section>
 
 <section class="card">

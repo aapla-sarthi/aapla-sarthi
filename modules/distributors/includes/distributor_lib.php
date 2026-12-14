@@ -1085,7 +1085,8 @@ function dist_admin_record_commission_for_payment(
         $distributorId = !empty($payment['distributor_id']) ? (int) $payment['distributor_id'] : 0;
 
         if ($regId !== null && $schema->hasTable('member_registrations')) {
-            $mrStmt = $pdo->prepare('SELECT member_id, vendor_id, distributor_id FROM member_registrations WHERE id = ? LIMIT 1');
+            $extraSelect = $schema->hasColumn('member_registrations', 'registration_type') ? ', registration_type' : '';
+            $mrStmt = $pdo->prepare("SELECT member_id, vendor_id, distributor_id{$extraSelect} FROM member_registrations WHERE id = ? LIMIT 1");
             $mrStmt->execute([$regId]);
             $mrRow = $mrStmt->fetch();
             if ($mrRow) {
@@ -1094,20 +1095,35 @@ function dist_admin_record_commission_for_payment(
                 if ($distributorId <= 0 && !empty($mrRow['distributor_id'])) {
                     $distributorId = (int) $mrRow['distributor_id'];
                 }
+                if (
+                    isset($mrRow['registration_type'])
+                    && strtolower(trim((string) $mrRow['registration_type'])) === 'renewal'
+                ) {
+                    $payment['is_renewal'] = 1;
+                }
             }
         }
-        if ($distributorId <= 0 && $vendorId !== null && $schema->hasColumn('vendors', 'distributor_id')) {
+
+        $regType = strtolower(trim((string) ($payment['registration_type'] ?? 'member_registration')));
+        $sourceType = $regType === 'vendor_registration' ? 'vendor_registration' : 'member_registration';
+
+        if (!CommissionCalculator::isDistributorEligibleRegistration($payment, $vendorId)) {
+            if (!empty($payment['is_renewal']) || in_array($regType, ['renewal', 'card_renewal', 'member_renewal'], true)) {
+                throw new RuntimeException('Distributor commission is paid only on first-time registrations, not on renewals.');
+            }
+            throw new RuntimeException('Member registered via an Authorised Vendor: commission belongs to the Vendor, not the Distributor.');
+        }
+
+        if ($sourceType === 'vendor_registration' && $distributorId <= 0 && $vendorId !== null && $schema->hasColumn('vendors', 'distributor_id')) {
             $vStmt = $pdo->prepare('SELECT distributor_id FROM vendors WHERE id = ? LIMIT 1');
             $vStmt->execute([$vendorId]);
             $vRow = $vStmt->fetch();
             $distributorId = (int) ($vRow['distributor_id'] ?? 0);
         }
         if ($distributorId <= 0) {
-            throw new RuntimeException('Payment has no linked Distributor.');
+            throw new RuntimeException('Payment has no linked direct Distributor referral.');
         }
 
-        $regType = (string) ($payment['registration_type'] ?? 'member_registration');
-        $sourceType = $regType === 'vendor_registration' ? 'vendor_registration' : 'member_registration';
         $ratePercent = $sourceType === 'vendor_registration'
             ? $rates['distributor_vendor_registration']
             : $rates['distributor_member_registration'];
@@ -1303,4 +1319,178 @@ function dist_admin_transition_commission(
         }
         throw $e;
     }
+}
+
+/**
+ * Store Distributor Aadhaar KYC upload and Bank/UPI payout details securely in storage/private_docs/distributors/.
+ * Also updates optional columns on distributors table if Team G adds them later.
+ */
+function dist_store_kyc_record(PDO $pdo, int $distId, array $kycData, ?array $aadhaarFile, SchemaAdapter $schema): void
+{
+    $privateDir = DIST_PROJECT_ROOT . '/storage/private_docs/distributors';
+    if (!is_dir($privateDir)) {
+        @mkdir($privateDir, 0750, true);
+    }
+
+    $docRelPath = null;
+    if ($aadhaarFile !== null && isset($aadhaarFile['tmp_name'], $aadhaarFile['error']) && (int) $aadhaarFile['error'] === UPLOAD_ERR_OK) {
+        $ext = strtolower(pathinfo((string) ($aadhaarFile['name'] ?? ''), PATHINFO_EXTENSION));
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true)) {
+            $safeName = 'aadhaar_dist_' . $distId . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
+            $dest = $privateDir . '/' . $safeName;
+            if (@move_uploaded_file((string) $aadhaarFile['tmp_name'], $dest)) {
+                $docRelPath = 'storage/private_docs/distributors/' . $safeName;
+            }
+        }
+    }
+
+    $aadhaarDigits = (string) ($kycData['aadhaar_number'] ?? '');
+    $maskedAadhaar = strlen($aadhaarDigits) === 12
+        ? ('XXXX-XXXX-' . substr($aadhaarDigits, -4))
+        : '';
+
+    $meta = [
+        'distributor_id'      => $distId,
+        'kyc_type'            => 'aadhaar_only',
+        'pan_required'        => false,
+        'aadhaar_masked'      => $maskedAadhaar,
+        'aadhaar_doc_path'    => $docRelPath,
+        'bank_account_name'   => $kycData['bank_account_name'] ?? null,
+        'bank_account_masked' => !empty($kycData['bank_account_number'])
+            ? ('XXXX' . substr((string) $kycData['bank_account_number'], -4))
+            : null,
+        'bank_ifsc'           => $kycData['bank_ifsc'] ?? null,
+        'upi_id'              => $kycData['upi_id'] ?? null,
+        'submitted_at'        => date('c'),
+    ];
+    @file_put_contents(
+        $privateDir . '/kyc_' . $distId . '.json',
+        json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
+    );
+
+    $optionalMap = [
+        'aadhaar_number'      => $aadhaarDigits !== '' ? $aadhaarDigits : null,
+        'kyc_doc_path'        => $docRelPath,
+        'bank_account_name'   => $kycData['bank_account_name'] ?? null,
+        'bank_account_number' => $kycData['bank_account_number'] ?? null,
+        'bank_ifsc'           => $kycData['bank_ifsc'] ?? null,
+        'upi_id'              => $kycData['upi_id'] ?? null,
+    ];
+    $sets = [];
+    $vals = [];
+    foreach ($optionalMap as $col => $val) {
+        if ($val !== null && $schema->hasColumn('distributors', $col)) {
+            $sets[] = "{$col} = ?";
+            $vals[] = $val;
+        }
+    }
+    if ($sets) {
+        $vals[] = $distId;
+        $pdo->prepare('UPDATE distributors SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+    }
+}
+
+/**
+ * Read masked KYC & payout summary for the logged-in Distributor dashboard.
+ */
+function dist_read_kyc_summary(int $distId): ?array
+{
+    $file = DIST_PROJECT_ROOT . '/storage/private_docs/distributors/kyc_' . $distId . '.json';
+    if (!is_file($file)) {
+        return null;
+    }
+    $decoded = json_decode((string) @file_get_contents($file), true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+/**
+ * Direct Authorised Vendor Registration by an approved Distributor.
+ *
+ * @return array{success: bool, id?: int, error?: string}
+ */
+function dist_register_vendor_by_distributor(
+    PDO $pdo,
+    int $distributorId,
+    int $actorUserId,
+    array $cleanData,
+    SchemaAdapter $schema
+): array {
+    if (!$schema->hasTable('vendors')) {
+        return ['success' => false, 'error' => 'Vendors table is not available yet.'];
+    }
+
+    $dupStmt = $pdo->prepare('SELECT id FROM vendors WHERE contact_number = ? LIMIT 1');
+    $dupStmt->execute([$cleanData['contact_number']]);
+    if ($dupStmt->fetch()) {
+        return ['success' => false, 'error' => 'A Vendor with this mobile number is already registered.'];
+    }
+
+    if (!empty($cleanData['email']) && $schema->hasColumn('vendors', 'email')) {
+        $emailStmt = $pdo->prepare('SELECT id FROM vendors WHERE email = ? LIMIT 1');
+        $emailStmt->execute([$cleanData['email']]);
+        if ($emailStmt->fetch()) {
+            return ['success' => false, 'error' => 'A Vendor with this email address is already registered.'];
+        }
+    }
+
+    $cols = [
+        'business_name', 'contact_person', 'contact_number', 'address', 'pincode',
+    ];
+    $vals = [
+        $cleanData['business_name'],
+        $cleanData['contact_person'],
+        $cleanData['contact_number'],
+        $cleanData['address'],
+        $cleanData['pincode'],
+    ];
+
+    if ($schema->hasColumn('vendors', 'distributor_id')) {
+        $cols[] = 'distributor_id';
+        $vals[] = $distributorId;
+    }
+    if ($schema->hasColumn('vendors', 'business_category')) {
+        $cols[] = 'business_category';
+        $vals[] = $cleanData['business_category'];
+    }
+    if ($schema->hasColumn('vendors', 'alternate_number')) {
+        $cols[] = 'alternate_number';
+        $vals[] = $cleanData['alternate_number'];
+    } elseif ($schema->hasColumn('vendors', 'alt_contact')) {
+        $cols[] = 'alt_contact';
+        $vals[] = $cleanData['alternate_number'];
+    }
+    if ($schema->hasColumn('vendors', 'email')) {
+        $cols[] = 'email';
+        $vals[] = $cleanData['email'];
+    }
+    if ($schema->hasColumn('vendors', 'vendor_code')) {
+        $cols[] = 'vendor_code';
+        $vals[] = 'PEND-' . strtoupper(bin2hex(random_bytes(5)));
+    }
+    if ($schema->hasColumn('vendors', 'approval_status')) {
+        $cols[] = 'approval_status';
+        $vals[] = 'pending';
+    } elseif ($schema->hasColumn('vendors', 'status')) {
+        $cols[] = 'status';
+        $vals[] = 'pending';
+    }
+    if ($schema->hasColumn('vendors', 'activation_status')) {
+        $cols[] = 'activation_status';
+        $vals[] = 'inactive';
+    }
+
+    $sql = 'INSERT INTO vendors (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')';
+    $pdo->prepare($sql)->execute($vals);
+    $vendorId = (int) $pdo->lastInsertId();
+
+    dist_audit(
+        $pdo,
+        'distributor_registered_vendor',
+        'vendors',
+        $vendorId,
+        "Registered by Distributor ID={$distributorId}; Business={$cleanData['business_name']}",
+        $actorUserId
+    );
+
+    return ['success' => true, 'id' => $vendorId];
 }

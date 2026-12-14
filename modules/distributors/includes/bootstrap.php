@@ -448,4 +448,5 @@ function dist_require_admin(): array
 
 require_once DIST_ROOT . '/includes/mailer.php';
 require_once DIST_ROOT . '/includes/distributor_lib.php';
+require_once DIST_ROOT . '/includes/tutorial_widget.php';
 require_once DIST_ROOT . '/includes/layout.php';
