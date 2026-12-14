@@ -27,7 +27,7 @@ if (!function_exists('db_config')) {
             'database' => (string) env_value('DB_NAME', ''),
             'username' => (string) env_value('DB_USERNAME', ''),
             // Empty password is valid in local XAMPP setups; never log or print this value.
-            'password' => (string) (env_value('DB_PASSWORD', '') ?? 'root'),
+            'password' => (string) (env_value('DB_PASSWORD', '') ?? ''),
             'charset' => (string) env_value('DB_CHARSET', 'utf8mb4'),
         ];
     }
