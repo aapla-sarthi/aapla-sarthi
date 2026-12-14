@@ -9,9 +9,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
-$pdo = dist_get_pdo();
-$schema = new SchemaAdapter($pdo);
-$loggedInDist = dist_current_distributor($pdo, $schema);
+$loggedInDist = null;
+$actorId = dist_current_actor_user_id();
+if ($actorId !== null) {
+    $loggedInDist = dist_find_active_distributor_by_user_id($pdo, $actorId, $distSchema);
+} elseif (!empty($_SESSION['distributor']['user_id'])) {
+    $loggedInDist = dist_find_active_distributor_by_user_id($pdo, (int) $_SESSION['distributor']['user_id'], $distSchema);
+}
 
 $selectedCategory = trim((string) ($_GET['category'] ?? 'all'));
 $selectedLang = trim((string) ($_GET['lang'] ?? 'en'));
@@ -40,7 +44,7 @@ $visibleTutorials = array_filter(
     static fn(array $item): bool => $selectedCategory === 'all' || $item['category'] === $selectedCategory
 );
 
-dist_render_public_top('Help & Tutorials', 'tutorials', $pdo, $schema, $loggedInDist);
+dist_render_public_top('Help & Tutorials', 'tutorials', $pdo, $distSchema, $loggedInDist);
 ?>
 <section class="card">
   <div class="page-head">
