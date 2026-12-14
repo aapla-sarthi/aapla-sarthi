@@ -1,6 +1,6 @@
 # Local DB/SMTP credentials (never push passwords)
 config/db_local.php
-
+.env
 # User-uploaded images and private documents
 assets/uploads/*
 !assets/uploads/.gitkeep
