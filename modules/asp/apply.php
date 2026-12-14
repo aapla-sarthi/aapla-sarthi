@@ -22,6 +22,8 @@ $form = [
     'alt_contact'    => '',
     'email'          => '',
     'address'        => '',
+    'city'           => '',
+    'district'       => '',
     'pincode'        => '',
 ];
 $errors = [];
@@ -157,8 +159,20 @@ asp_render_public_top($pageTitle, 'apply');
 
       <div class="full">
         <label class="asp-label" for="address">Complete Address <span class="req">*</span></label>
-        <textarea class="asp-textarea" id="address" name="address" maxlength="400" required placeholder="Shop/Clinic No, Building, Street, Area, Landmark, City"><?= e($form['address']) ?></textarea>
+        <textarea class="asp-textarea" id="address" name="address" maxlength="400" required placeholder="Shop/Clinic No, Building, Street, Area, Landmark"><?= e($form['address']) ?></textarea>
         <?php if (!empty($errors['address'])): ?><p class="asp-field-err"><?= e($errors['address']) ?></p><?php endif; ?>
+      </div>
+
+      <div>
+        <label class="asp-label" for="city">City / Town (Optional)</label>
+        <input class="asp-input" id="city" name="city" type="text" maxlength="100" value="<?= e($form['city']) ?>">
+        <?php if (!empty($errors['city'])): ?><p class="asp-field-err"><?= e($errors['city']) ?></p><?php endif; ?>
+      </div>
+
+      <div>
+        <label class="asp-label" for="district">District (Optional)</label>
+        <input class="asp-input" id="district" name="district" type="text" maxlength="100" value="<?= e($form['district']) ?>">
+        <?php if (!empty($errors['district'])): ?><p class="asp-field-err"><?= e($errors['district']) ?></p><?php endif; ?>
       </div>
 
       <div>

@@ -133,6 +133,8 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
     $altContact     = (string) ($application['alt_contact'] ?? '');
     $applicantEmail = (string) ($application['email'] ?? '');
     $address        = (string) ($application['address'] ?? '');
+    $city           = (string) ($application['city'] ?? '');
+    $district       = (string) ($application['district'] ?? '');
     $pincode        = (string) ($application['pincode'] ?? '');
     $submittedAt    = date('Y-m-d H:i:s');
 
@@ -154,6 +156,8 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
         'Alt Phone      : ' . ($altContact !== '' ? $altContact : 'Not provided'),
         'Email          : ' . $applicantEmail,
         'Address        : ' . $address,
+        'City / Town    : ' . $city,
+        'District       : ' . $district,
         'Pincode        : ' . $pincode,
         'Status         : pending',
         'Submitted At   : ' . $submittedAt,
@@ -187,6 +191,8 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
         . '<tr><th align="left">Alt Phone</th><td>' . $esc($altContact !== '' ? $altContact : 'Not provided') . '</td></tr>'
         . '<tr><th align="left">Email</th><td>' . $esc($applicantEmail !== '' ? $applicantEmail : 'Not provided') . '</td></tr>'
         . '<tr><th align="left">Address</th><td>' . nl2br($esc($address)) . '</td></tr>'
+        . '<tr><th align="left">City / Town</th><td>' . $esc($city) . '</td></tr>'
+        . '<tr><th align="left">District</th><td>' . $esc($district) . '</td></tr>'
         . '<tr><th align="left">Pincode</th><td>' . $esc($pincode) . '</td></tr>'
         . '<tr><th align="left">Status</th><td>pending</td></tr>'
         . '<tr><th align="left">Submitted At</th><td>' . $esc($submittedAt) . '</td></tr>'
