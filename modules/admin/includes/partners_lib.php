@@ -2,43 +2,72 @@
 /**
  * Tie-up partner (Authorised Service Provider) rules shared by
  * partners.php, partner_edit.php and partner_action.php.
+ *
+ * Central schema: service_providers.approval_status (pending/approved/rejected)
+ * + activation_status (inactive/active/blocked). Shown in the admin as:
+ *   pending, rejected, approved (= approved + active),
+ *   suspended (= approved + blocked), cancelled (= approved + inactive).
  */
 
-const PARTNER_STATUSES = ['pending', 'approved', 'rejected', 'suspended', 'cancelled'];
+const PARTNER_STATES = ['pending', 'approved', 'rejected', 'suspended', 'cancelled'];
 
-// action => [allowed current statuses, new status]
+// SQL condition for each state (alias sp = service_providers).
+const PARTNER_STATE_SQL = [
+    'pending'   => "sp.approval_status = 'pending'",
+    'rejected'  => "sp.approval_status = 'rejected'",
+    'approved'  => "sp.approval_status = 'approved' AND sp.activation_status = 'active'",
+    'suspended' => "sp.approval_status = 'approved' AND sp.activation_status = 'blocked'",
+    'cancelled' => "sp.approval_status = 'approved' AND sp.activation_status = 'inactive'",
+];
+
+// Same rule as the public_partners view in database/schema.sql.
+const PARTNER_LIVE_SQL = "sp.approval_status = 'approved' AND sp.activation_status = 'active' AND sp.is_published = 1
+    AND (sp.tieup_start IS NULL OR sp.tieup_start <= CURDATE())
+    AND (sp.tieup_end IS NULL OR sp.tieup_end >= CURDATE())";
+
+// action => [allowed current states, columns to set]
 const PARTNER_TRANSITIONS = [
-    'approve'    => [['pending', 'rejected'], 'approved'],
-    'reject'     => [['pending'], 'rejected'],
-    'suspend'    => [['approved'], 'suspended'],
-    'cancel'     => [['approved', 'suspended'], 'cancelled'],
-    'reactivate' => [['suspended', 'cancelled'], 'approved'],
+    'approve'    => [['pending', 'rejected'], ['approval_status' => 'approved', 'activation_status' => 'active']],
+    'reject'     => [['pending'], ['approval_status' => 'rejected', 'activation_status' => 'inactive']],
+    'suspend'    => [['approved'], ['activation_status' => 'blocked']],
+    'cancel'     => [['approved', 'suspended'], ['activation_status' => 'inactive']],
+    'reactivate' => [['suspended', 'cancelled'], ['activation_status' => 'active']],
 ];
 
 // Labels used in the audit trail when a partner is edited.
 const PARTNER_FIELD_LABELS = [
     'business_name' => 'Business name', 'category_name' => 'Category', 'subcategory_name' => 'Subcategory',
-    'contact_person' => 'Contact person', 'contact_number' => 'Contact number', 'alt_contact' => 'Alternate number',
+    'contact_person' => 'Contact person', 'contact_number' => 'Contact number', 'alternate_number' => 'Alternate number',
     'email' => 'Email', 'address' => 'Address', 'city' => 'City', 'district' => 'District', 'pincode' => 'Pincode',
     'map_url' => 'Map link', 'logo_path' => 'Logo', 'discount_text' => 'Discount', 'discount_percent' => 'Discount %',
-    'tieup_start' => 'Tie-up start', 'tieup_end' => 'Tie-up end', 'admin_note' => 'Admin note',
+    'tieup_start' => 'Tie-up start', 'tieup_end' => 'Tie-up end',
 ];
+
+function partner_state(array $p): string
+{
+    if ($p['approval_status'] !== 'approved') {
+        return $p['approval_status'];
+    }
+    return ['active' => 'approved', 'blocked' => 'suspended', 'inactive' => 'cancelled'][$p['activation_status']] ?? 'cancelled';
+}
+
+function make_asp_code(int $id): string
+{
+    return 'ASP' . str_pad((string) $id, 4, '0', STR_PAD_LEFT);
+}
 
 /** Category and subcategory names, so the audit trail shows names instead of IDs. */
 function category_names(PDO $pdo, $catId, $subId): array
 {
-    $get = function (string $table, $id) use ($pdo): string {
+    $get = function ($id) use ($pdo): string {
         if (!$id) {
             return '';
         }
-        $s = $pdo->prepare("SELECT name FROM {$table} WHERE id = ?");
+        $s = $pdo->prepare('SELECT name FROM business_categories WHERE id = ?');
         $s->execute([(int) $id]);
         return (string) $s->fetchColumn();
     };
-    return [
-        'category_name'    => $get('business_categories', $catId),
-        'subcategory_name' => $get('business_subcategories', $subId),
-    ];
+    return ['category_name' => $get($catId), 'subcategory_name' => $get($subId)];
 }
 
 /**
@@ -48,7 +77,7 @@ function category_names(PDO $pdo, $catId, $subId): array
 function find_duplicate_partners(PDO $pdo, int $excludeId, string $name, string $pincode, string $contact): array
 {
     $s = $pdo->prepare(
-        'SELECT id, asp_code, business_name, city, pincode, contact_number, status
+        'SELECT id, asp_code, business_name, city, pincode, contact_number, approval_status, activation_status
          FROM service_providers
          WHERE id <> ? AND (contact_number = ? OR (business_name = ? AND pincode = ?))
          ORDER BY id LIMIT 5'
@@ -78,17 +107,18 @@ function partner_missing_fields(array $p): array
 
 /**
  * Whether the partner is visible on the public website right now,
- * using the same rules as the public_partners SQL view.
+ * using the same rules as the public_partners view.
  * Returns [badgeKey, label, reason].
  */
 function partner_visibility(array $p): array
 {
     $today = date('Y-m-d');
-    if ($p['status'] !== 'approved') {
-        return ['hidden', 'Hidden', 'Status is ' . $p['status']];
+    $state = partner_state($p);
+    if ($state !== 'approved') {
+        return ['hidden', 'Hidden', 'Status is ' . $state];
     }
     if (!(int) $p['is_published']) {
-        return ['hidden', 'Hidden', 'Unpublished by admin'];
+        return ['hidden', 'Hidden', 'Hidden by admin'];
     }
     if ($p['tieup_start'] && $p['tieup_start'] > $today) {
         return ['pending', 'Scheduled', 'Goes live on ' . date('d M Y', strtotime($p['tieup_start']))];
@@ -165,59 +195,68 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
         if (!$p) {
             throw new RuntimeException('Partner not found.');
         }
+        $state = partner_state($p);
 
         if ($publishToggle) {
             $pub = $action === 'publish' ? 1 : 0;
-            if ($pub && $p['status'] !== 'approved') {
+            if ($pub && $state !== 'approved') {
                 throw new RuntimeException('Approve the partner before publishing it.');
             }
             if ($pub && ($missing = partner_missing_fields($p))) {
                 throw new RuntimeException('Cannot publish. Missing: ' . implode(', ', $missing) . '.');
             }
             $pdo->prepare('UPDATE service_providers SET is_published = ? WHERE id = ?')->execute([$pub, $id]);
-            admin_audit($pdo, "{$action}_partner", 'service_providers', $id, $p['business_name']);
+            admin_audit($pdo, "{$action}_partner", 'service_providers', $id, $p['business_name'],
+                ['Shown on website' => $p['is_published'] ? 'Yes' : 'No'], ['Shown on website' => $pub ? 'Yes' : 'No']);
             $pdo->commit();
             return $p['business_name'] . ($pub ? ' is published.' : ' is hidden from the website.');
         }
 
-        [$from, $to] = PARTNER_TRANSITIONS[$action];
-        if (!in_array($p['status'], $from, true)) {
-            throw new RuntimeException("Cannot {$action}: partner is already {$p['status']}.");
+        [$from, $sets] = PARTNER_TRANSITIONS[$action];
+        if (!in_array($state, $from, true)) {
+            throw new RuntimeException("Cannot {$action}: partner is already {$state}.");
         }
-        if ($to === 'approved' && ($missing = partner_missing_fields($p))) {
+        if ($action === 'approve' && ($missing = partner_missing_fields($p))) {
             throw new RuntimeException('Cannot approve. Missing: ' . implode(', ', $missing) . '. Edit the partner first.');
         }
 
-        $sets = ['status = ?'];
-        $vals = [$to];
+        $cols = [];
+        $vals = [];
+        foreach ($sets as $col => $val) {
+            $cols[] = "{$col} = ?";
+            $vals[] = $val;
+        }
         $code = $p['asp_code'];
         if ($action === 'approve') {
-            $sets[] = 'approved_at = NOW()';
-            $sets[] = 'approved_by = ?';
-            $sets[] = 'is_published = 1';
+            $cols[] = 'approved_at = NOW()';
+            $cols[] = 'approved_by = ?';
+            $cols[] = 'is_published = 1';
+            $cols[] = 'rejection_reason = NULL';
             $vals[] = $adminId;
             if (!$code) {
-                $code = make_code('service_providers', $id);
-                $sets[] = 'asp_code = ?';
+                $code = make_asp_code($id);
+                $cols[] = 'asp_code = ?';
                 $vals[] = $code;
             }
         }
-        if ($note !== '') {
-            $sets[] = 'admin_note = ?';
+        if ($action === 'reject' && $note !== '') {
+            $cols[] = 'rejection_reason = ?';
             $vals[] = mb_substr($note, 0, 500);
         }
         $vals[] = $id;
-        $pdo->prepare('UPDATE service_providers SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+        $pdo->prepare('UPDATE service_providers SET ' . implode(', ', $cols) . ' WHERE id = ?')->execute($vals);
 
+        $newState = partner_state(array_merge($p, $sets));
         admin_audit($pdo, "{$action}_partner", 'service_providers', $id,
-            trim("{$p['business_name']}. " . ($code ? "Code {$code}. " : '') . "Status {$p['status']} → {$to}. {$note}"));
+            trim($p['business_name'] . ($code ? " ({$code})" : '') . ($note !== '' ? ". Reason: {$note}" : '')),
+            ['Status' => $state], ['Status' => $newState]);
         $pdo->commit();
 
-        return $p['business_name'] . ": {$to}" . ($action === 'approve' ? " and published. ASP code {$code}." : '.');
-    } catch (Throwable $e) {
+        return $p['business_name'] . ": {$newState}" . ($action === 'approve' ? " and published. ASP code {$code}." : '.');
+    } catch (Throwable $ex) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        throw $e;
+        throw $ex;
     }
 }

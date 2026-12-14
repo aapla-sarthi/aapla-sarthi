@@ -22,26 +22,30 @@ if ($to !== '' && DateTime::createFromFormat('!Y-m-d', $to)) {
     $params[] = $to . ' 23:59:59';
 }
 if ($q !== '') {
-    $where[] = '(l.details LIKE ? OR l.entity_id = ? OR u.name LIKE ?)';
-    array_push($params, "%{$q}%", $q, "%{$q}%");
+    $where[] = '(l.new_values LIKE ? OR l.previous_values LIKE ? OR l.record_id = ? OR u.email LIKE ? OR u.mobile LIKE ?)';
+    array_push($params, "%{$q}%", "%{$q}%", $q, "%{$q}%", "%{$q}%");
 }
 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-$base = "FROM admin_activity_logs l LEFT JOIN users u ON u.id = l.admin_user_id {$whereSql}";
+// Central audit_logs table (all modules), with the user who did it.
+$base = "FROM audit_logs l LEFT JOIN users u ON u.id = l.user_id {$whereSql}";
 
 // ---------------------------------------------------------------- CSV export
 if (get('export') === 'csv') {
-    $stmt = $pdo->prepare("SELECT l.created_at, u.username, l.action, l.entity_type, l.entity_id, l.details, l.ip_address {$base} ORDER BY l.id DESC");
+    $stmt = $pdo->prepare("SELECT l.created_at, COALESCE(u.email, u.mobile) AS who, l.action, l.module, l.record_id,
+                                  l.previous_values, l.new_values, l.ip_address {$base} ORDER BY l.id DESC");
     $stmt->execute($params);
-    admin_audit($pdo, 'export_activity_log', null, null, $whereSql ? 'Filtered export' : 'Full export');
+    admin_audit($pdo, 'export_activity_log', 'audit_logs', null, $whereSql ? 'Filtered export' : 'Full export');
 
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="aapla-sarthi-activity-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Marathi/Hindi correctly
-    fputcsv($out, ['Date & time', 'Admin', 'Action', 'Record type', 'Record ID', 'Details', 'IP']);
-    while ($r = $stmt->fetch(PDO::FETCH_NUM)) {
+    fputcsv($out, ['Date & time', 'User', 'Action', 'Record type', 'Record ID', 'Details', 'IP']);
+    while ($r = $stmt->fetch()) {
+        $line = [$r['created_at'], $r['who'], $r['action'], $r['module'], $r['record_id'],
+                 describe_audit($r['previous_values'], $r['new_values']), $r['ip_address']];
         // Neutralise spreadsheet formulas (CSV injection).
-        fputcsv($out, array_map(fn($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v, $r));
+        fputcsv($out, array_map(fn($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v, $line));
     }
     exit;
 }
@@ -51,11 +55,11 @@ $cnt->execute($params);
 $total = (int) $cnt->fetchColumn();
 [$offset, $page, $pages] = paginate($total, (int) get('page', '1'), 50);
 
-$stmt = $pdo->prepare("SELECT l.*, u.name AS admin_name {$base} ORDER BY l.id DESC LIMIT 50 OFFSET {$offset}");
+$stmt = $pdo->prepare("SELECT l.*, COALESCE(u.email, u.mobile) AS admin_name {$base} ORDER BY l.id DESC LIMIT 50 OFFSET {$offset}");
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
-$actions = $pdo->query('SELECT DISTINCT action FROM admin_activity_logs ORDER BY action')->fetchAll(PDO::FETCH_COLUMN);
+$actions = $pdo->query('SELECT DISTINCT action FROM audit_logs ORDER BY action')->fetchAll(PDO::FETCH_COLUMN);
 
 $pageTitle = 'Activity Log';
 $active = 'activity';
@@ -83,15 +87,15 @@ require __DIR__ . '/includes/layout_top.php';
     <p class="empty">No activity found.</p>
   <?php else: ?>
   <table class="stack">
-    <thead><tr><th>Date &amp; time</th><th>Admin</th><th>Action</th><th>Record</th><th>Details</th><th>IP</th></tr></thead>
+    <thead><tr><th>Date &amp; time</th><th>User</th><th>Action</th><th>Record</th><th>Details</th><th>IP</th></tr></thead>
     <tbody>
     <?php foreach ($rows as $r): ?>
       <tr>
         <td data-label="When" style="white-space:nowrap"><?= e(date('d M Y, H:i', strtotime($r['created_at']))) ?></td>
-        <td data-label="Admin"><?= e($r['admin_name'] ?? '—') ?></td>
+        <td data-label="User"><?= e($r['admin_name'] ?? '—') ?></td>
         <td data-label="Action"><?= e(str_replace('_', ' ', $r['action'])) ?></td>
-        <td data-label="Record"><?= $r['entity_type'] ? e($r['entity_type']) . ' #' . e($r['entity_id']) : '—' ?></td>
-        <td data-label="Details"><?= e($r['details'] ?? '') ?></td>
+        <td data-label="Record"><?= e($r['module']) ?><?= $r['record_id'] !== null ? ' #' . e($r['record_id']) : '' ?></td>
+        <td data-label="Details"><?= e(describe_audit($r['previous_values'], $r['new_values'])) ?></td>
         <td data-label="IP"><?= e($r['ip_address'] ?? '') ?></td>
       </tr>
     <?php endforeach; ?>

@@ -16,34 +16,44 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 
 ### Client tie-up rules (how they are enforced)
 
-1. **Search by location**: `city`, `district`, `pincode` columns (indexed).
-2. **Search by category**: `category_id` / `subcategory_id`.
+1. **Search by location**: `city`, `district`, `pincode` columns on `service_providers` (indexed).
+2. **Search by category**: `category_id` / `subcategory_id` (both point to `business_categories`).
 3. **Latest tie-ups first**: order by `approved_at DESC`.
 4. **Partner details**: name, logo, address, map link, contact, discount are all stored.
 5. **Admin approval**: a partner cannot be approved or published while required details are missing.
-6. **Automatic removal**: the `public_partners` SQL view only returns partners that are approved, published, and inside their tie-up dates. An expired, suspended or cancelled tie-up disappears from the site with no manual step.
+6. **Automatic removal**: the `public_partners` view only returns partners that are approved, active, published and inside their tie-up dates. An expired, cancelled or blocked tie-up disappears from the site with no manual step.
 
 > **Team C (public ASP search / profile page):** read partners **only** from the `public_partners` view so these rules apply everywhere. Logos are stored as paths relative to the project root, e.g. `assets/uploads/partners/abc123.webp`.
+
+## Database
+
+Uses only the central `database/schema.sql` (no SQL files in this module):
+
+| Admin page | Central tables |
+| --- | --- |
+| Login | `users`, `user_roles`, `roles` (role `admin`) |
+| Registrations | `vendors`, `distributors`, `members` (`approval_status` / `activation_status`, `members.status`) |
+| Tie-ups | `service_providers`, `public_partners` view |
+| Categories | `business_categories` (group > category > subcategory via `parent_id`) |
+| Activity log | `audit_logs` (changed fields in `previous_values` / `new_values`) |
+
+The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
+
+Distributor approval stays in the Distributor module (`modules/distributors/admin/approvals.php`) because it also creates the distributor's login; the Registrations page lists distributors and links there.
 
 ## Local setup
 
 1. Start Apache and MySQL in XAMPP. Put the repo at `C:\xampp\htdocs\aapla-sarthi`.
-2. In phpMyAdmin create the database `aapla_sarthi` (utf8mb4_unicode_ci), then import
-   `modules/admin/sql/admin_draft_tables.sql`.
-3. Create your admin account (the password is asked at the prompt):
+2. Copy `.env.example` to `.env` in the project root and set your local MySQL password (blank on XAMPP).
+3. Import `database/schema.sql`, then `database/seed.sql`.
+4. Create your admin account (the password is asked at the prompt):
    ```
-   C:\xampp\php\php.exe modules\admin\tools\create_admin.php admin "Your Name"
+   C:\xampp\php\php.exe modules\admin\tools\create_admin.php you@example.com
    ```
-4. Open `http://localhost/aapla-sarthi/modules/admin/`.
+5. Open `http://localhost/aapla-sarthi/modules/admin/` and log in with that email (or mobile).
 
-DB connection: the module uses `config/db.php` (`$pdo`) when it exists. Until then it uses `modules/admin/config.local.php` (copy the `.example` file, git-ignored) or the XAMPP defaults.
-
-## Notes for the schema owner
-
-`sql/admin_draft_tables.sql` holds the tables these pages need: `users`, `admin_activity_logs`, `business_categories`, `business_subcategories`, `service_providers`, the `public_partners` view, and minimal `vendors`, `distributors`, `members`. Please merge them into `database/schema.sql`. If you rename a column, tell Team G admin so the pages are updated in the same PR.
-
-`admin_audit($pdo, $action, $entityType, $entityId, $details)` has the same signature as the README's `log_audit()`, so it can be pointed at the shared one once `config/auth.php` lands.
+Pages use the shared `config/auth.php`: `require_role(['admin'])`, shared sessions and CSRF tokens, and `get_db_connection()` from `config/db.php`.
 
 ## Still to build (next batches)
 
-Payments and reconciliation, card management, discounts, commissions and ledgers, advertising manager, social media links, website/SMTP/payment settings, language content, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, advertising manager, social media links, website/SMTP/payment settings, language content, database backup and restore, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).

@@ -72,7 +72,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .badge-approved, .badge-active, .badge-live { background: #e2f4e8; color: var(--ok); }
 .badge-pending { background: #fff6cc; color: var(--warn); }
 .badge-rejected, .badge-cancelled, .badge-expired { background: #fbe3e1; color: var(--bad); }
-.badge-suspended, .badge-hidden { background: #eceff4; color: #4a5160; }
+.badge-suspended, .badge-hidden, .badge-blocked, .badge-inactive { background: #eceff4; color: #4a5160; }
 
 /* ---------- forms ---------- */
 label { display: block; font-weight: 600; font-size: .85rem; margin: .7rem 0 .25rem; }
