@@ -375,3 +375,72 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   gap: .5rem;
 }
 .dist-footer-inner p { margin: 0; }
+
+/* ---------- Help & Tutorials ---------- */
+.tutorial-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-bottom: 1rem;
+}
+.tutorial-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+.tutorial-card {
+  background: var(--as-white);
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.tutorial-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--as-blue-soft);
+  border-bottom: 1px solid var(--as-line);
+}
+.tutorial-player video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.tutorial-placeholder {
+  height: 100%;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: .35rem;
+  color: var(--as-blue-dark);
+}
+.tutorial-body {
+  padding: .9rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  flex: 1;
+}
+.tutorial-body h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--as-blue-dark);
+}
+.tutorial-body p {
+  margin: 0;
+  font-size: .88rem;
+  color: var(--as-muted);
+  flex: 1;
+}
+.tutorial-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}

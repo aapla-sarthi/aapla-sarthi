@@ -116,6 +116,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
     <nav class="dist-nav" id="distNav" aria-label="Distributor Navigation">
       <?php if ($loggedInDist): ?>
         <a href="index.php" class="<?= $active === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
+        <a href="tutorials.php" class="<?= $active === 'tutorials' ? 'active' : '' ?>">Help &amp; Tutorials</a>
         <a href="change_password.php" class="<?= $active === 'password' ? 'active' : '' ?>">Change Password</a>
         <span class="dist-user-chip"><?= e($loggedInDist['distributor_code'] ?: 'Distributor') ?></span>
         <form method="post" action="logout.php" class="inline">
@@ -125,6 +126,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
       <?php else: ?>
         <a href="register.php" class="<?= $active === 'register' ? 'active' : '' ?>">Become a Distributor</a>
         <a href="login.php" class="<?= $active === 'login' ? 'active' : '' ?>">Distributor Login</a>
+        <a href="tutorials.php" class="<?= $active === 'tutorials' ? 'active' : '' ?>">Help &amp; Tutorials</a>
       <?php endif; ?>
       <span class="dist-marathi-brand" lang="mr">आपला सारथी</span>
     </nav>
@@ -159,6 +161,7 @@ function dist_render_public_bottom(): void
     <p class="dist-footer-links">
       <a href="register.php">Distributor Registration</a> ·
       <a href="login.php">Distributor Login</a> ·
+      <a href="tutorials.php">Help &amp; Tutorials</a> ·
       <a href="admin/approvals.php">Admin Approvals</a>
     </p>
   </div>

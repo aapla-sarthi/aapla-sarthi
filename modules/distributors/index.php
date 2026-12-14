@@ -333,5 +333,41 @@ dist_render_public_top('Distributor Dashboard', 'dashboard', $pdo, $distSchema, 
     <?php endif; ?>
   </div>
 </section>
+
+<section class="card">
+  <div class="page-head" style="margin-bottom:.75rem">
+    <div>
+      <h2 style="margin:0">Help &amp; Tutorials</h2>
+      <p class="hint" style="margin:.2rem 0 0">Watch mobile-friendly video guides anytime for Distributor, Vendor, and Member workflows.</p>
+    </div>
+    <a class="btn btn-blue btn-sm" href="tutorials.php">Open All Tutorials →</a>
+  </div>
+  <div class="tutorial-grid">
+    <article class="tutorial-card">
+      <div class="tutorial-body">
+        <div class="tutorial-meta"><span class="badge">Distributor Tutorials</span><span class="hint" style="margin:0">04:20</span></div>
+        <h3>Dashboard, Ledger &amp; CSV Export</h3>
+        <p>Track linked Vendors, Members, IST date filters, and commission payouts.</p>
+        <a class="btn btn-light btn-sm" href="tutorials.php?category=distributor">Watch Guide</a>
+      </div>
+    </article>
+    <article class="tutorial-card">
+      <div class="tutorial-body">
+        <div class="tutorial-meta"><span class="badge">Vendor Tutorials</span><span class="hint" style="margin:0">03:10</span></div>
+        <h3>Vendor Registration &amp; Referral Linking</h3>
+        <p>Understand how Authorised Vendors link to your Distributor code.</p>
+        <a class="btn btn-light btn-sm" href="tutorials.php?category=vendor">Watch Guide</a>
+      </div>
+    </article>
+    <article class="tutorial-card">
+      <div class="tutorial-body">
+        <div class="tutorial-meta"><span class="badge">Member Tutorials</span><span class="hint" style="margin:0">03:45</span></div>
+        <h3>Member, Health Card &amp; Gold Card Flow</h3>
+        <p>Help Members with registration, Health Cards (H), and Gold Cards (G).</p>
+        <a class="btn btn-light btn-sm" href="tutorials.php?category=member">Watch Guide</a>
+      </div>
+    </article>
+  </div>
+</section>
 <?php
 dist_render_public_bottom();
