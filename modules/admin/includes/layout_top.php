@@ -4,6 +4,7 @@ $admin = current_admin();
 $nav = [
     ['index.php',         'dashboard',     'Dashboard'],
     ['registrations.php', 'registrations', 'Registrations'],
+    ['payments.php',      'payments',      'Payments'],
     ['partners.php',      'partners',      'Tie-ups / Partners'],
     ['categories.php',    'categories',    'Categories'],
     ['banners.php',       'banners',       'Home Banners'],
@@ -15,7 +16,7 @@ $nav = [
     ['activity.php',      'activity',      'Activity Log'],
 ];
 // Sections still to be built (shown so the roadmap is visible).
-$soon = ['Payments', 'Cards', 'Discounts', 'Commissions', 'Reports'];
+$soon = ['Cards', 'Discounts', 'Commissions', 'Reports'];
 ?><!doctype html>
 <html lang="en">
 <head>

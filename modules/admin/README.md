@@ -9,6 +9,7 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | `login.php` / `logout.php` | Secure admin login: hashed passwords, lock after 5 failed tries for 15 min, 30 min idle timeout, CSRF on every form |
 | `index.php` | Dashboard: pending approvals, live partners, tie-ups expiring in 30 days, expired tie-ups that were auto-hidden, latest tie-ups, recent activity |
 | `registrations.php` | Vendors: approve, reject, suspend, activate. Distributors: full details, approval in the Distributor module. Members: suspend / re-activate. Full application details, search, status filter, pagination |
+| `payments.php` | Payment management: all payments with status, gateway verification, refund status, order and transaction IDs; filters, search, details with refunds, CSV export. Reconciliation checks (paid but unverified, missing transaction ID, paid but registration not done, amount mismatch, duplicate payment, refund mismatch, pending over 24 h, registration successful without payment). Revenue by day / month / year for Health and Gold Cards, refunds subtracted, CSV export. Read-only for money: no payment can be marked paid by hand |
 | `partners.php` | All tie-up partners (Authorised Service Providers): filter by status, **category**, **location** (city / district / pincode), search; quick approve / reject |
 | `partner_edit.php` | Add a tie-up directly from the dashboard or edit one: name, logo/photo, category + speciality, address, city, district, pincode, **Google Map link**, contact, **member discount**, **tie-up start/end dates**. Approve, reject, suspend, cancel, re-activate, show/hide on website |
 | `categories.php` | Add / edit / order / activate / deactivate categories and subcategories (doctor specialities, diagnostic types) |
@@ -35,6 +36,8 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 
 > **Team A (language selector and page text):** list languages where `is_active = 1` (the one with `is_default = 1` first). Show a text by its key from `translations` for the chosen language, falling back to the default language when it is missing. Keys use lowercase letters, numbers and `. _ -` (for example `home.hero.title`); add new keys from the Languages page.
 
+> **Team B (payments):** the admin Payments page reads `payments` exactly as the schema defines it. Set `status = 'successful'` and `verification_status = 'verified'` only after the server has verified the payment with the gateway, fill `gateway_order_id`, `gateway_transaction_id`, `payment_date`, `verification_date`, and keep `refunded_amount` equal to the completed rows in `payment_refunds`. Revenue counts only verified payments.
+
 > **Team C (public ASP search / profile page):** read partners **only** from the `public_partners` view so these rules apply everywhere. Logos are stored as paths relative to the project root, e.g. `assets/uploads/partners/abc123.webp`.
 
 ## Database
@@ -54,6 +57,7 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 | Website settings | `website_settings` |
 | Languages | `languages`, `translations` |
 | Database backup | `database_backup_logs` (files in `storage/backups/`) |
+| Payments | `payments`, `payment_refunds`, `member_registrations`, `members` |
 
 The tie-up listing columns on `service_providers` (`city`, `district`, `map_url`, `logo_path`, `discount_text`, `discount_percent`, `tieup_start`, `tieup_end`, `is_published`) and the `public_partners` view were added to `database/schema.sql` for the client's tie-up requirements.
 
@@ -78,4 +82,4 @@ Backups are written in plain PHP (no `mysqldump`, which cPanel often blocks) to 
 
 ## Still to build (next batches)
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. Payments and reconciliation, card management, discounts, commissions and ledgers, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
+Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist. card management, discounts, commissions and ledgers, reports export (PDF/Excel), and sending login credentials on approval (needs shared auth + SMTP).
