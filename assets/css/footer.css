@@ -1,0 +1,242 @@
+
+body {
+    margin: 0;
+    padding: 0;
+}
+.site-footer {
+    background-color: #173A8A;
+    color: #FFFFFF;
+    padding: 50px 5% 0;
+    font-family: Arial, sans-serif;
+    line-height: 1.6;
+}
+
+.site-footer * {
+    box-sizing: border-box;
+}
+
+/* Brand Identity */
+
+.footer-brand {
+    max-width: 1400px;
+    margin: 0 auto 35px;
+    padding-bottom: 25px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.footer-brand h2 {
+    color: #FFDF00;
+    font-size: 28px;
+    margin: 0 0 10px;
+    letter-spacing: 1px;
+}
+
+.footer-tagline {
+    color: #FFDF00;
+    font-size: 18px;
+    font-weight: bold;
+}
+
+.footer-intro {
+    max-width: 800px;
+    font-size: 14px;
+    line-height: 1.8;
+}
+
+/* Navigation Sections */
+
+.footer-container {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 35px;
+}
+
+.footer-section summary {
+    color: #FFDF00;
+    font-size: 17px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-bottom: 15px;
+}
+
+.footer-section ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.footer-section li {
+    font-size: 14px;
+    margin-bottom: 10px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+/* Footer Links */
+
+.site-footer a {
+    color: #FFFFFF;
+    text-decoration: none;
+    transition: color 0.2s ease;
+}
+
+.site-footer a:hover {
+    color: #FFDF00;
+    text-decoration: underline;
+}
+
+.site-footer a:focus-visible,
+.footer-section summary:focus-visible {
+    outline: 2px solid #FFDF00;
+    outline-offset: 4px;
+}
+
+/* Contact and Social Media */
+
+.footer-information {
+    max-width: 1400px;
+    margin: 35px auto 0;
+    padding: 25px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.25);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 30px;
+}
+
+.footer-information h3 {
+    color: #FFDF00;
+    font-size: 18px;
+    margin: 0 0 15px;
+}
+
+.footer-contact p {
+    font-size: 14px;
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+/* Social Media Icons */
+
+.footer-social-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.footer-social-links a {
+    width: 44px;
+    height: 44px;
+    border: 1px solid #FFFFFF;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: 0.2s ease;
+}
+
+.footer-social-links a:hover {
+    background-color: #FFDF00;
+    color: #173A8A;
+    border-color: #FFDF00;
+}
+
+.footer-social-links svg {
+    width: 22px;
+    height: 22px;
+}
+
+/* Copyright Section */
+
+.footer-bottom {
+    border-top: 1px solid rgba(255, 255, 255, 0.25);
+    text-align: center;
+    padding: 20px 0;
+}
+
+.footer-bottom p {
+    font-size: 13px;
+    margin: 5px 0;
+}
+
+/* Tablet Responsive Design */
+
+@media (max-width: 1024px) {
+    .footer-container {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 25px;
+    }
+}
+
+/* Mobile Responsive Design */
+
+@media (max-width: 600px) {
+
+    .site-footer {
+        padding: 30px 20px 0;
+    }
+
+    .footer-brand h2 {
+        font-size: 24px;
+    }
+
+    .footer-container {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+
+    .footer-section {
+        border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+        padding: 12px 0;
+    }
+
+    .footer-section summary {
+        padding: 10px 0;
+        margin-bottom: 0;
+        font-size: 16px;
+    }
+
+    .footer-section ul {
+        padding-top: 12px;
+    }
+
+    .footer-section a {
+        display: block;
+        padding: 8px 0;
+    }
+
+    .footer-information {
+        grid-template-columns: 1fr;
+        gap: 25px;
+    }
+
+    .footer-bottom p {
+        font-size: 12px;
+    }
+}
+
+.footer-social-icon {
+    width: 44px;
+    height: 44px;
+    border: 1px solid #FFFFFF;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.footer-social-icon img {
+    width: 22px;
+    height: 22px;
+    filter: brightness(0) invert(1);
+}
+.footer-logo {
+    width: 85px;
+    height: 85px;
+    object-fit: contain;
+    background-color: #FFFFFF;
+    border-radius: 50%;
+    padding: 5px;
+    margin-bottom: 15px;
+}
