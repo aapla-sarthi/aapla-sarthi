@@ -16,9 +16,9 @@ if ($id > 0) {
 }
 $isNew = $p === null;
 
-$fields = ['business_name', 'category_id', 'subcategory_id', 'contact_person', 'contact_number', 'alt_contact',
+$fields = ['business_name', 'category_id', 'subcategory_id', 'contact_person', 'contact_number', 'alternate_number',
            'email', 'address', 'city', 'district', 'pincode', 'map_url', 'discount_text', 'discount_percent',
-           'tieup_start', 'tieup_end', 'admin_note'];
+           'tieup_start', 'tieup_end'];
 $form = $p ?? array_fill_keys($fields, '');
 if ($isNew) {
     $form['tieup_start'] = date('Y-m-d');
@@ -33,13 +33,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form[$f] = post($f);
     }
     $form['contact_number'] = preg_replace('/\D/', '', $form['contact_number']);
-    $form['alt_contact']    = preg_replace('/\D/', '', $form['alt_contact']);
+    $form['alternate_number'] = preg_replace('/\D/', '', $form['alternate_number']);
     $publishNow = $isNew && isset($_POST['publish_now']);
 
     if ($form['business_name'] === '')  $errors[] = 'Business name is required.';
     if ($form['contact_person'] === '') $errors[] = 'Contact person is required.';
     if (!preg_match('/^[6-9]\d{9}$/', $form['contact_number'])) $errors[] = 'Contact number must be a 10-digit mobile number.';
-    if ($form['alt_contact'] !== '' && !preg_match('/^\d{10}$/', $form['alt_contact'])) $errors[] = 'Alternate number must be 10 digits.';
+    if ($form['alternate_number'] !== '' && !preg_match('/^\d{10}$/', $form['alternate_number'])) $errors[] = 'Alternate number must be 10 digits.';
     if ($form['email'] !== '' && !filter_var($form['email'], FILTER_VALIDATE_EMAIL)) $errors[] = 'Email address is not valid.';
     if ($form['address'] === '') $errors[] = 'Address is required.';
     if (!preg_match('/^[1-9]\d{5}$/', $form['pincode'])) $errors[] = 'Pincode must be 6 digits.';
@@ -63,13 +63,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$c->fetchColumn()) $errors[] = 'Choose a valid category.';
     }
     if ($subId) {
-        $c = $pdo->prepare('SELECT COUNT(*) FROM business_subcategories WHERE id = ? AND category_id = ?');
+        $c = $pdo->prepare('SELECT COUNT(*) FROM business_categories WHERE id = ? AND parent_id = ?');
         $c->execute([$subId, $catId]);
         if (!$c->fetchColumn()) $errors[] = 'Subcategory does not belong to the chosen category.';
     }
 
     // Anything that is (or will be) public must be complete.
-    $goingPublic = $publishNow || (!$isNew && $p['status'] === 'approved' && (int) $p['is_published']);
+    $goingPublic = $publishNow || (!$isNew && partner_state($p) === 'approved' && (int) $p['is_published']);
     if (!$errors && $goingPublic && ($missing = partner_missing_fields($form))) {
         $errors[] = 'To show this partner on the website, fill in: ' . implode(', ', $missing) . '.'
                   . ($isNew ? ' Or untick "Approve and publish now" to save it as pending.' : '');
@@ -105,20 +105,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$errors) {
         $vals = [
             $form['business_name'], $catId, $subId, $form['contact_person'], $form['contact_number'],
-            $form['alt_contact'] ?: null, $form['email'] ?: null, $form['address'], $form['city'] ?: null,
+            $form['alternate_number'] ?: null, $form['email'] ?: null, $form['address'], $form['city'] ?: null,
             $form['district'] ?: null, $form['pincode'], $form['map_url'] ?: null, $logoPath,
             $form['discount_text'] ?: null, $form['discount_percent'] === '' ? null : $form['discount_percent'],
-            $form['tieup_start'] ?: null, $form['tieup_end'] ?: null, mb_substr($form['admin_note'], 0, 500) ?: null,
+            $form['tieup_start'] ?: null, $form['tieup_end'] ?: null,
         ];
-        $cols = 'business_name, category_id, subcategory_id, contact_person, contact_number, alt_contact, email,
+        $cols = 'business_name, category_id, subcategory_id, contact_person, contact_number, alternate_number, email,
                  address, city, district, pincode, map_url, logo_path, discount_text, discount_percent,
-                 tieup_start, tieup_end, admin_note';
+                 tieup_start, tieup_end';
 
         if ($isNew) {
-            $pdo->prepare("INSERT INTO service_providers ({$cols}, source) VALUES (" . str_repeat('?, ', 18) . "'admin')")
+            $pdo->prepare("INSERT INTO service_providers ({$cols}) VALUES (" . implode(', ', array_fill(0, count($vals), '?')) . ')')
                 ->execute($vals);
             $id = (int) $pdo->lastInsertId();
-            admin_audit($pdo, 'create_partner', 'service_providers', $id, $form['business_name'] . '.' . $dupNote);
+            admin_audit($pdo, 'create_partner', 'service_providers', $id, 'Added by admin: ' . $form['business_name'] . '.' . $dupNote);
             $msg = 'Tie-up saved as pending.';
             if ($publishNow) {
                 try {
@@ -133,16 +133,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Audit trail: record each changed field as old → new.
             $oldRow  = $p + category_names($pdo, $p['category_id'], $p['subcategory_id']);
             $newRow  = array_combine($colList, $vals) + category_names($pdo, $catId, $subId);
-            $changes = describe_changes($oldRow, $newRow, PARTNER_FIELD_LABELS);
+            [$before, $after] = changed_fields($oldRow, $newRow, PARTNER_FIELD_LABELS);
 
-            if ($changes === '') {
+            if (!$after) {
                 flash('info', 'No changes to save.');
             } else {
                 $vals[] = $id;
                 $pdo->prepare('UPDATE service_providers SET ' . implode(' = ?, ', $colList) . ' = ? WHERE id = ?')
                     ->execute($vals);
                 admin_audit($pdo, 'update_partner', 'service_providers', $id,
-                    $p['business_name'] . ' — ' . $changes . '.' . $dupNote);
+                    $p['business_name'] . '.' . $dupNote, $before, $after);
                 flash('success', 'Changes saved.');
             }
         }
@@ -150,11 +150,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+// business_categories tree: group (Healthcare / General Business) > category > subcategory.
 $categories = $pdo->query(
-    'SELECT id, name, cat_group, is_active FROM business_categories ORDER BY cat_group, sort_order, name'
+    'SELECT c.id, c.name, c.is_active, g.name AS group_name FROM business_categories c
+     JOIN business_categories g ON g.id = c.parent_id AND g.parent_id IS NULL
+     ORDER BY g.sort_order, c.sort_order, c.name'
 )->fetchAll();
 $subcats = $pdo->query(
-    'SELECT id, category_id, name, is_active FROM business_subcategories ORDER BY sort_order, name'
+    'SELECT s.id, s.parent_id, s.name, s.is_active FROM business_categories s
+     JOIN business_categories c ON c.id = s.parent_id
+     JOIN business_categories g ON g.id = c.parent_id AND g.parent_id IS NULL
+     ORDER BY s.sort_order, s.name'
 )->fetchAll();
 
 $pageTitle = $isNew ? 'Add tie-up partner' : 'Edit: ' . $p['business_name'];
@@ -177,30 +183,32 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
     <ul style="margin:.4rem 0 0 1.1rem;padding:0">
       <?php foreach ($dups as $d): ?>
         <li><a href="partner_edit.php?id=<?= (int) $d['id'] ?>" target="_blank" rel="noopener"><?= e(($d['asp_code'] ?: '#' . $d['id']) . ' – ' . $d['business_name']) ?></a>
-          · <?= e(trim(($d['city'] ?? '') . ' ' . $d['pincode'])) ?> · <?= e($d['contact_number']) ?> · <?= e(ucfirst($d['status'])) ?></li>
+          · <?= e(trim(($d['city'] ?? '') . ' ' . $d['pincode'])) ?> · <?= e($d['contact_number']) ?> · <?= e(ucfirst(partner_state($d))) ?></li>
       <?php endforeach; ?>
     </ul>
   </div>
 <?php endif; ?>
 
 <?php if (!$isNew):
+    $state = partner_state($p);
     [$visKey, $visLabel, $visReason] = partner_visibility($p);
     $returnUrl = 'partner_edit.php?id=' . (int) $p['id']; ?>
 <section class="card">
   <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:space-between">
     <div>
-      <?= $p['asp_code'] ? '<b>' . e($p['asp_code']) . '</b> · ' : '' ?>Status <?= status_badge($p['status']) ?>
+      <?= $p['asp_code'] ? '<b>' . e($p['asp_code']) . '</b> · ' : '' ?>Status <?= status_badge($state) ?>
       · Website <span class="badge badge-<?= e($visKey) ?>"><?= e($visLabel) ?></span>
       <?php if ($visReason): ?><span class="sub"><?= e($visReason) ?></span><?php endif; ?>
-      <span class="sub"><?= $p['source'] === 'application' ? 'Applied online' : 'Added by admin' ?> on <?= e(date('d M Y', strtotime($p['created_at']))) ?></span>
+      <span class="sub">Added on <?= e(date('d M Y', strtotime($p['application_date']))) ?></span>
+      <?php if ($state === 'rejected' && $p['rejection_reason']): ?><span class="sub">Reason: <?= e($p['rejection_reason']) ?></span><?php endif; ?>
     </div>
     <div class="actions">
       <?php
       $buttons = [];
-      foreach (PARTNER_TRANSITIONS as $act => [$from, $to]) {
-          if (in_array($p['status'], $from, true)) $buttons[] = $act;
+      foreach (PARTNER_TRANSITIONS as $act => [$from, $sets]) {
+          if (in_array($state, $from, true)) $buttons[] = $act;
       }
-      if ($p['status'] === 'approved') $buttons[] = (int) $p['is_published'] ? 'unpublish' : 'publish';
+      if ($state === 'approved') $buttons[] = (int) $p['is_published'] ? 'unpublish' : 'publish';
       $cls = ['approve' => 'btn-ok', 'reactivate' => 'btn-ok', 'publish' => 'btn-ok', 'reject' => 'btn-bad',
               'suspend' => 'btn-bad', 'cancel' => 'btn-bad', 'unpublish' => 'btn-light'];
       $labels = ['cancel' => 'Cancel tie-up', 'unpublish' => 'Hide from website', 'publish' => 'Show on website'];
@@ -234,7 +242,7 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
       <select id="category_id" name="category_id">
         <option value="">— Choose —</option>
         <?php $grp = null; foreach ($categories as $c):
-            if ($grp !== $c['cat_group']) { if ($grp) echo '</optgroup>'; $grp = $c['cat_group']; echo '<optgroup label="' . e(ucfirst($grp)) . '">'; } ?>
+            if ($grp !== $c['group_name']) { if ($grp) echo '</optgroup>'; $grp = $c['group_name']; echo '<optgroup label="' . e($grp) . '">'; } ?>
           <option value="<?= (int) $c['id'] ?>" <?= (int) $form['category_id'] === (int) $c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?><?= $c['is_active'] ? '' : ' (inactive)' ?></option>
         <?php endforeach; if ($grp) echo '</optgroup>'; ?>
       </select>
@@ -244,13 +252,13 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
       <select id="subcategory_id" name="subcategory_id">
         <option value="">— None —</option>
         <?php foreach ($subcats as $s): ?>
-          <option value="<?= (int) $s['id'] ?>" data-cat="<?= (int) $s['category_id'] ?>" <?= (int) $form['subcategory_id'] === (int) $s['id'] ? 'selected' : '' ?>><?= e($s['name']) ?><?= $s['is_active'] ? '' : ' (inactive)' ?></option>
+          <option value="<?= (int) $s['id'] ?>" data-cat="<?= (int) $s['parent_id'] ?>" <?= (int) $form['subcategory_id'] === (int) $s['id'] ? 'selected' : '' ?>><?= e($s['name']) ?><?= $s['is_active'] ? '' : ' (inactive)' ?></option>
         <?php endforeach; ?>
       </select>
     </div>
     <div class="full">
       <label for="logo">Photo / logo</label>
-      <input id="logo" name="logo" type="file" accept="image/jpeg,image/png,image/webp">
+      <input id="logo" name="logo" type="file" accept="image/jpeg,image/png,image/webp" data-preview="logo-preview">
       <p class="hint">JPG, PNG or WEBP, up to 2 MB.</p>
       <?php $logoUrl = partner_logo_url($p['logo_path'] ?? null); ?>
       <img id="logo-preview" class="thumb" style="width:96px;height:96px" alt="Logo preview" src="<?= e($logoUrl ?? '') ?>" <?= $logoUrl ? '' : 'hidden' ?>>
@@ -290,8 +298,8 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
       <input id="contact_number" name="contact_number" type="tel" inputmode="numeric" maxlength="10" required value="<?= $val('contact_number') ?>">
     </div>
     <div>
-      <label for="alt_contact">Alternate number</label>
-      <input id="alt_contact" name="alt_contact" type="tel" inputmode="numeric" maxlength="10" value="<?= $val('alt_contact') ?>">
+      <label for="alternate_number">Alternate number</label>
+      <input id="alternate_number" name="alternate_number" type="tel" inputmode="numeric" maxlength="10" value="<?= $val('alternate_number') ?>">
     </div>
     <div>
       <label for="email">Email</label>
@@ -325,10 +333,6 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
       <?php endif; ?>
     </div>
   </div>
-
-  <h2 style="margin-top:1.5rem">Internal</h2>
-  <label for="admin_note">Admin note (not shown publicly)</label>
-  <textarea id="admin_note" name="admin_note" maxlength="500"><?= $val('admin_note') ?></textarea>
 
   <?php if ($isNew): ?>
     <label class="check" style="margin-top:1rem"><input type="checkbox" name="publish_now" value="1" <?= ($_SERVER['REQUEST_METHOD'] !== 'POST' || isset($_POST['publish_now'])) ? 'checked' : '' ?>> Approve and publish on the website now</label>
