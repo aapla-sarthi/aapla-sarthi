@@ -112,22 +112,23 @@
   }
   if (searchForm) {
     updateSearchOptions(false);
-    if (groupSelect) groupSelect.addEventListener('change', function () { updateSearchOptions(true); });
-    if (searchCategory) searchCategory.addEventListener('change', function () { updateSearchOptions(true); });
-    var latInput = searchForm.querySelector('[name="lat"]');
-    var lngInput = searchForm.querySelector('[name="lng"]');
-    function updateLocationOptions() {
-      var valid = latInput && lngInput && latInput.value !== '' && lngInput.value !== '' && Number.isFinite(Number(latInput.value)) && Number(latInput.value) >= -90 && Number(latInput.value) <= 90 && Number(lngInput.value) >= -180 && Number(lngInput.value) <= 180;
-      var canCalculate = valid && searchForm.getAttribute('data-provider-coordinates') === '1';
-      var distance = searchForm.querySelector('[name="distance"]');
-      var sort = searchForm.querySelector('[name="sort"]');
-      if (distance) distance.disabled = !canCalculate;
-      if (sort) Array.prototype.forEach.call(sort.options, function (o) { if (o.value === 'nearest' || o.value === 'farthest') o.disabled = !canCalculate; });
-      var note = searchForm.querySelector('[data-origin-note]');
-      if (note) note.textContent = !valid ? 'Enter a valid latitude and longitude to enable distance filtering and nearest/farthest sorting. No location is inferred.' : (!canCalculate ? 'Your search coordinates are valid, but no provider coordinates have been recorded, so distance filtering and sorting are unavailable.' : 'Distances use recorded provider coordinates and your entered search coordinates.');
+    var searchTimer = null;
+    function submitSearch() {
+      if (searchForm.requestSubmit) searchForm.requestSubmit();
+      else HTMLFormElement.prototype.submit.call(searchForm);
     }
-    if (latInput) latInput.addEventListener('input', updateLocationOptions);
-    if (lngInput) lngInput.addEventListener('input', updateLocationOptions);
+    if (groupSelect) groupSelect.addEventListener('change', function () { updateSearchOptions(true); submitSearch(); });
+    if (searchCategory) searchCategory.addEventListener('change', function () { updateSearchOptions(true); submitSearch(); });
+    var searchSubcategory = searchForm.querySelector('[name="subcategory"]');
+    var sortSelect = searchForm.querySelector('[name="sort"]');
+    if (searchSubcategory) searchSubcategory.addEventListener('change', submitSearch);
+    if (sortSelect) sortSelect.addEventListener('change', submitSearch);
+    searchForm.querySelectorAll('[name="area"], [name="q"], [name="pincode"]').forEach(function (input) {
+      input.addEventListener('input', function () {
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(submitSearch, 450);
+      });
+    });
     searchForm.addEventListener('submit', function (event) {
       if (!window.fetch || !window.DOMParser) return;
       event.preventDefault();

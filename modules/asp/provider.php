@@ -30,6 +30,14 @@ if (!$provider) {
 }
 
 $pageTitle = $provider['business_name'];
+$addressParts = array_filter([
+    trim((string) ($provider['address'] ?? '')),
+    trim((string) ($provider['city'] ?? '')),
+    trim((string) ($provider['district'] ?? '')),
+    trim((string) ($provider['pincode'] ?? '')),
+], static fn($part) => $part !== '');
+$completeAddress = implode(', ', $addressParts);
+$mapUrl = 'https://www.google.com/maps/dir/?api=1&destination=' . rawurlencode($completeAddress);
 asp_render_public_top($pageTitle, 'search');
 ?>
 <p style="margin:0 0 1rem"><a href="index.php">← Back to Provider Search</a></p>
@@ -60,12 +68,10 @@ asp_render_public_top($pageTitle, 'search');
     </dd>
 
     <dt>Complete Address</dt>
-    <dd><?= e($provider['address']) ?></dd>
+    <dd><?= e($completeAddress ?: 'Address unavailable') ?></dd>
 
-    <?php if (!empty($provider['locality'])): ?>
-      <dt>Area / Locality</dt>
-      <dd><?= e($provider['locality']) ?></dd>
-    <?php endif; ?>
+    <?php if (!empty($provider['city'])): ?><dt>City / Town</dt><dd><?= e($provider['city']) ?></dd><?php endif; ?>
+    <?php if (!empty($provider['district'])): ?><dt>District</dt><dd><?= e($provider['district']) ?></dd><?php endif; ?>
 
     <dt>Pincode</dt>
     <dd><?= e($provider['pincode']) ?></dd>
@@ -75,6 +81,7 @@ asp_render_public_top($pageTitle, 'search');
       <dd><?= e(date('d M Y', strtotime((string) $provider['approved_at']))) ?></dd>
     <?php endif; ?>
   </dl>
+  <div class="asp-actions"><a class="asp-btn asp-btn-blue" href="<?= e($mapUrl) ?>" target="_blank" rel="noopener noreferrer">Google Maps directions</a></div>
 </article>
 <?php
 asp_render_public_bottom();

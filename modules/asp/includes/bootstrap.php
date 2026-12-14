@@ -5,10 +5,7 @@
  * Shared DB connection, secure session, CSRF protection, flash messages,
  * audit logging, and auth integration.
  *
- * Compatibility order:
- *   1. Central config/db.php and config/auth.php (when merged by Team G into main)
- *   2. modules/asp/config.local.php (git-ignored local overrides)
- *   3. XAMPP defaults (127.0.0.1 / root / empty password / aapla_sarthi)
+ * Uses Team G's shared database connection and authentication configuration.
  */
 declare(strict_types=1);
 
@@ -34,7 +31,7 @@ set_exception_handler(static function (Throwable $e): void {
 });
 
 /**
- * Loads local ASP config (support email, mail transport, optional DB fallback).
+ * Loads local ASP mail settings.
  */
 function asp_config(): array
 {
@@ -44,13 +41,6 @@ function asp_config(): array
     }
 
     $defaults = [
-        'db' => [
-            'host' => '127.0.0.1',
-            'port' => 3306,
-            'name' => 'aapla_sarthi',
-            'user' => 'root',
-            'pass' => '',
-        ],
         'mail' => [
             'support_email' => (string) (getenv('AAPLA_SUPPORT_EMAIL') ?: ''),
             'from_email'    => (string) (getenv('AAPLA_FROM_EMAIL') ?: 'no-reply@aaplasarthi.in'),
@@ -71,7 +61,6 @@ function asp_config(): array
     if (is_file($localFile)) {
         $local = (array) require $localFile;
         $loaded = [
-            'db'   => array_merge($defaults['db'], (array) ($local['db'] ?? [])),
             'mail' => array_merge($defaults['mail'], (array) ($local['mail'] ?? [])),
         ];
         if (!empty($local['mail']['smtp']) && is_array($local['mail']['smtp'])) {
@@ -96,18 +85,7 @@ if (function_exists('get_db_connection')) {
 }
 
 if (!isset($pdo) || !($pdo instanceof PDO)) {
-    $dbCfg = asp_config()['db'];
-    $dsn = sprintf(
-        'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-        $dbCfg['host'],
-        (int) $dbCfg['port'],
-        $dbCfg['name']
-    );
-    $pdo = new PDO($dsn, (string) $dbCfg['user'], (string) $dbCfg['pass'], [
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES   => false,
-    ]);
+    throw new RuntimeException('Team G shared database connection is unavailable.');
 }
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
@@ -263,16 +241,19 @@ function asp_audit(PDO $pdo, string $action, ?string $entityType = null, $entity
     try {
         $admin = current_asp_admin();
         $stmt = $pdo->prepare(
-            'INSERT INTO admin_activity_logs (admin_user_id, action, entity_type, entity_id, details, ip_address)
-             VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO audit_logs
+                (user_id, action, module, record_id, previous_values, new_values, ip_address, user_agent, request_method)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)'
         );
         $stmt->execute([
             isset($admin['id']) ? (int) $admin['id'] : null,
             $action,
             $entityType,
             $entityId === null ? null : (string) $entityId,
-            $details,
+            $details !== null ? json_encode(['details' => $details], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null,
             client_ip(),
+            substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
+            substr((string) ($_SERVER['REQUEST_METHOD'] ?? ''), 0, 10),
         ]);
     } catch (Throwable $e) {
         error_log('[aapla-asp] audit log skipped: ' . $e->getMessage());

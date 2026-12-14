@@ -22,6 +22,8 @@ $form = [
     'alt_contact'    => '',
     'email'          => '',
     'address'        => '',
+    'city'           => '',
+    'district'       => '',
     'pincode'        => '',
 ];
 $errors = [];
