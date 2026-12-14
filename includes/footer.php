@@ -1,227 +1,144 @@
-
 <?php
+/**
+ * Shared Site Footer (Team A)
+ *
+ * Design: Shubham's footer (royal blue, yellow headings, collapsible link groups).
+ * Included at the bottom of every page, after includes/header.php.
+ */
 
-// Initial footer content.
-// Database integration pending Team G's approved schema.
+require_once __DIR__ . '/i18n.php';
 
-$footerSections = [
+
+$basePath = isset($basePath) ? (string) $basePath : as_base_path();
+if ($basePath !== '' && substr($basePath, -1) !== '/') {
+    $basePath .= '/';
+}
+$L = isset($asLinks) && is_array($asLinks) ? $asLinks : [];
+$link = static function (string $key) use ($L, $basePath): string {
+    return $L[$key] ?? ($basePath . 'modules/home/index.php');
+};
+
+/*
+ * Social links. Real URLs will come from Team G's `social_links` table
+ * (Admin → Social Media). Until then, set the URLs here. Links left as ''
+ * show the icon but go nowhere until a URL is added.
+ */
+$socialLinks = [
+    ['name' => 'YouTube',   'icon' => 'youtube',   'url' => ''],
+    ['name' => 'Instagram', 'icon' => 'instagram', 'url' => ''],
+    ['name' => 'Facebook',  'icon' => 'facebook',  'url' => ''],
+    ['name' => 'LinkedIn',  'icon' => 'linkedin',  'url' => ''],
+    ['name' => 'X',         'icon' => 'x',         'url' => ''],
+    ['name' => 'WhatsApp',  'icon' => 'whatsapp',  'url' => 'https://wa.me/917400491393'],
+    ['name' => 'Telegram',  'icon' => 'telegram',  'url' => ''],
+];
+
+$socialIcons = [
+    'youtube'   => '<path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8zM9.7 15.1V8.9l5.8 3.1-5.8 3.1z"/>',
+    'instagram' => '<path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4zM17.3 5.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zM12 2.2c2.7 0 3 0 4 .1 1 0 1.6.2 2 .4.5.2.9.4 1.3.8.4.4.6.8.8 1.3.1.4.3 1 .4 2 0 1 .1 1.3.1 4s0 3-.1 4c0 1-.2 1.6-.4 2-.2.5-.4.9-.8 1.3-.4.4-.8.6-1.3.8-.4.1-1 .3-2 .4-1 0-1.3.1-4 .1s-3 0-4-.1c-1 0-1.6-.2-2-.4a3.6 3.6 0 0 1-1.3-.8 3.6 3.6 0 0 1-.8-1.3c-.1-.4-.3-1-.4-2 0-1-.1-1.3-.1-4s0-3 .1-4c0-1 .2-1.6.4-2 .2-.5.4-.9.8-1.3.4-.4.8-.6 1.3-.8.4-.1 1-.3 2-.4 1 0 1.3-.1 4-.1z"/>',
+    'facebook'  => '<path d="M14 8.5V6.6c0-.9.6-1.1 1-1.1h2.6V1.6L14 1.5c-4 0-4.9 3-4.9 4.9v2.1H6.8v4H9.1V22.5H14V12.5h3.3l.4-4H14z"/>',
+    'linkedin'  => '<path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.5h4v12H3v-12zm7 0h3.8v1.7h.1c.5-1 1.8-2 3.8-2 4 0 4.8 2.6 4.8 6.1v6.2h-4v-5.5c0-1.3 0-3-1.8-3-1.9 0-2.2 1.4-2.2 2.9v5.6h-4v-12z"/>',
+    'x'         => '<path d="M17.8 2.5h3.3l-7.2 8.2 8.5 10.8h-6.6l-5.2-6.6-5.9 6.6H1.4l7.7-8.8L1 2.5h6.8l4.7 6.1 5.3-6.1zm-1.2 17h1.8L7.5 4.4H5.5l11.1 15.1z"/>',
+    'whatsapp'  => '<path d="M17.5 14.4c-.3-.1-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.1-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.4-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.1.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.2-.3-.3-.6-.4zM12 21.8c-1.8 0-3.5-.5-5-1.4l-.4-.2-3.7 1 1-3.6-.2-.4a9.8 9.8 0 1 1 8.3 4.6zm0-21.6A11.8 11.8 0 0 0 1.9 18L.2 23.8l6-1.6A11.8 11.8 0 1 0 12 .2z"/>',
+    'telegram'  => '<path d="M22 3.3 2.6 10.8c-1.3.5-1.3 1.3-.2 1.6l5 1.6 1.9 5.9c.2.6.5.8 1 .8.4 0 .6-.2.9-.4l2.4-2.3 5 3.7c.9.5 1.6.2 1.8-.9l3.3-15.4c.3-1.4-.5-2-1.7-1.5zm-3.4 4-9.4 8.5-.4 4-1.8-5.8 11-6.9c.5-.3.9-.1.6.2z"/>',
+];
+
+$footerGroups = [
     'Quick Links' => [
-        'Home',
-        'About Us',
-        'Our Vision & Mission',
-        'Our Services',
-        'Contact Us'
+        ['Home', 'home'], ['About Us', 'about'], ['Our Vision & Mission', 'about'],
+        ['Our Services', 'cards'], ['Contact Us', 'contact'],
     ],
-
     'Our Cards' => [
-        'Aapla Sarthi Health Card',
-        'Aapla Sarthi Gold Card',
-        'Health Card Benefits',
-        'Gold Card Benefits',
-        'Member Registration',
-        'Card Activation Information',
-        'Card Renewal Information'
+        ['Aapla Sarthi Health Card', 'health_card'], ['Aapla Sarthi Gold Card', 'gold_card'],
+        ['Free Health Awareness Registration', 'free_reg'], ['Member Registration', 'cards'],
+        ['Card Activation Information', 'help'], ['Card Renewal Information', 'help'],
     ],
-
     'Our Network' => [
-        'Find Authorised Service Providers',
-        'Search by Business Category',
-        'Search by Pincode',
-        'Become an Authorised Service Provider (ASP)',
-        'Authorised Vendor Registration',
-        'Become a Distributor'
+        ['Find Authorised Service Providers', 'providers'], ['Search by Business Category', 'providers'],
+        ['Search by Pincode', 'providers'], ['Become an Authorised Service Provider (ASP)', 'asp_apply'],
+        ['Authorised Vendor Registration', 'vendor_reg'], ['Become a Distributor', 'dist_reg'],
     ],
-
     'User Login & Dashboards' => [
-        'Member Login',
-        'Authorised Vendor Login',
-        'Distributor Login',
-        'Authorised Service Provider Login'
+        ['Member Login', 'login'], ['Authorised Vendor Login', 'login'],
+        ['Distributor Login', 'login'], ['Authorised Service Provider Login', 'login'],
     ],
-
     'Help & Customer Support' => [
-        'Frequently Asked Questions (FAQs)',
-        'Help & Tutorials',
-        'How to Register',
-        'How to Download Digital Card',
-        'How to Use Health Card',
-        'How to Use Gold Card',
-        'How to Find Service Providers',
-        'How to Enter Discount Details',
-        'Contact Support'
+        ['Frequently Asked Questions (FAQs)', 'help'], ['Help & Tutorials', 'help'],
+        ['How to Register', 'help'], ['How to Download Digital Card', 'help'],
+        ['How to Use Health Card', 'help'], ['How to Use Gold Card', 'help'],
+        ['How to Find Service Providers', 'help'], ['How to Enter Discount Details', 'help'],
+        ['Contact Support', 'contact'],
     ],
-
     'Legal Information' => [
-        'Terms & Conditions',
-        'Privacy Policy',
-        'Refund & Cancellation Policy',
-        'Disclaimer',
-        'Data Protection & User Consent Policy'
-    ]
+        ['Terms & Conditions', 'help'], ['Privacy Policy', 'help'],
+        ['Refund & Cancellation Policy', 'help'], ['Disclaimer', 'help'],
+        ['Data Protection & User Consent Policy', 'help'],
+    ],
 ];
-
-// Social media icons
-$socialMedia = [
-    'YouTube'   => 'youtube.svg',
-    'Instagram' => 'instagram.svg',
-    'Facebook'  => 'facebook.svg',
-    'LinkedIn'  => 'linkedin.svg',
-    'X'         => 'x.svg',
-    'WhatsApp'  => 'whatsapp.svg',
-    'Telegram'  => 'telegram.svg'
-];
-
 ?>
+</main>
 
-<footer class="site-footer">
-
-    <!-- Brand Information -->
-
-    <div class="footer-brand">
-
-        <img
-    src="/assets/images/aapla-sarthi-logo.webp"
-    alt="Aapla Sarthi Logo"
-    class="footer-logo"
-    width="85"
-    height="85"
-    
-    >
-        <h2>AAPLA SARTHI</h2>
-
-        <p class="footer-tagline">
-            One Card, Multiple Benefits
-        </p>
-
-        <p>Har Kadam Aapke Saath</p>
-
-        <p class="footer-intro">
-            Aapla Sarthi is a platform designed to connect
-            members with authorised vendors and service
-            providers, helping people access healthcare
-            and everyday business discounts through one
-            convenient platform.
-        </p>
-
-    </div>
-
-
-    <!-- Footer Navigation Sections -->
-
-    <div class="footer-container">
-
-        <?php foreach ($footerSections as $heading => $links): ?>
-
-            <details class="footer-section" open>
-
-                <summary>
-                    <?= htmlspecialchars($heading, ENT_QUOTES, 'UTF-8') ?>
-                </summary>
-
-                <ul>
-
-                    <?php foreach ($links as $label): ?>
-
-                        <li>
-                            <span>
-                                <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
-                            </span>
-                        </li>
-
-                    <?php endforeach; ?>
-
-                </ul>
-
-            </details>
-
-        <?php endforeach; ?>
-
-    </div>
-
-
-    <!-- Contact and Social Media Information -->
-
-    <div class="footer-information">
-
-        <!-- Contact Information -->
-
-        <div class="footer-contact">
-
-            <h3>Contact Us</h3>
-
-            <p>AAPLA SARTHI</p>
-
-            <p>
-                Phone:
-                <a href="tel:+917400491393">
-                    +91 7400491393
-                </a>
+<footer class="site-footer" id="contact">
+    <div class="container">
+        <div class="footer-brand">
+            <img src="<?php echo as_e($basePath); ?>assets/images/logo.png" alt="Aapla Sarthi logo" class="footer-logo" width="88" height="88" loading="lazy">
+            <div>
+                <h2 class="footer-title">AAPLA SARTHI</h2>
+                <p class="footer-tagline"><?php echo as_e(t('tagline_1')); ?></p>
+                <p class="footer-tagline-2"><?php echo as_e(t('tagline_2')); ?></p>
+            </div>
+            <p class="footer-about">
+                Aapla Sarthi is a platform designed to connect members with authorised vendors and service
+                providers, helping people access healthcare and everyday business discounts through one
+                convenient platform.
             </p>
-
-            <p>
-                Email:
-                <a href="mailto:aaplasarthi@gmail.com">
-                    aaplasarthi@gmail.com
-                </a>
-            </p>
-
-            <p>
-                Support:
-                <a href="mailto:support.aaplasarthi@gmail.com">
-                    support.aaplasarthi@gmail.com
-                </a>
-            </p>
-
-            <!-- Official address pending confirmation -->
-
         </div>
 
+        <div class="footer-grid">
+            <?php foreach ($footerGroups as $heading => $items): ?>
+                <details class="footer-group" open>
+                    <summary class="footer-heading"><?php echo as_e($heading); ?></summary>
+                    <ul class="footer-links">
+                        <?php foreach ($items as [$label, $key]): ?>
+                            <li><a href="<?php echo as_e($link($key)); ?>"><?php echo as_e($label); ?></a></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </details>
+            <?php endforeach; ?>
+        </div>
 
-        <!-- Social Media Icons -->
-
-        <div class="footer-social">
-
-            <h3>Follow Us</h3>
-
-            <div class="footer-social-links">
-
-                <?php foreach ($socialMedia as $name => $icon): ?>
-
-                    <span class="footer-social-icon"
-                          title="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>">
-
-                        <img
-                            src="/assets/icons/<?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>"
-                            alt="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"
-                            width="22"
-                            height="22"
-                        >
-
-                    </span>
-
-                <?php endforeach; ?>
-
+        <div class="footer-contact-row">
+            <div class="footer-contact">
+                <h3 class="footer-heading-static">Contact Us</h3>
+                <p>AAPLA SARTHI</p>
+                <p>Phone: <a href="tel:+917400491393">+91 7400491393</a></p>
+                <p>Email: <a href="mailto:aaplasarthi@gmail.com">aaplasarthi@gmail.com</a></p>
+                <p>Support: <a href="mailto:support.aaplasarthi@gmail.com">support.aaplasarthi@gmail.com</a></p>
             </div>
 
+            <div class="footer-social">
+                <h3 class="footer-heading-static">Follow Us</h3>
+                <ul class="social-list">
+                    <?php foreach ($socialLinks as $s): ?>
+                        <?php $hasUrl = $s['url'] !== ''; ?>
+                        <li>
+                            <a href="<?php echo as_e($hasUrl ? $s['url'] : '#'); ?>" class="social-btn"<?php echo $hasUrl ? ' target="_blank" rel="noopener noreferrer"' : ' data-pending="true"'; ?> aria-label="<?php echo as_e($s['name']); ?>">
+                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><?php echo $socialIcons[$s['icon']]; ?></svg>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
         </div>
-
     </div>
-
-
-    <!-- Copyright Section -->
 
     <div class="footer-bottom">
-
-        <p>
-            &copy; <?= date('Y') ?> Aapla Sarthi.
-            All Rights Reserved.
-        </p>
-
-        <p>
-            One Card, Multiple Benefits |
-            Har Kadam Aapke Saath
-        </p>
-
+        <div class="container">
+            <p>&copy; <?php echo date('Y'); ?> Aapla Sarthi. All Rights Reserved.</p>
+            <p><?php echo as_e(t('tagline_1')); ?> | <?php echo as_e(t('tagline_2')); ?></p>
+        </div>
     </div>
-
 </footer>
+<script src="<?php echo as_e($basePath); ?>assets/js/main.js"></script>
+</body>
+</html>

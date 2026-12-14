@@ -1,0 +1,790 @@
+-- Aapla Sarthi central database schema
+-- Compatible with XAMPP (MariaDB) and MySQL Workbench (MySQL 8.0+/9.x)
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- Local setup
+CREATE DATABASE IF NOT EXISTS aapla_sarthi
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+USE aapla_sarthi;
+
+CREATE TABLE IF NOT EXISTS roles (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(30) NOT NULL UNIQUE,
+  display_name VARCHAR(60) NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NULL,
+  mobile VARCHAR(20) NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  status ENUM('pending','active','inactive','rejected','blocked') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_users_email (email),
+  UNIQUE KEY uk_users_mobile (mobile)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id BIGINT UNSIGNED NOT NULL,
+  role_id BIGINT UNSIGNED NOT NULL,
+  assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, role_id),
+  CONSTRAINT fk_user_roles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS distributors (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL UNIQUE,
+  distributor_code VARCHAR(30) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  mobile VARCHAR(20) NOT NULL,
+  email VARCHAR(190) NULL,
+  address TEXT NULL,
+  pincode VARCHAR(10) NULL,
+  approval_status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  activation_status ENUM('inactive','active','blocked') NOT NULL DEFAULT 'inactive',
+  registered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  approved_at DATETIME NULL,
+  approved_by BIGINT UNSIGNED NULL,
+  rejection_reason TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_distributors_mobile (mobile),
+  INDEX idx_distributors_status (approval_status, activation_status),
+  CONSTRAINT fk_distributors_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_distributors_approved_by FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS vendors (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL UNIQUE,
+  distributor_id BIGINT UNSIGNED NULL,
+  vendor_code VARCHAR(30) NOT NULL UNIQUE,
+  business_name VARCHAR(200) NOT NULL,
+  business_category VARCHAR(150) NULL,
+  contact_person VARCHAR(150) NOT NULL,
+  contact_number VARCHAR(20) NOT NULL,
+  alternate_number VARCHAR(20) NULL,
+  address TEXT NOT NULL,
+  pincode VARCHAR(10) NOT NULL,
+  email VARCHAR(190) NULL,
+  application_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  approval_status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  activation_status ENUM('inactive','active','blocked') NOT NULL DEFAULT 'inactive',
+  approved_at DATETIME NULL,
+  approved_by BIGINT UNSIGNED NULL,
+  rejection_reason TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_vendors_distributor (distributor_id),
+  INDEX idx_vendors_search (business_name, pincode),
+  INDEX idx_vendors_status (approval_status, activation_status),
+  CONSTRAINT fk_vendors_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_vendors_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_vendors_approved_by FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS business_categories (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  parent_id BIGINT UNSIGNED NULL,
+  name VARCHAR(150) NOT NULL,
+  description TEXT NULL,
+  sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_categories_parent_name (parent_id, name),
+  INDEX idx_categories_active_sort (is_active, sort_order),
+  CONSTRAINT fk_categories_parent FOREIGN KEY (parent_id) REFERENCES business_categories(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS service_providers (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL UNIQUE,
+  asp_code VARCHAR(30) NULL UNIQUE,
+  business_name VARCHAR(200) NOT NULL,
+  category_id BIGINT UNSIGNED NULL,
+  subcategory_id BIGINT UNSIGNED NULL,
+  contact_person VARCHAR(150) NOT NULL,
+  contact_number VARCHAR(20) NOT NULL,
+  alternate_number VARCHAR(20) NULL,
+  address TEXT NOT NULL,
+  pincode VARCHAR(10) NOT NULL,
+  email VARCHAR(190) NULL,
+  -- Tie-up listing details (Admin Dashboard: client tie-up requirements)
+  city VARCHAR(100) NULL,
+  district VARCHAR(100) NULL,
+  map_url VARCHAR(500) NULL,
+  logo_path VARCHAR(500) NULL,
+  discount_text VARCHAR(255) NULL,
+  discount_percent DECIMAL(5,2) NULL,
+  tieup_start DATE NULL,
+  tieup_end DATE NULL,
+  is_published BOOLEAN NOT NULL DEFAULT FALSE,
+  application_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  approval_status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  activation_status ENUM('inactive','active','blocked') NOT NULL DEFAULT 'inactive',
+  approved_at DATETIME NULL,
+  approved_by BIGINT UNSIGNED NULL,
+  rejection_reason TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_asp_search (approval_status, activation_status, pincode, business_name),
+  INDEX idx_asp_category (category_id, subcategory_id),
+  INDEX idx_asp_location (city, district),
+  INDEX idx_asp_tieup_end (tieup_end),
+  CONSTRAINT fk_asp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_asp_category FOREIGN KEY (category_id) REFERENCES business_categories(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_asp_subcategory FOREIGN KEY (subcategory_id) REFERENCES business_categories(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_asp_approved_by FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Public tie-up listing (Admin Dashboard: client tie-up requirements).
+-- Only approved, active, published partners inside their tie-up dates appear,
+-- so expired, cancelled or blocked tie-ups are hidden automatically.
+-- Public ASP search / partner profile pages should read from this view.
+CREATE OR REPLACE VIEW public_partners AS
+SELECT sp.id, sp.asp_code, sp.business_name,
+       sp.category_id, c.name AS category_name,
+       sp.subcategory_id, sc.name AS subcategory_name,
+       sp.contact_number, sp.address, sp.city, sp.district, sp.pincode,
+       sp.map_url, sp.logo_path, sp.discount_text, sp.discount_percent,
+       sp.tieup_start, sp.tieup_end, sp.approved_at
+FROM service_providers sp
+LEFT JOIN business_categories c  ON c.id  = sp.category_id
+LEFT JOIN business_categories sc ON sc.id = sp.subcategory_id
+WHERE sp.approval_status = 'approved'
+  AND sp.activation_status = 'active'
+  AND sp.is_published = TRUE
+  AND (sp.tieup_start IS NULL OR sp.tieup_start <= CURDATE())
+  AND (sp.tieup_end IS NULL OR sp.tieup_end >= CURDATE());
+
+CREATE TABLE IF NOT EXISTS members (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL UNIQUE,
+  member_code VARCHAR(40) NOT NULL UNIQUE,
+  vendor_id BIGINT UNSIGNED NULL,
+  distributor_id BIGINT UNSIGNED NULL,
+  full_name VARCHAR(200) NOT NULL,
+  date_of_birth DATE NULL,
+  gender ENUM('male','female','other','prefer_not_to_say') NULL,
+  mobile VARCHAR(20) NOT NULL,
+  alternate_mobile VARCHAR(20) NULL,
+  email VARCHAR(190) NULL,
+  address TEXT NOT NULL,
+  landmark VARCHAR(150) NULL,
+  district VARCHAR(100) NULL,
+  pincode VARCHAR(10) NOT NULL,
+  photograph_path VARCHAR(500) NULL,
+  registration_type ENUM('self','vendor','health_awareness') NOT NULL DEFAULT 'self',
+  status ENUM('pending','approved','active','inactive','rejected','blocked') NOT NULL DEFAULT 'pending',
+  terms_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+  terms_accepted_at DATETIME NULL,
+  registered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_members_mobile (mobile),
+  INDEX idx_members_vendor (vendor_id),
+  INDEX idx_members_distributor (distributor_id),
+  INDEX idx_members_pincode (pincode),
+  INDEX idx_members_status (status),
+  CONSTRAINT fk_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_members_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_members_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS member_identification_documents (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  member_id BIGINT UNSIGNED NOT NULL,
+  document_type ENUM('birth_certificate','aadhaar','pan','election_card','ration_card','domicile','marriage_certificate','other') NOT NULL,
+  document_reference VARCHAR(255) NULL,
+  file_path VARCHAR(500) NULL,
+  verified_status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
+  verified_at DATETIME NULL,
+  verified_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_member_documents_member (member_id),
+  INDEX idx_member_documents_status (verified_status),
+  CONSTRAINT fk_member_documents_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_member_documents_verifier FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS member_registrations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  member_id BIGINT UNSIGNED NOT NULL,
+  vendor_id BIGINT UNSIGNED NULL,
+  distributor_id BIGINT UNSIGNED NULL,
+  registration_type ENUM('self','vendor','health_awareness') NOT NULL,
+  card_type ENUM('none','health','gold') NOT NULL,
+  status ENUM('pending','successful','failed','cancelled','refunded') NOT NULL DEFAULT 'pending',
+  amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  registration_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  activation_date DATETIME NULL,
+  expiry_date DATE NULL,
+  terms_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_registrations_member (member_id),
+  INDEX idx_registrations_vendor (vendor_id),
+  INDEX idx_registrations_distributor (distributor_id),
+  INDEX idx_registrations_status_date (status, registration_date),
+  CONSTRAINT chk_registration_amount CHECK (amount >= 0),
+  CONSTRAINT fk_registrations_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_registrations_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_registrations_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS member_cards (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  registration_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  member_id BIGINT UNSIGNED NOT NULL,
+  card_type ENUM('health','gold') NOT NULL,
+  card_number VARCHAR(40) NOT NULL UNIQUE,
+  verification_token VARCHAR(128) NOT NULL UNIQUE,
+  qr_code_path VARCHAR(500) NULL,
+  pdf_path VARCHAR(500) NULL,
+  generation_status ENUM('pending','generated','failed') NOT NULL DEFAULT 'pending',
+  status ENUM('pending','inactive','active','expired','blocked','cancelled') NOT NULL DEFAULT 'pending',
+  registration_date DATETIME NOT NULL,
+  payment_date DATETIME NULL,
+  activation_date DATETIME NULL,
+  expiry_date DATE NULL,
+  generated_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_member_card_type (member_id, card_type),
+  INDEX idx_cards_status_activation (status, activation_date),
+  INDEX idx_cards_expiry (expiry_date),
+  CONSTRAINT chk_card_prefix CHECK (
+    (card_type = 'health' AND card_number LIKE 'H%')
+    OR
+    (card_type = 'gold' AND card_number LIKE 'G%')
+  ),
+  CONSTRAINT fk_member_cards_registration FOREIGN KEY (registration_id) REFERENCES member_registrations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_member_cards_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS card_renewals (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  card_id BIGINT UNSIGNED NOT NULL,
+  registration_id BIGINT UNSIGNED NULL,
+  old_expiry_date DATE NULL,
+  new_expiry_date DATE NULL,
+  renewal_status ENUM('pending','successful','failed','cancelled') NOT NULL DEFAULT 'pending',
+  renewed_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_card_renewals_card (card_id),
+  INDEX idx_card_renewals_status (renewal_status),
+  CONSTRAINT fk_card_renewals_card FOREIGN KEY (card_id) REFERENCES member_cards(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_card_renewals_registration FOREIGN KEY (registration_id) REFERENCES member_registrations(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS health_awareness_registrations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  member_id BIGINT UNSIGNED NULL,
+  survey_code VARCHAR(40) NOT NULL UNIQUE,
+  executive_code VARCHAR(40) NULL,
+  registration_category VARCHAR(100) NULL,
+  full_name VARCHAR(200) NOT NULL,
+  date_of_birth DATE NULL,
+  is_minor BOOLEAN NOT NULL DEFAULT FALSE,
+  guardian_details JSON NULL,
+  mobile VARCHAR(20) NOT NULL,
+  alternate_mobile VARCHAR(20) NULL,
+  short_address TEXT NULL,
+  qualification VARCHAR(100) NULL,
+  employment_status VARCHAR(100) NULL,
+  vehicle VARCHAR(100) NULL,
+  submitted_details JSON NULL,
+  card_pdf_path VARCHAR(500) NULL,
+  status ENUM('submitted','processed','cancelled') NOT NULL DEFAULT 'submitted',
+  registered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_awareness_mobile (mobile),
+  INDEX idx_awareness_status_date (status, registered_at),
+  CONSTRAINT fk_awareness_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  registration_id BIGINT UNSIGNED NOT NULL,
+  member_id BIGINT UNSIGNED NULL,
+  gateway VARCHAR(50) NULL,
+  gateway_order_id VARCHAR(100) NULL,
+  gateway_transaction_id VARCHAR(100) NULL UNIQUE,
+  amount DECIMAL(12,2) NOT NULL,
+  payment_method VARCHAR(50) NULL,
+  status ENUM('pending','successful','failed','cancelled','refunded','partially_refunded') NOT NULL DEFAULT 'pending',
+  verification_status ENUM('unverified','verified','failed') NOT NULL DEFAULT 'unverified',
+  payment_date DATETIME NULL,
+  verification_date DATETIME NULL,
+  refund_status ENUM('none','requested','pending','completed','failed') NOT NULL DEFAULT 'none',
+  refunded_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_payments_registration (registration_id),
+  INDEX idx_payments_member_status (member_id, status),
+  INDEX idx_payments_date_status (payment_date, status),
+  CONSTRAINT chk_payments_amount CHECK (amount >= 0),
+  CONSTRAINT chk_payments_refunded_amount CHECK (refunded_amount >= 0 AND refunded_amount <= amount),
+  CONSTRAINT fk_payments_registration FOREIGN KEY (registration_id) REFERENCES member_registrations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_payments_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payment_refunds (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  payment_id BIGINT UNSIGNED NOT NULL,
+  gateway_refund_id VARCHAR(100) NULL UNIQUE,
+  amount DECIMAL(12,2) NOT NULL,
+  status ENUM('pending','completed','failed','cancelled') NOT NULL DEFAULT 'pending',
+  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  processed_at DATETIME NULL,
+  reason TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_payment_refunds_payment_status (payment_id, status),
+  CONSTRAINT chk_payment_refunds_amount CHECK (amount > 0),
+  CONSTRAINT fk_payment_refunds_payment FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_purchases (
+  purchase_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_reference VARCHAR(100) NOT NULL UNIQUE,
+  member_id BIGINT UNSIGNED NULL,
+  asp_id BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_discount_purchases_member (member_id),
+  INDEX idx_discount_purchases_asp (asp_id),
+  CONSTRAINT chk_discount_purchase_party CHECK (member_id IS NOT NULL OR asp_id IS NOT NULL),
+  CONSTRAINT fk_discount_purchases_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discount_purchases_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_transactions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_id BIGINT UNSIGNED NOT NULL,
+  reference_id VARCHAR(100) NOT NULL UNIQUE,
+  form_token VARCHAR(128) NOT NULL UNIQUE,
+  invoice_number VARCHAR(100) NULL,
+  entry_mode ENUM('member','ASP') NOT NULL,
+  entered_by BIGINT UNSIGNED NOT NULL,
+  member_id BIGINT UNSIGNED NULL,
+  asp_id BIGINT UNSIGNED NULL,
+  bill_amount DECIMAL(12,2) NOT NULL,
+  discount_amount DECIMAL(12,2) NOT NULL,
+  payable_amount DECIMAL(12,2) NOT NULL,
+  discount_percent DECIMAL(7,2) NOT NULL,
+  status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
+  verified_by BIGINT UNSIGNED NULL,
+  verified_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_purchase_entry_mode (purchase_id, entry_mode),
+  INDEX idx_discounts_member_status (member_id, status),
+  INDEX idx_discounts_asp_status (asp_id, status),
+  INDEX idx_discounts_entered_by (entered_by),
+  INDEX idx_discounts_created (created_at),
+  CONSTRAINT chk_discount_bill CHECK (bill_amount > 0),
+  CONSTRAINT chk_discount_amount CHECK (discount_amount >= 0 AND discount_amount <= bill_amount),
+  CONSTRAINT chk_discount_payable CHECK (payable_amount = bill_amount - discount_amount),
+  CONSTRAINT chk_discount_percent CHECK (discount_percent = ROUND(discount_amount * 100 / bill_amount, 2)),
+  CONSTRAINT chk_discount_entry CHECK (
+    (entry_mode = 'member' AND member_id IS NOT NULL AND asp_id IS NULL)
+    OR
+    (entry_mode = 'ASP' AND asp_id IS NOT NULL AND member_id IS NULL)
+  ),
+  CONSTRAINT fk_discounts_entered_by FOREIGN KEY (entered_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discounts_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_discounts_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_submission_reminders (
+  reminder_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_id BIGINT UNSIGNED NOT NULL,
+  recipient_type ENUM('member','ASP') NOT NULL,
+  reminder_status ENUM('pending','sent','failed','paused') NOT NULL DEFAULT 'pending',
+  reminder_count INT UNSIGNED NOT NULL DEFAULT 0,
+  last_reminder_sent_at DATETIME NULL,
+  next_reminder_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_reminder_purchase_recipient (purchase_id, recipient_type),
+  INDEX idx_discount_reminders_due (reminder_status, next_reminder_at),
+  CONSTRAINT fk_discount_reminders_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_submission_reminder_attempts (
+  attempt_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  reminder_id BIGINT UNSIGNED NOT NULL,
+  attempt_number INT UNSIGNED NOT NULL,
+  attempt_status ENUM('sent','failed') NOT NULL,
+  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_reminder_attempt_number (reminder_id, attempt_number),
+  INDEX idx_discount_reminder_attempts_date (reminder_id, attempted_at),
+  CONSTRAINT fk_discount_reminder_attempts_reminder FOREIGN KEY (reminder_id) REFERENCES discount_submission_reminders(reminder_id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS commission_rules (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  recipient_type ENUM('distributor','vendor') NOT NULL,
+  transaction_type ENUM('vendor_registration','member_registration','discount') NOT NULL,
+  commission_percent DECIMAL(5,2) NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  effective_from DATE NOT NULL,
+  effective_to DATE NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_commission_rule (recipient_type, transaction_type, effective_from),
+  CONSTRAINT chk_commission_percent CHECK (commission_percent >= 0 AND commission_percent <= 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS commission_ledger (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  recipient_type ENUM('distributor','vendor') NOT NULL,
+  distributor_id BIGINT UNSIGNED NULL,
+  vendor_id BIGINT UNSIGNED NULL,
+  source_type ENUM('vendor_registration','member_registration','discount','payment') NOT NULL,
+  source_registration_id BIGINT UNSIGNED NULL,
+  source_payment_id BIGINT UNSIGNED NULL,
+  source_discount_id BIGINT UNSIGNED NULL,
+  commission_rule_id BIGINT UNSIGNED NULL,
+  commission_key VARCHAR(255) NULL UNIQUE,
+  commission_percent DECIMAL(5,2) NOT NULL,
+  commissionable_amount DECIMAL(12,2) NOT NULL,
+  commission_amount DECIMAL(12,2) NOT NULL,
+  status ENUM('pending','approved','paid','cancelled') NOT NULL DEFAULT 'pending',
+  payment_status ENUM('pending','paid','partially_paid','cancelled') NOT NULL DEFAULT 'pending',
+  calculation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  pending_amount DECIMAL(12,2) NOT NULL,
+  payment_reference VARCHAR(100) NULL,
+  calculated_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_commissions_recipient_status (recipient_type, status),
+  INDEX idx_commissions_distributor (distributor_id),
+  INDEX idx_commissions_vendor (vendor_id),
+  INDEX idx_commissions_date_status (calculation_date, payment_status),
+  CONSTRAINT chk_commission_recipient CHECK (
+    (recipient_type = 'distributor' AND distributor_id IS NOT NULL AND vendor_id IS NULL)
+    OR
+    (recipient_type = 'vendor' AND vendor_id IS NOT NULL AND distributor_id IS NULL)
+  ),
+  CONSTRAINT chk_commission_amounts CHECK (
+    commissionable_amount >= 0
+    AND commission_amount >= 0
+    AND paid_amount >= 0
+    AND pending_amount = commission_amount - paid_amount
+  ),
+  CONSTRAINT fk_commissions_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_commissions_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_commissions_registration FOREIGN KEY (source_registration_id) REFERENCES member_registrations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_commissions_payment FOREIGN KEY (source_payment_id) REFERENCES payments(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_commissions_discount FOREIGN KEY (source_discount_id) REFERENCES discount_transactions(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_commissions_rule FOREIGN KEY (commission_rule_id) REFERENCES commission_rules(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_commissions_calculated_by FOREIGN KEY (calculated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS commission_payouts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  commission_id BIGINT UNSIGNED NOT NULL,
+  payout_amount DECIMAL(12,2) NOT NULL,
+  payout_status ENUM('pending','processing','paid','failed','cancelled') NOT NULL DEFAULT 'pending',
+  payout_reference VARCHAR(100) NULL,
+  payout_date DATETIME NULL,
+  processed_by BIGINT UNSIGNED NULL,
+  notes TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_payouts_commission_status (commission_id, payout_status),
+  CONSTRAINT chk_payout_amount CHECK (payout_amount > 0),
+  CONSTRAINT fk_payouts_commission FOREIGN KEY (commission_id) REFERENCES commission_ledger(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_payouts_processor FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS banners (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  image_path VARCHAR(500) NOT NULL,
+  button_text VARCHAR(100) NULL,
+  destination_url VARCHAR(500) NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  start_date DATETIME NULL,
+  end_date DATETIME NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_banners_schedule (is_active, start_date, end_date, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS advertisements (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  image_path VARCHAR(500) NOT NULL,
+  destination_url VARCHAR(500) NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  start_date DATETIME NULL,
+  end_date DATETIME NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  sliding_interval_seconds INT UNSIGNED NOT NULL DEFAULT 5,
+  click_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_advertisements_schedule (is_active, start_date, end_date, display_order),
+  CONSTRAINT chk_ad_interval CHECK (sliding_interval_seconds > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS advertisement_locations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(80) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS advertisement_location_map (
+  advertisement_id BIGINT UNSIGNED NOT NULL,
+  location_id BIGINT UNSIGNED NOT NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (advertisement_id, location_id),
+  INDEX idx_ad_location_order (location_id, is_active, display_order),
+  CONSTRAINT fk_ad_map_ad FOREIGN KEY (advertisement_id) REFERENCES advertisements(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_ad_map_location FOREIGN KEY (location_id) REFERENCES advertisement_locations(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS social_links (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  platform VARCHAR(50) NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  icon_identifier VARCHAR(100) NULL,
+  display_location VARCHAR(100) NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_social_location_platform (platform, display_location),
+  INDEX idx_social_active_order (is_active, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS languages (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(10) NOT NULL UNIQUE,
+  name VARCHAR(100) NOT NULL,
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS translations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  language_id BIGINT UNSIGNED NOT NULL,
+  translation_key VARCHAR(150) NOT NULL,
+  translation_value TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_translation (language_id, translation_key),
+  CONSTRAINT fk_translations_language FOREIGN KEY (language_id) REFERENCES languages(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS website_settings (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  setting_key VARCHAR(150) NOT NULL UNIQUE,
+  setting_value TEXT NULL,
+  setting_group VARCHAR(100) NULL,
+  value_type ENUM('string','text','integer','decimal','boolean','json') NOT NULL DEFAULT 'string',
+  is_public BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_settings_group (setting_group),
+  CONSTRAINT fk_settings_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
+  action VARCHAR(100) NOT NULL,
+  module VARCHAR(100) NOT NULL,
+  record_id VARCHAR(100) NULL,
+  previous_values JSON NULL,
+  new_values JSON NULL,
+  ip_address VARCHAR(45) NULL,
+  user_agent VARCHAR(500) NULL,
+  request_method VARCHAR(10) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_audit_module_record (module, record_id),
+  INDEX idx_audit_user_date (user_id, created_at),
+  INDEX idx_audit_action_date (action, created_at),
+  CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS database_backup_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  backup_name VARCHAR(255) NOT NULL,
+  storage_reference VARCHAR(500) NOT NULL,
+  backup_type ENUM('full','schema','data','partial') NOT NULL DEFAULT 'full',
+  status ENUM('started','completed','failed') NOT NULL DEFAULT 'started',
+  file_size_bytes BIGINT UNSIGNED NULL,
+  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at DATETIME NULL,
+  initiated_by BIGINT UNSIGNED NULL,
+  error_message TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_backup_status_started (status, started_at),
+  CONSTRAINT fk_backup_initiated_by FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Submission status view
+CREATE OR REPLACE VIEW discount_purchase_submission_status AS
+SELECT
+  dp.purchase_id,
+  dp.purchase_reference,
+  dp.member_id,
+  dp.asp_id,
+  CASE WHEN EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+  ) THEN 'submitted' ELSE 'pending' END AS member_submission_status,
+  CASE WHEN EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+  ) THEN 'submitted' ELSE 'pending' END AS asp_submission_status,
+  CASE
+    WHEN EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+    )
+    AND EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+    ) THEN 'both_submitted'
+    WHEN EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+    ) THEN 'asp_pending'
+    WHEN EXISTS (
+      SELECT 1 FROM discount_transactions dt
+      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+    ) THEN 'member_pending'
+    ELSE 'neither_submitted'
+  END AS submission_status
+FROM discount_purchases dp;
+
+-- Triggers
+DELIMITER //
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_before_insert//
+CREATE TRIGGER trg_discount_transactions_before_insert
+BEFORE INSERT ON discount_transactions
+FOR EACH ROW
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM discount_purchases dp
+    WHERE dp.purchase_id = NEW.purchase_id
+      AND (
+        (NEW.entry_mode = 'member' AND dp.member_id = NEW.member_id AND NEW.member_id IS NOT NULL AND NEW.asp_id IS NULL)
+        OR
+        (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
+      )
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+  END IF;
+
+  IF NEW.bill_amount > 0 THEN
+    SET NEW.payable_amount = NEW.bill_amount - NEW.discount_amount;
+    SET NEW.discount_percent = ROUND(NEW.discount_amount * 100 / NEW.bill_amount, 2);
+  END IF;
+END//
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_before_update//
+CREATE TRIGGER trg_discount_transactions_before_update
+BEFORE UPDATE ON discount_transactions
+FOR EACH ROW
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM discount_purchases dp
+    WHERE dp.purchase_id = NEW.purchase_id
+      AND (
+        (NEW.entry_mode = 'member' AND dp.member_id = NEW.member_id AND NEW.member_id IS NOT NULL AND NEW.asp_id IS NULL)
+        OR
+        (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
+      )
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+  END IF;
+
+  IF NEW.bill_amount > 0 THEN
+    SET NEW.payable_amount = NEW.bill_amount - NEW.discount_amount;
+    SET NEW.discount_percent = ROUND(NEW.discount_amount * 100 / NEW.bill_amount, 2);
+  END IF;
+END//
+
+DROP TRIGGER IF EXISTS trg_commission_ledger_before_insert//
+CREATE TRIGGER trg_commission_ledger_before_insert
+BEFORE INSERT ON commission_ledger
+FOR EACH ROW
+BEGIN
+  SET NEW.pending_amount = NEW.commission_amount - NEW.paid_amount;
+  SET NEW.commission_key = CONCAT(
+    NEW.recipient_type, ':', COALESCE(NEW.distributor_id, NEW.vendor_id, 0), ':',
+    NEW.source_type, ':', COALESCE(NEW.source_registration_id, NEW.source_payment_id, NEW.source_discount_id, 0)
+  );
+END//
+
+DROP TRIGGER IF EXISTS trg_commission_ledger_before_update//
+CREATE TRIGGER trg_commission_ledger_before_update
+BEFORE UPDATE ON commission_ledger
+FOR EACH ROW
+BEGIN
+  SET NEW.pending_amount = NEW.commission_amount - NEW.paid_amount;
+  SET NEW.commission_key = CONCAT(
+    NEW.recipient_type, ':', COALESCE(NEW.distributor_id, NEW.vendor_id, 0), ':',
+    NEW.source_type, ':', COALESCE(NEW.source_registration_id, NEW.source_payment_id, NEW.source_discount_id, 0)
+  );
+END//
+
+DROP TRIGGER IF EXISTS trg_member_cards_before_insert//
+CREATE TRIGGER trg_member_cards_before_insert
+BEFORE INSERT ON member_cards
+FOR EACH ROW
+BEGIN
+  IF NEW.activation_date IS NULL THEN
+    SET NEW.activation_date = DATE_ADD(NEW.registration_date, INTERVAL 30 DAY);
+  END IF;
+END//
+
+DROP TRIGGER IF EXISTS trg_member_cards_before_update//
+CREATE TRIGGER trg_member_cards_before_update
+BEFORE UPDATE ON member_cards
+FOR EACH ROW
+BEGIN
+  IF NEW.activation_date IS NULL THEN
+    SET NEW.activation_date = DATE_ADD(NEW.registration_date, INTERVAL 30 DAY);
+  END IF;
+END//
+
+DELIMITER ;
