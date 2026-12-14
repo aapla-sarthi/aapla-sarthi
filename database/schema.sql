@@ -319,10 +319,26 @@ CREATE TABLE IF NOT EXISTS payment_refunds (
   CONSTRAINT fk_payment_refunds_payment FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS discount_purchases (
+  purchase_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_reference VARCHAR(100) NOT NULL UNIQUE,
+  member_id BIGINT UNSIGNED NULL,
+  asp_id BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_discount_purchases_member (member_id),
+  INDEX idx_discount_purchases_asp (asp_id),
+  CONSTRAINT chk_discount_purchase_party CHECK (member_id IS NOT NULL OR asp_id IS NOT NULL),
+  CONSTRAINT fk_discount_purchases_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discount_purchases_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS discount_transactions (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_id BIGINT UNSIGNED NOT NULL,
   reference_id VARCHAR(100) NOT NULL UNIQUE,
   form_token VARCHAR(128) NOT NULL UNIQUE,
+  invoice_number VARCHAR(100) NULL,
   entry_mode ENUM('member','ASP') NOT NULL,
   entered_by BIGINT UNSIGNED NOT NULL,
   member_id BIGINT UNSIGNED NULL,
@@ -336,6 +352,7 @@ CREATE TABLE IF NOT EXISTS discount_transactions (
   verified_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_purchase_entry_mode (purchase_id, entry_mode),
   INDEX idx_discounts_member_status (member_id, status),
   INDEX idx_discounts_asp_status (asp_id, status),
   INDEX idx_discounts_entered_by (entered_by),
@@ -350,9 +367,44 @@ CREATE TABLE IF NOT EXISTS discount_transactions (
     (entry_mode = 'ASP' AND asp_id IS NOT NULL AND member_id IS NULL)
   ),
   CONSTRAINT fk_discounts_entered_by FOREIGN KEY (entered_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+<<<<<<< Updated upstream
   CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_discounts_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+=======
+  CONSTRAINT fk_discounts_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discounts_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_discounts_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_discounts_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_submission_reminders (
+  reminder_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_id BIGINT UNSIGNED NOT NULL,
+  recipient_type ENUM('member','ASP') NOT NULL,
+  reminder_status ENUM('pending','sent','failed','paused') NOT NULL DEFAULT 'pending',
+  reminder_count INT UNSIGNED NOT NULL DEFAULT 0,
+  last_reminder_sent_at DATETIME NULL,
+  next_reminder_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_reminder_purchase_recipient (purchase_id, recipient_type),
+  INDEX idx_discount_reminders_due (reminder_status, next_reminder_at),
+  CONSTRAINT fk_discount_reminders_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_submission_reminder_attempts (
+  attempt_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  reminder_id BIGINT UNSIGNED NOT NULL,
+  attempt_number INT UNSIGNED NOT NULL,
+  attempt_status ENUM('sent','failed') NOT NULL,
+  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_reminder_attempt_number (reminder_id, attempt_number),
+  INDEX idx_discount_reminder_attempts_date (reminder_id, attempted_at),
+  CONSTRAINT fk_discount_reminder_attempts_reminder FOREIGN KEY (reminder_id) REFERENCES discount_submission_reminders(reminder_id) ON DELETE RESTRICT ON UPDATE CASCADE
+>>>>>>> Stashed changes
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS commission_rules (
@@ -572,10 +624,39 @@ CREATE TABLE IF NOT EXISTS database_backup_logs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DELIMITER //
+<<<<<<< Updated upstream
+=======
+
+DROP TRIGGER IF EXISTS trg_discount_purchases_before_update//
+CREATE TRIGGER trg_discount_purchases_before_update
+BEFORE UPDATE ON discount_purchases
+FOR EACH ROW
+BEGIN
+  IF ((OLD.member_id IS NOT NULL AND NOT (OLD.member_id <=> NEW.member_id))
+      OR (OLD.asp_id IS NOT NULL AND NOT (OLD.asp_id <=> NEW.asp_id)))
+    AND EXISTS (SELECT 1 FROM discount_transactions WHERE purchase_id = OLD.purchase_id) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Purchase participants cannot change after a submission exists';
+  END IF;
+END//
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_before_insert//
+>>>>>>> Stashed changes
 CREATE TRIGGER trg_discount_transactions_before_insert
 BEFORE INSERT ON discount_transactions
 FOR EACH ROW
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM discount_purchases dp
+    WHERE dp.purchase_id = NEW.purchase_id
+      AND (
+        (NEW.entry_mode = 'member' AND dp.member_id = NEW.member_id AND NEW.member_id IS NOT NULL AND NEW.asp_id IS NULL)
+        OR
+        (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
+      )
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+  END IF;
+
   IF NEW.bill_amount > 0 THEN
     SET NEW.payable_amount = NEW.bill_amount - NEW.discount_amount;
     SET NEW.discount_percent = ROUND(NEW.discount_amount * 100 / NEW.bill_amount, 2);
@@ -586,6 +667,18 @@ CREATE TRIGGER trg_discount_transactions_before_update
 BEFORE UPDATE ON discount_transactions
 FOR EACH ROW
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM discount_purchases dp
+    WHERE dp.purchase_id = NEW.purchase_id
+      AND (
+        (NEW.entry_mode = 'member' AND dp.member_id = NEW.member_id AND NEW.member_id IS NOT NULL AND NEW.asp_id IS NULL)
+        OR
+        (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
+      )
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+  END IF;
+
   IF NEW.bill_amount > 0 THEN
     SET NEW.payable_amount = NEW.bill_amount - NEW.discount_amount;
     SET NEW.discount_percent = ROUND(NEW.discount_amount * 100 / NEW.bill_amount, 2);
@@ -631,4 +724,35 @@ BEGIN
     SET NEW.activation_date = DATE_ADD(NEW.registration_date, INTERVAL 30 DAY);
   END IF;
 END//
+<<<<<<< Updated upstream
 DELIMITER ;
+=======
+
+DELIMITER ;
+
+CREATE OR REPLACE VIEW discount_purchase_submission_status AS
+SELECT
+  dp.purchase_id,
+  dp.purchase_reference,
+  dp.member_id,
+  dp.asp_id,
+  CASE WHEN EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+  ) THEN 'submitted' ELSE 'pending' END AS member_submission_status,
+  CASE WHEN EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+  ) THEN 'submitted' ELSE 'pending' END AS asp_submission_status,
+  CASE
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+      AND EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+      THEN 'both_submitted'
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+      THEN 'asp_pending'
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+      THEN 'member_pending'
+    ELSE 'neither_submitted'
+  END AS submission_status
+FROM discount_purchases dp;
+>>>>>>> Stashed changes
