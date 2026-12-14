@@ -1,32 +1,33 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
 require_admin();
+require __DIR__ . '/includes/partners_lib.php';
 
 $count = fn(string $sql): int => (int) $pdo->query($sql)->fetchColumn();
 
 $stats = [
-    'pending_vendors'      => $count("SELECT COUNT(*) FROM vendors WHERE status = 'pending'"),
-    'pending_distributors' => $count("SELECT COUNT(*) FROM distributors WHERE status = 'pending'"),
-    'pending_asp'          => $count("SELECT COUNT(*) FROM service_providers WHERE status = 'pending'"),
+    'pending_vendors'      => $count("SELECT COUNT(*) FROM vendors WHERE approval_status = 'pending'"),
+    'pending_distributors' => $count("SELECT COUNT(*) FROM distributors WHERE approval_status = 'pending'"),
+    'pending_asp'          => $count("SELECT COUNT(*) FROM service_providers WHERE approval_status = 'pending'"),
     'pending_members'      => $count("SELECT COUNT(*) FROM members WHERE status = 'pending'"),
     'live_partners'        => $count('SELECT COUNT(*) FROM public_partners'),
     'active_members'       => $count("SELECT COUNT(*) FROM members WHERE status = 'active'"),
-    'approved_vendors'     => $count("SELECT COUNT(*) FROM vendors WHERE status = 'approved'"),
-    'approved_distributors'=> $count("SELECT COUNT(*) FROM distributors WHERE status = 'approved'"),
+    'approved_vendors'     => $count("SELECT COUNT(*) FROM vendors WHERE approval_status = 'approved' AND activation_status <> 'blocked'"),
+    'approved_distributors'=> $count("SELECT COUNT(*) FROM distributors WHERE approval_status = 'approved' AND activation_status <> 'blocked'"),
 ];
 
 $expiring = $pdo->query(
     "SELECT id, asp_code, business_name, tieup_end, DATEDIFF(tieup_end, CURDATE()) AS days_left
-     FROM service_providers
-     WHERE status = 'approved' AND is_published = 1
+     FROM service_providers sp
+     WHERE " . PARTNER_STATE_SQL['approved'] . " AND is_published = 1
        AND tieup_end BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
      ORDER BY tieup_end LIMIT 10"
 )->fetchAll();
 
 $autoHidden = $pdo->query(
     "SELECT id, asp_code, business_name, tieup_end
-     FROM service_providers
-     WHERE status = 'approved' AND is_published = 1 AND tieup_end < CURDATE()
+     FROM service_providers sp
+     WHERE " . PARTNER_STATE_SQL['approved'] . " AND is_published = 1 AND tieup_end < CURDATE()
      ORDER BY tieup_end DESC LIMIT 10"
 )->fetchAll();
 
@@ -36,8 +37,8 @@ $latest = $pdo->query(
 )->fetchAll();
 
 $activity = $pdo->query(
-    'SELECT l.action, l.entity_type, l.entity_id, l.created_at, u.name AS admin_name
-     FROM admin_activity_logs l LEFT JOIN users u ON u.id = l.admin_user_id
+    'SELECT l.action, l.module, l.record_id, l.created_at, COALESCE(u.email, u.mobile) AS admin_name
+     FROM audit_logs l LEFT JOIN users u ON u.id = l.user_id
      ORDER BY l.id DESC LIMIT 8'
 )->fetchAll();
 
@@ -121,7 +122,7 @@ require __DIR__ . '/includes/layout_top.php';
         <?php foreach ($activity as $a): ?>
           <li>
             <span><?= e(str_replace('_', ' ', $a['action'])) ?>
-              <span class="sub"><?= e($a['admin_name'] ?? 'System') ?><?= $a['entity_type'] ? ' · ' . e($a['entity_type']) . ' #' . e($a['entity_id']) : '' ?></span></span>
+              <span class="sub"><?= e($a['admin_name'] ?? 'System') ?> · <?= e($a['module']) ?><?= $a['record_id'] !== null ? ' #' . e($a['record_id']) : '' ?></span></span>
             <span><?= e(date('d M, H:i', strtotime($a['created_at']))) ?></span>
           </li>
         <?php endforeach; ?>

@@ -1,0 +1,127 @@
+<?php
+/**
+ * Shared Site Header (Team A)
+ *
+ * Every module page includes this file so the whole website shares one design.
+ *
+ * Before including, a page may set:
+ *   $basePath   (optional) relative path to the project root – worked out automatically if not set
+ *   $pageTitle  text for the <title> tag
+ *   $activeNav  key of the current menu item: home | about | cards | providers | partner | help
+ *
+ * Example (inside modules/cards/index.php):
+ *   $basePath = '../../'; $pageTitle = 'Health Card'; $activeNav = 'cards';
+ *   require_once __DIR__ . '/../../includes/header.php';
+ */
+
+require_once __DIR__ . '/i18n.php';
+
+
+$basePath = isset($basePath) ? (string) $basePath : as_base_path();
+if ($basePath !== '' && substr($basePath, -1) !== '/') {
+    $basePath .= '/';
+}
+
+$pageTitle = isset($pageTitle) ? (string) $pageTitle : (isset($title) ? (string) $title : t('brand'));
+$activeNav = isset($activeNav) ? (string) $activeNav : '';
+$lang      = as_lang();
+
+/*
+ * Central link map – change a destination here and it updates in the header
+ * and footer of every page. Paths point at each team's module folder.
+ */
+$asLinks = [
+    'home'        => $basePath . 'modules/home/index.php',
+    'about'       => $basePath . 'modules/home/index.php#about',
+    'cards'       => $basePath . 'modules/home/index.php#cards',
+    'health_card' => $basePath . 'modules/cards/index.php?card=health',
+    'gold_card'   => $basePath . 'modules/cards/index.php?card=gold',
+    'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
+    'providers'   => $basePath . 'modules/asp/index.php',
+    'asp_apply'   => $basePath . 'modules/asp/index.php#apply',
+    'vendor_reg'  => $basePath . 'modules/vendors/index.php',
+    'dist_reg'    => $basePath . 'modules/distributors/index.php',
+    'partner'     => $basePath . 'modules/home/index.php#partner',
+    'help'        => $basePath . 'modules/home/index.php#help',
+    'contact'     => $basePath . 'modules/home/index.php#contact',
+    'login'       => $basePath . 'modules/admin/login.php',
+    'register'    => $basePath . 'modules/home/index.php#cards',
+];
+
+$navItems = [
+    'home'      => 'nav_home',
+    'about'     => 'nav_about',
+    'cards'     => 'nav_cards',
+    'providers' => 'nav_providers',
+    'partner'   => 'nav_partner',
+    'help'      => 'nav_help',
+];
+?>
+<!DOCTYPE html>
+<html lang="<?php echo as_e($lang); ?>">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><?php echo as_e(stripos($pageTitle, 'Aapla Sarthi') !== false ? $pageTitle : $pageTitle . ' | ' . t('brand')); ?></title>
+    <meta name="description" content="<?php echo as_e(t('tagline_1') . ' – ' . t('tagline_2')); ?>">
+    <meta name="theme-color" content="#173A8A">
+    <link rel="icon" type="image/png" href="<?php echo as_e($basePath); ?>assets/images/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
+    <link rel="stylesheet" href="<?php echo as_e($basePath); ?>assets/css/style.css">
+</head>
+<body class="lang-<?php echo as_e($lang); ?>">
+<a class="skip-link" href="#main"><?php echo as_e(t('skip')); ?></a>
+
+<header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+        <!-- Left: Logo + brand -->
+        <a href="<?php echo as_e($asLinks['home']); ?>" class="brand" aria-label="<?php echo as_e(t('brand')); ?> – <?php echo as_e(t('nav_home')); ?>">
+            <img src="<?php echo as_e($basePath); ?>assets/images/logo.png" alt="" class="brand-logo" width="52" height="52">
+            <span class="brand-text">
+                <span class="brand-name">AAPLA SARTHI</span>
+                <span class="brand-tagline"><?php echo as_e(t('tagline_1')); ?></span>
+            </span>
+        </a>
+
+        <!-- Mobile menu toggle -->
+        <button type="button" id="navToggle" class="nav-toggle" aria-expanded="false" aria-controls="mainNav">
+            <span class="nav-toggle-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="sr-only"><?php echo as_e(t('menu')); ?></span>
+        </button>
+
+        <div id="mainNav" class="nav-collapse">
+            <nav class="main-nav" aria-label="Primary">
+                <?php foreach ($navItems as $key => $label): ?>
+                    <a href="<?php echo as_e($asLinks[$key]); ?>"
+                       class="nav-link<?php echo $activeNav === $key ? ' is-active' : ''; ?>"
+                       <?php echo $activeNav === $key ? 'aria-current="page"' : ''; ?>>
+                        <?php echo as_e(t($label)); ?>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+
+            <!-- Right: Marathi name, language switch, Login / Register -->
+            <div class="header-right">
+                <span class="brand-marathi" lang="mr">आपला सारथी</span>
+
+                <div class="lang-switcher" role="group" aria-label="<?php echo as_e(t('language')); ?>">
+                    <?php foreach (as_supported_langs() as $code => $label): ?>
+                        <a href="<?php echo as_e(as_lang_url($code)); ?>"
+                           class="lang-btn<?php echo $lang === $code ? ' is-active' : ''; ?>"
+                           lang="<?php echo as_e($code); ?>"
+                           hreflang="<?php echo as_e($code); ?>"
+                           <?php echo $lang === $code ? 'aria-current="true"' : ''; ?>><?php echo as_e($label); ?></a>
+                    <?php endforeach; ?>
+                </div>
+
+                <div class="auth-actions">
+                    <a href="<?php echo as_e($asLinks['login']); ?>" class="btn btn-outline"><?php echo as_e(t('login')); ?></a>
+                    <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+<main class="site-main" id="main">
