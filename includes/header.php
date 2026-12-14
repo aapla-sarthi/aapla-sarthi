@@ -39,7 +39,7 @@ $asLinks = [
     'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
     'providers'   => $basePath . 'modules/asp/index.php',
     'asp_apply'   => $basePath . 'modules/asp/index.php#apply',
-    'vendor_reg'  => $basePath . 'modules/vendors/index.php',
+    'vendor_reg'  => $basePath . 'modules/vendors/register.php',
     'dist_reg'    => $basePath . 'modules/distributors/index.php',
     'partner'     => $basePath . 'modules/home/index.php#partner',
     'help'        => $basePath . 'modules/home/index.php#help',
