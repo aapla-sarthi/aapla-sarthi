@@ -628,6 +628,132 @@ function dist_change_password(
 }
 
 /**
+ * Build SQL WHERE fragments identifying verified, non-refunded, first-time
+ * (non-renewal) payments eligible for revenue/commission calculations.
+ *
+ * @return list<string>
+ */
+function dist_eligible_payment_sql_conditions(SchemaAdapter $schema, string $payAlias = 'p', ?string $mrAlias = null): array
+{
+    $conds = [
+        "{$payAlias}.status = 'successful'",
+        "{$payAlias}.verification_status = 'verified'",
+    ];
+    if ($schema->hasColumn('payments', 'refund_status')) {
+        $conds[] = "COALESCE({$payAlias}.refund_status, 'none') <> 'completed'";
+    }
+    if ($schema->hasColumn('payments', 'is_renewal')) {
+        $conds[] = "COALESCE({$payAlias}.is_renewal, 0) = 0";
+    }
+    if ($schema->hasColumn('payments', 'renewal_id')) {
+        $conds[] = "{$payAlias}.renewal_id IS NULL";
+    }
+    if ($schema->hasColumn('payments', 'registration_type')) {
+        $conds[] = "LOWER(COALESCE({$payAlias}.registration_type, 'member_registration')) NOT IN ('renewal', 'card_renewal', 'member_renewal')";
+    }
+    if ($mrAlias !== null && $schema->hasColumn('member_registrations', 'registration_type')) {
+        $conds[] = "LOWER(COALESCE({$mrAlias}.registration_type, 'self')) <> 'renewal'";
+    }
+    if (
+        $schema->hasTable('card_renewals')
+        && $schema->hasColumn('card_renewals', 'registration_id')
+        && $schema->hasColumn('payments', 'registration_id')
+    ) {
+        $conds[] = "NOT EXISTS (SELECT 1 FROM card_renewals cr WHERE cr.registration_id = {$payAlias}.registration_id)";
+    }
+
+    return $conds;
+}
+
+/**
+ * Fetch verified successful first-time payments ready for Distributor commission calculation.
+ * Excludes 365-day card renewals and Vendor-registered Members (whose commission goes to Vendor).
+ *
+ * @return list<array<string, mixed>>
+ */
+function dist_fetch_pending_distributor_payments(PDO $pdo, SchemaAdapter $schema, int $limit = 50): array
+{
+    if (!$schema->hasTable('payments') || !$schema->hasTable('distributors')) {
+        return [];
+    }
+
+    $limit = max(1, min(200, $limit));
+    $hasPayDist   = $schema->hasColumn('payments', 'distributor_id');
+    $hasPayVendor = $schema->hasColumn('payments', 'vendor_id');
+    $hasPayRegId  = $schema->hasColumn('payments', 'registration_id');
+    $hasRegType   = $schema->hasColumn('payments', 'registration_type');
+    $hasCommAmt   = $schema->hasColumn('payments', 'commissionable_amount');
+    $regTypeExpr  = $hasRegType ? 'p.registration_type' : "'member_registration' AS registration_type";
+    $commAmtExpr  = $hasCommAmt ? 'p.commissionable_amount' : 'p.amount AS commissionable_amount';
+    $dateExpr     = $schema->hasColumn('payments', 'payment_date') ? 'p.payment_date' : 'p.created_at AS payment_date';
+
+    $hasMrTable  = $schema->hasTable('member_registrations');
+    $hasMrDist   = $hasMrTable && $hasPayRegId && $schema->hasColumn('member_registrations', 'distributor_id');
+    $hasMrVendor = $hasMrTable && $hasPayRegId && $schema->hasColumn('member_registrations', 'vendor_id');
+
+    $eligibleConds = dist_eligible_payment_sql_conditions($schema, 'p', ($hasMrTable && $hasPayRegId) ? 'mr' : null);
+    $clJoin = ($schema->hasColumn('commission_ledger', 'source_registration_id') && $hasPayRegId)
+        ? "LEFT JOIN commission_ledger cl ON cl.recipient_type = 'distributor' AND (cl.source_payment_id = p.id OR (p.registration_id IS NOT NULL AND cl.source_registration_id = p.registration_id))"
+        : "LEFT JOIN commission_ledger cl ON cl.recipient_type = 'distributor' AND cl.source_payment_id = p.id";
+
+    if ($hasPayDist) {
+        $hasVenDist = $hasPayVendor && $schema->hasTable('vendors') && $schema->hasColumn('vendors', 'distributor_id');
+        $venJoin   = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = p.vendor_id' : '';
+        $distMatch = $hasVenDist ? 'COALESCE(p.distributor_id, v.distributor_id)' : 'p.distributor_id';
+        $mrJoin    = ($hasMrTable && $hasPayRegId) ? 'LEFT JOIN member_registrations mr ON mr.id = p.registration_id' : '';
+
+        $conds = $eligibleConds;
+        $conds[] = 'cl.id IS NULL';
+        $noVendorCond = $hasMrVendor
+            ? ($hasPayVendor ? 'COALESCE(p.vendor_id, mr.vendor_id) IS NULL' : 'mr.vendor_id IS NULL')
+            : ($hasPayVendor ? 'p.vendor_id IS NULL' : null);
+
+        if ($noVendorCond !== null) {
+            if ($hasRegType) {
+                $conds[] = "(LOWER(COALESCE(p.registration_type, 'member_registration')) = 'vendor_registration' OR {$noVendorCond})";
+            } else {
+                $conds[] = $noVendorCond;
+            }
+        }
+
+        $sql = "SELECT p.id, {$regTypeExpr}, p.amount, {$commAmtExpr}, p.gateway_transaction_id, {$dateExpr},
+                       d.distributor_code
+                FROM payments p
+                {$venJoin}
+                {$mrJoin}
+                INNER JOIN distributors d ON d.id = {$distMatch}
+                {$clJoin}
+                WHERE " . implode(' AND ', $conds) . "
+                ORDER BY p.id DESC
+                LIMIT {$limit}";
+
+        return $pdo->query($sql)->fetchAll();
+    }
+
+    if ($hasMrDist) {
+        $conds = $eligibleConds;
+        if ($hasMrVendor) {
+            $conds[] = 'mr.vendor_id IS NULL';
+        }
+        $conds[] = 'cl.id IS NULL';
+
+        $sql = "SELECT p.id, {$regTypeExpr}, p.amount, {$commAmtExpr}, p.gateway_transaction_id, {$dateExpr},
+                       d.distributor_code
+                FROM payments p
+                INNER JOIN member_registrations mr ON mr.id = p.registration_id
+                INNER JOIN distributors d ON d.id = mr.distributor_id
+                {$clJoin}
+                WHERE " . implode(' AND ', $conds) . "
+                ORDER BY p.id DESC
+                LIMIT {$limit}";
+
+        return $pdo->query($sql)->fetchAll();
+    }
+
+    return [];
+}
+
+/**
  * Compute all 7 live DB-backed Distributor Dashboard KPIs (§9.B, §9.C).
  * Scoped strictly to $distributorId.
  */
@@ -705,12 +831,17 @@ function dist_dashboard_metrics(PDO $pdo, int $distributorId, array $range, Sche
         }
     }
 
-    // 3 & 4. Vendor Revenue & Member Revenue from verified successful payments ONLY
+    // 3 & 4. Vendor Revenue & Member Revenue from verified successful non-renewal payments ONLY.
+    // Client rule: Vendor-registered Member payments earn Vendor commission, not Distributor commission.
     if ($schema->hasTable('payments')) {
         $hasPayDist     = $schema->hasColumn('payments', 'distributor_id');
         $hasPayRegType  = $schema->hasColumn('payments', 'registration_type');
         $hasPayVendorId = $schema->hasColumn('payments', 'vendor_id');
+        $hasPayRegId    = $schema->hasColumn('payments', 'registration_id');
+        $hasMrTable     = $schema->hasTable('member_registrations');
+        $hasMrVendor    = $hasMrTable && $hasPayRegId && $schema->hasColumn('member_registrations', 'vendor_id');
         $hasVenDist     = $hasPayVendorId && $schema->hasTable('vendors') && $schema->hasColumn('vendors', 'distributor_id');
+        $eligibleConds  = dist_eligible_payment_sql_conditions($schema, 'p', ($hasMrTable && $hasPayRegId) ? 'mr' : null);
 
         if ($hasPayDist || $hasVenDist) {
             $metrics['capabilities']['payments_linked'] = true;
@@ -719,6 +850,17 @@ function dist_dashboard_metrics(PDO $pdo, int $distributorId, array $range, Sche
                 : ($hasPayVendorId ? "CASE WHEN p.vendor_id IS NOT NULL THEN 'vendor_registration' ELSE 'member_registration' END" : "'member_registration'");
 
             $joinVen = $hasVenDist ? 'LEFT JOIN vendors v ON v.id = p.vendor_id' : '';
+            $joinMr  = ($hasPayRegId && $hasMrTable) ? 'LEFT JOIN member_registrations mr ON mr.id = p.registration_id' : '';
+            if ($hasPayVendorId && $hasMrVendor) {
+                $vendorIdExpr = 'COALESCE(p.vendor_id, mr.vendor_id)';
+            } elseif ($hasPayVendorId) {
+                $vendorIdExpr = 'p.vendor_id';
+            } elseif ($hasMrVendor) {
+                $vendorIdExpr = 'mr.vendor_id';
+            } else {
+                $vendorIdExpr = 'NULL';
+            }
+
             if ($hasPayDist && $hasVenDist) {
                 $scopeWhere = '(p.distributor_id = ? OR v.distributor_id = ?)';
                 $params = [$distributorId, $distributorId];
@@ -730,43 +872,45 @@ function dist_dashboard_metrics(PDO $pdo, int $distributorId, array $range, Sche
                 $params = [$distributorId];
             }
 
-            $sql = "SELECT DISTINCT p.id, {$typeExpr} AS rtype, p.amount
-                    FROM payments p
-                    {$joinVen}
-                    WHERE {$scopeWhere}
-                      AND p.status = 'successful'
-                      AND p.verification_status = 'verified'";
+            $conds = array_merge([$scopeWhere], $eligibleConds);
             if ($hasRange) {
-                $sql .= ' AND COALESCE(p.payment_date, p.created_at) BETWEEN ? AND ?';
+                $conds[] = 'COALESCE(p.payment_date, p.created_at) BETWEEN ? AND ?';
                 $params[] = $startDt;
                 $params[] = $endDt;
             }
+            $sql = "SELECT DISTINCT p.id, {$typeExpr} AS rtype, {$vendorIdExpr} AS effective_vendor_id, p.amount
+                    FROM payments p
+                    {$joinVen}
+                    {$joinMr}
+                    WHERE " . implode(' AND ', $conds);
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
             foreach ($stmt->fetchAll() as $p) {
                 $paise = CommissionCalculator::rupeesToPaise((string) $p['amount']);
-                if ($p['rtype'] === 'vendor_registration') {
+                if (strtolower((string) $p['rtype']) === 'vendor_registration') {
                     $metrics['vendor_revenue_paise'] += $paise;
-                } else {
+                } elseif (empty($p['effective_vendor_id'])) {
                     $metrics['member_revenue_paise'] += $paise;
                 }
             }
-        } elseif ($schema->hasTable('member_registrations') && $schema->hasColumn('member_registrations', 'distributor_id')) {
+        } elseif ($hasMrTable && $hasPayRegId && $schema->hasColumn('member_registrations', 'distributor_id')) {
             // Team G central schema fallback where payments joins through member_registrations.
             $metrics['capabilities']['payments_linked'] = true;
-            $sql = "SELECT p.amount
-                    FROM payments p
-                    INNER JOIN member_registrations mr ON mr.id = p.registration_id
-                    LEFT JOIN vendors v ON v.id = mr.vendor_id
-                    WHERE (mr.distributor_id = ? OR v.distributor_id = ?)
-                      AND p.status = 'successful'
-                      AND p.verification_status = 'verified'";
-            $params = [$distributorId, $distributorId];
+            $conds = ['mr.distributor_id = ?'];
+            if ($hasMrVendor) {
+                $conds[] = 'mr.vendor_id IS NULL';
+            }
+            $conds = array_merge($conds, $eligibleConds);
+            $params = [$distributorId];
             if ($hasRange) {
-                $sql .= ' AND COALESCE(p.payment_date, p.created_at) BETWEEN ? AND ?';
+                $conds[] = 'COALESCE(p.payment_date, p.created_at) BETWEEN ? AND ?';
                 $params[] = $startDt;
                 $params[] = $endDt;
             }
+            $sql = 'SELECT p.amount
+                    FROM payments p
+                    INNER JOIN member_registrations mr ON mr.id = p.registration_id
+                    WHERE ' . implode(' AND ', $conds);
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
             foreach ($stmt->fetchAll() as $p) {
@@ -1104,6 +1248,14 @@ function dist_admin_record_commission_for_payment(
             }
         }
 
+        if ($regId !== null && $schema->hasTable('card_renewals') && $schema->hasColumn('card_renewals', 'registration_id')) {
+            $renStmt = $pdo->prepare('SELECT id FROM card_renewals WHERE registration_id = ? LIMIT 1');
+            $renStmt->execute([$regId]);
+            if ($renStmt->fetch()) {
+                $payment['is_renewal'] = 1;
+            }
+        }
+
         $regType = strtolower(trim((string) ($payment['registration_type'] ?? 'member_registration')));
         $sourceType = $regType === 'vendor_registration' ? 'vendor_registration' : 'member_registration';
 
@@ -1133,10 +1285,21 @@ function dist_admin_record_commission_for_payment(
             : (string) $payment['amount'];
 
         $calc = CommissionCalculator::calculate($payment, $baseRupees, $ratePercent);
-        $key  = CommissionCalculator::buildIdempotencyKey('distributor', $distributorId, $sourceType, $paymentId);
 
-        $dup = $pdo->prepare('SELECT id FROM commission_ledger WHERE commission_key = ? LIMIT 1');
-        $dup->execute([$key]);
+        // Align key source ID with Team G trigger (trg_commission_ledger_before_insert prefers source_registration_id over source_payment_id).
+        $hasSourceRegIdCol = $schema->hasColumn('commission_ledger', 'source_registration_id');
+        $keySourceId = ($regId !== null && $hasSourceRegIdCol) ? $regId : $paymentId;
+        $key    = CommissionCalculator::buildIdempotencyKey('distributor', $distributorId, $sourceType, $keySourceId);
+        $payKey = CommissionCalculator::buildIdempotencyKey('distributor', $distributorId, $sourceType, $paymentId);
+
+        $dupWhere  = '(commission_key = ? OR commission_key = ? OR source_payment_id = ?)';
+        $dupParams = [$key, $payKey, $paymentId];
+        if ($regId !== null && $hasSourceRegIdCol) {
+            $dupWhere    = '(commission_key = ? OR commission_key = ? OR source_payment_id = ? OR source_registration_id = ?)';
+            $dupParams[] = $regId;
+        }
+        $dup = $pdo->prepare("SELECT id FROM commission_ledger WHERE recipient_type = 'distributor' AND {$dupWhere} LIMIT 1");
+        $dup->execute($dupParams);
         $existing = $dup->fetch();
         if ($existing) {
             if ($ownTx) {
@@ -1322,26 +1485,46 @@ function dist_admin_transition_commission(
 }
 
 /**
+ * Return private Distributor KYC storage directory and block direct HTTP access via .htaccess.
+ */
+function dist_kyc_private_dir(): string
+{
+    $privateDir = DIST_PROJECT_ROOT . '/storage/private_docs/distributors';
+    if (!is_dir($privateDir) && !mkdir($privateDir, 0750, true) && !is_dir($privateDir)) {
+        throw new RuntimeException('Unable to initialize private KYC storage directory.');
+    }
+    if (!is_file($privateDir . '/.htaccess')) {
+        file_put_contents($privateDir . '/.htaccess', "Require all denied\nDeny from all\n", LOCK_EX);
+    }
+    if (!is_file($privateDir . '/.gitignore')) {
+        file_put_contents($privateDir . '/.gitignore', "*\n", LOCK_EX);
+    }
+    return $privateDir;
+}
+
+/**
  * Store Distributor Aadhaar KYC upload and Bank/UPI payout details securely in storage/private_docs/distributors/.
  * Also updates optional columns on distributors table if Team G adds them later.
  */
 function dist_store_kyc_record(PDO $pdo, int $distId, array $kycData, ?array $aadhaarFile, SchemaAdapter $schema): void
 {
-    $privateDir = DIST_PROJECT_ROOT . '/storage/private_docs/distributors';
-    if (!is_dir($privateDir)) {
-        @mkdir($privateDir, 0750, true);
-    }
+    $privateDir = dist_kyc_private_dir();
 
     $docRelPath = null;
     if ($aadhaarFile !== null && isset($aadhaarFile['tmp_name'], $aadhaarFile['error']) && (int) $aadhaarFile['error'] === UPLOAD_ERR_OK) {
+        $tmpPath = (string) $aadhaarFile['tmp_name'];
         $ext = strtolower(pathinfo((string) ($aadhaarFile['name'] ?? ''), PATHINFO_EXTENSION));
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true)) {
-            $safeName = 'aadhaar_dist_' . $distId . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
-            $dest = $privateDir . '/' . $safeName;
-            if (@move_uploaded_file((string) $aadhaarFile['tmp_name'], $dest)) {
-                $docRelPath = 'storage/private_docs/distributors/' . $safeName;
-            }
+        if (!is_file($tmpPath) || DistributorValidation::verifiedKycMime($ext, $tmpPath) === null) {
+            throw new RuntimeException('Uploaded Aadhaar file is invalid or its contents do not match JPG, PNG, or PDF.');
         }
+        $safeName = 'aadhaar_dist_' . $distId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        $dest = $privateDir . '/' . $safeName;
+        $moved = is_uploaded_file($tmpPath) ? move_uploaded_file($tmpPath, $dest) : rename($tmpPath, $dest);
+        if (!$moved) {
+            throw new RuntimeException('Failed to store uploaded Aadhaar document securely.');
+        }
+        @chmod($dest, 0640);
+        $docRelPath = 'storage/private_docs/distributors/' . $safeName;
     }
 
     $aadhaarDigits = (string) ($kycData['aadhaar_number'] ?? '');
@@ -1363,10 +1546,11 @@ function dist_store_kyc_record(PDO $pdo, int $distId, array $kycData, ?array $aa
         'upi_id'              => $kycData['upi_id'] ?? null,
         'submitted_at'        => date('c'),
     ];
-    @file_put_contents(
-        $privateDir . '/kyc_' . $distId . '.json',
-        json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
-    );
+    $jsonPath = $privateDir . '/kyc_' . $distId . '.json';
+    if (file_put_contents($jsonPath, json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+        throw new RuntimeException('Failed to persist Distributor KYC metadata.');
+    }
+    @chmod($jsonPath, 0640);
 
     $optionalMap = [
         'aadhaar_number'      => $aadhaarDigits !== '' ? $aadhaarDigits : null,
@@ -1419,20 +1603,72 @@ function dist_register_vendor_by_distributor(
         return ['success' => false, 'error' => 'Vendors table is not available yet.'];
     }
 
-    $dupStmt = $pdo->prepare('SELECT id FROM vendors WHERE contact_number = ? LIMIT 1');
+    if ($schema->hasColumn('vendors', 'approval_status')) {
+        $activeVendorClause = "approval_status IN ('pending', 'approved')";
+    } elseif ($schema->hasColumn('vendors', 'status')) {
+        $activeVendorClause = "status <> 'rejected'";
+    } else {
+        $activeVendorClause = '1=1';
+    }
+
+    $dupStmt = $pdo->prepare("SELECT id FROM vendors WHERE contact_number = ? AND {$activeVendorClause} LIMIT 1");
     $dupStmt->execute([$cleanData['contact_number']]);
     if ($dupStmt->fetch()) {
         return ['success' => false, 'error' => 'A Vendor with this mobile number is already registered.'];
     }
 
-    if (!empty($cleanData['email']) && $schema->hasColumn('vendors', 'email')) {
-        $emailStmt = $pdo->prepare('SELECT id FROM vendors WHERE email = ? LIMIT 1');
-        $emailStmt->execute([$cleanData['email']]);
+    if ($schema->hasColumn('vendors', 'business_name')) {
+        $bizStmt = $pdo->prepare("SELECT id FROM vendors WHERE LOWER(TRIM(business_name)) = LOWER(TRIM(?)) AND {$activeVendorClause} LIMIT 1");
+        $bizStmt->execute([$cleanData['business_name']]);
+        if ($bizStmt->fetch()) {
+            return ['success' => false, 'error' => 'A Vendor with this business name is already registered.'];
+        }
+    }
+
+    $cleanEmail = trim((string) ($cleanData['email'] ?? ''));
+    if ($cleanEmail !== '' && $schema->hasColumn('vendors', 'email')) {
+        $emailStmt = $pdo->prepare("SELECT id FROM vendors WHERE LOWER(email) = LOWER(?) AND {$activeVendorClause} LIMIT 1");
+        $emailStmt->execute([$cleanEmail]);
         if ($emailStmt->fetch()) {
             return ['success' => false, 'error' => 'A Vendor with this email address is already registered.'];
         }
     }
 
+    $userMode = $schema->userSchemaMode();
+    if ($schema->hasTable('users') && $userMode !== 'none') {
+        $uConds  = [];
+        $uParams = [];
+        if ($schema->hasColumn('users', 'mobile')) {
+            $uConds[]  = 'mobile = ?';
+            $uParams[] = $cleanData['contact_number'];
+        }
+        if ($cleanEmail !== '' && $schema->hasColumn('users', 'email')) {
+            $uConds[]  = 'LOWER(email) = LOWER(?)';
+            $uParams[] = $cleanEmail;
+        }
+        if ($uConds !== []) {
+            $uStmt = $pdo->prepare('SELECT * FROM users WHERE ' . implode(' OR ', $uConds) . ' LIMIT 5');
+            $uStmt->execute($uParams);
+            foreach ($uStmt->fetchAll() as $uRow) {
+                if ($userMode === 'admin_draft') {
+                    if (strtolower((string) ($uRow['role'] ?? '')) !== 'vendor') {
+                        return ['success' => false, 'error' => 'Mobile number or email already belongs to a non-vendor user account.'];
+                    }
+                } elseif ($userMode === 'rbac_tables') {
+                    $rStmt = $pdo->prepare(
+                        'SELECT LOWER(r.name) FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?'
+                    );
+                    $rStmt->execute([(int) $uRow['id']]);
+                    $roles = $rStmt->fetchAll(PDO::FETCH_COLUMN);
+                    if ($roles !== [] && !in_array('vendor', $roles, true)) {
+                        return ['success' => false, 'error' => 'Mobile number or email already belongs to a non-vendor user account.'];
+                    }
+                }
+            }
+        }
+    }
+
+    $altNumber = trim((string) ($cleanData['alternate_number'] ?? ''));
     $cols = [
         'business_name', 'contact_person', 'contact_number', 'address', 'pincode',
     ];
@@ -1450,18 +1686,18 @@ function dist_register_vendor_by_distributor(
     }
     if ($schema->hasColumn('vendors', 'business_category')) {
         $cols[] = 'business_category';
-        $vals[] = $cleanData['business_category'];
+        $vals[] = $cleanData['business_category'] !== '' ? $cleanData['business_category'] : null;
     }
     if ($schema->hasColumn('vendors', 'alternate_number')) {
         $cols[] = 'alternate_number';
-        $vals[] = $cleanData['alternate_number'];
+        $vals[] = $altNumber !== '' ? $altNumber : null;
     } elseif ($schema->hasColumn('vendors', 'alt_contact')) {
         $cols[] = 'alt_contact';
-        $vals[] = $cleanData['alternate_number'];
+        $vals[] = $altNumber !== '' ? $altNumber : null;
     }
     if ($schema->hasColumn('vendors', 'email')) {
         $cols[] = 'email';
-        $vals[] = $cleanData['email'];
+        $vals[] = $cleanEmail !== '' ? $cleanEmail : null;
     }
     if ($schema->hasColumn('vendors', 'vendor_code')) {
         $cols[] = 'vendor_code';
@@ -1490,6 +1726,21 @@ function dist_register_vendor_by_distributor(
         $vendorId,
         "Registered by Distributor ID={$distributorId}; Business={$cleanData['business_name']}",
         $actorUserId
+    );
+
+    $adminEmail = (string) dist_config()['mail']['admin_email'];
+    dist_send_notification(
+        $adminEmail,
+        'New Vendor Application Submitted by Distributor #' . $distributorId,
+        "A Distributor has submitted a new Authorised Vendor application for approval.\n"
+        . "Vendor ID: #{$vendorId}\n"
+        . "Distributor ID: #{$distributorId}\n"
+        . "Business: {$cleanData['business_name']}\n"
+        . "Contact Person: {$cleanData['contact_person']}\n"
+        . "Mobile: {$cleanData['contact_number']}\n"
+        . "Email: " . ($cleanEmail !== '' ? $cleanEmail : 'N/A') . "\n"
+        . "Pincode: {$cleanData['pincode']}\n"
+        . "Please review and approve or reject in the Admin Dashboard."
     );
 
     return ['success' => true, 'id' => $vendorId];

@@ -6,6 +6,33 @@ declare(strict_types=1);
 
 final class DistributorValidation
 {
+    public const ALLOWED_KYC_MIMES = [
+        'jpg'  => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png'  => 'image/png',
+        'pdf'  => 'application/pdf',
+    ];
+
+    /**
+     * Return expected MIME type if extension is allowed and file bytes match (when file exists).
+     */
+    public static function verifiedKycMime(string $ext, ?string $tmpPath = null): ?string
+    {
+        $cleanExt = strtolower(trim($ext));
+        if (!isset(self::ALLOWED_KYC_MIMES[$cleanExt])) {
+            return null;
+        }
+        $expected = self::ALLOWED_KYC_MIMES[$cleanExt];
+        if ($tmpPath !== null && $tmpPath !== '' && is_file($tmpPath) && class_exists('finfo')) {
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $detected = strtolower((string) $finfo->file($tmpPath));
+            if ($detected !== $expected) {
+                return null;
+            }
+        }
+        return $expected;
+    }
+
     /**
      * Normalize mobile string to digits only (stripping spaces/dashes/+91 prefix if 12 digits).
      */
@@ -138,10 +165,13 @@ final class DistributorValidation
             } else {
                 $size = (int) ($aadhaarFile['size'] ?? 0);
                 $ext = strtolower(pathinfo((string) ($aadhaarFile['name'] ?? ''), PATHINFO_EXTENSION));
+                $tmpPath = isset($aadhaarFile['tmp_name']) ? (string) $aadhaarFile['tmp_name'] : null;
                 if ($size <= 0 || $size > 5 * 1024 * 1024) {
                     $errors['aadhaar_doc'] = 'Aadhaar document must be under 5 MB.';
-                } elseif (!in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true)) {
+                } elseif (!isset(self::ALLOWED_KYC_MIMES[$ext])) {
                     $errors['aadhaar_doc'] = 'Aadhaar document must be JPG, PNG, or PDF.';
+                } elseif (self::verifiedKycMime($ext, $tmpPath) === null) {
+                    $errors['aadhaar_doc'] = 'Uploaded file contents do not match its JPG, PNG, or PDF extension.';
                 }
             }
         } else {

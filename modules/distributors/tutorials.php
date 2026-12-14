@@ -13,8 +13,8 @@ $loggedInDist = null;
 $actorId = dist_current_actor_user_id();
 if ($actorId !== null) {
     $loggedInDist = dist_find_active_distributor_by_user_id($pdo, $actorId, $distSchema);
-} elseif (!empty($_SESSION['distributor']['user_id'])) {
-    $loggedInDist = dist_find_active_distributor_by_user_id($pdo, (int) $_SESSION['distributor']['user_id'], $distSchema);
+} elseif (!empty($_SESSION['dist_user']['id'])) {
+    $loggedInDist = dist_find_active_distributor_by_user_id($pdo, (int) $_SESSION['dist_user']['id'], $distSchema);
 }
 
 $selectedCategory = trim((string) ($_GET['category'] ?? 'all'));

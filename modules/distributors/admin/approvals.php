@@ -111,13 +111,17 @@ dist_render_admin_top('Distributor Approvals', 'approvals', $admin);
             <th>Applicant</th>
             <th>Contact</th>
             <th>Address / Pincode</th>
+            <th>KYC &amp; Payout</th>
             <th>Status</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           <?php foreach ($rows as $r): ?>
-            <?php $st = $r['status']; ?>
+            <?php
+              $st = $r['status'];
+              $kyc = dist_read_kyc_summary((int) $r['id']);
+            ?>
             <tr>
               <td><?= !empty($r['distributor_code']) && !str_starts_with((string) $r['distributor_code'], 'PEND-') ? '<code>' . e($r['distributor_code']) . '</code>' : '#' . (int) $r['id'] ?></td>
               <td>
@@ -132,6 +136,22 @@ dist_render_admin_top('Distributor Approvals', 'approvals', $admin);
               <td>
                 <?= e((string) ($r['address'] ?? '')) ?>
                 <span class="sub">Pincode: <?= e((string) ($r['pincode'] ?? '')) ?></span>
+              </td>
+              <td>
+                <?php if ($kyc): ?>
+                  <span class="sub">Aadhaar: <code><?= e((string) ($kyc['aadhaar_masked'] ?? 'Submitted')) ?></code></span>
+                  <?php if (!empty($kyc['upi_id'])): ?>
+                    <span class="sub">UPI: <code><?= e((string) $kyc['upi_id']) ?></code></span>
+                  <?php endif; ?>
+                  <?php if (!empty($kyc['bank_account_masked'])): ?>
+                    <span class="sub">Bank: <?= e((string) ($kyc['bank_account_masked'])) ?> (<?= e((string) ($kyc['bank_ifsc'] ?? '')) ?>)</span>
+                  <?php endif; ?>
+                  <?php if (!empty($kyc['aadhaar_doc_path'])): ?>
+                    <a class="btn btn-light btn-sm" style="margin-top:.25rem" href="kyc_doc.php?id=<?= (int) $r['id'] ?>" target="_blank" rel="noopener noreferrer">View Aadhaar</a>
+                  <?php endif; ?>
+                <?php else: ?>
+                  <span class="hint" style="margin:0">No KYC uploaded</span>
+                <?php endif; ?>
               </td>
               <td><span class="badge badge-<?= e($st) ?>"><?= e(ucfirst($st)) ?></span></td>
               <td>

@@ -14,42 +14,45 @@ Plain PHP 8.2+ + PDO (MySQL/MariaDB) implementation for **Team E — Distributor
 
 | File | Purpose | Spec / Security Coverage |
 |---|---|---|
-| `register.php` | Public Distributor application form | `§9.A`, `§15`, `§26` (consent, expandable T&Cs, duplicate check, CSRF, PRG) |
+| `register.php` | Public Distributor application + Aadhaar KYC & Bank/UPI | `§9.A`, `§15`, `§26` (Aadhaar-only KYC, MIME check, atomic PDO tx, consent, T&Cs, CSRF, PRG `303`) |
 | `login.php` / `logout.php` | Distributor login & POST logout | `§9.A`, `§18` (5-attempt lockout, timing-safe check, role + approval check, session regeneration) |
 | `activate.php` / `forgot_password.php` | One-time hashed token activation & password reset | `§18` (SHA-256 hashed single-use tokens; zero plaintext password emailing) |
 | `change_password.php` | Authenticated Distributor Change Password | `§18` (verifies current password, strong password check, invalidates open tokens, regenerates session) |
-| `index.php` | Protected Distributor Dashboard & 16-col Ledger | `§9.B–E`, `§21` (7 live KPIs, IST Daily/Weekly/Monthly/Yearly/Custom filters, IDOR-safe session scope, central ads) |
+| `index.php` | Protected Distributor Dashboard & 16-col Ledger | `§9.B–E`, `§21` (7 live KPIs, IST Daily/Weekly/Monthly/Yearly/Custom filters, IDOR-safe scope, Team A subnav, ads) |
+| `vendor_register.php` | Direct Authorised Vendor registration by approved Distributor | Client rule (Distributors register Vendors; Team F `business_name` + non-vendor `users` role check; Admin notify) |
+| `tutorials.php` / `includes/tutorial_widget.php` | Help & Tutorials gallery + collapsible section guides | Client rule (`EN` / `HI` / `MR` language switch + responsive `16:9` players across forms/dashboard) |
 | `export.php` | Scoped CSV export of 16-column Ledger | `§9.E`, `§15` (session-bound scope + CSV formula-injection escaping) |
-| `admin/login.php` / `admin/approvals.php` | Admin RBAC/draft login, `DIS0001` ID generation & status control | `§9.A`, `§13.A` (`roles`/`user_roles` & draft support, `FOR UPDATE` lock, idempotent ID, audit log) |
-| `admin/commissions.php` | Admin commission calculation & `§21` settlements | `§9.D`, `§21` (`Pending -> Approved -> [Payable] -> Paid / [Reversed] / Cancelled`) |
-| `includes/CommissionCalculator.php` | Pure integer-paisa math & state transitions | Zero float drift, idempotency keys, verified-payment guard |
+| `includes/layout.php` | Shared Team A header/footer integration + `.dist-subnav` | Wraps public & logged-in pages in `includes/header.php` / `footer.php` when present |
+| `admin/approvals.php` / `admin/kyc_doc.php` | Admin RBAC/draft approvals, `DIS0001` IDs & private Aadhaar viewer | `§9.A`, `§13.A` (`FOR UPDATE` lock, idempotent ID, `nosniff` + `realpath`-guarded KYC viewer, audit log) |
+| `admin/commissions.php` | Admin commission calculation & `§21` settlements | `§9.D`, `§21` (excludes `card_renewals` & Vendor-referred Members; `Pending -> Approved -> Paid / Cancelled`) |
+| `includes/CommissionCalculator.php` | Pure integer-paisa math & state transitions | Zero float drift, trigger-aligned idempotency keys, renewal/vendor-member guards |
 | `includes/DateRangeFilter.php` | Pure IST date-range validator & boundary resolver | Strict calendar & `start <= end` validation |
-| `includes/Validation.php` | Input normalization, validation & CSV sanitization | Indian mobile, 6-digit pincode, password policy, consent |
-| `includes/SchemaAdapter.php` | Read-only `INFORMATION_SCHEMA` column & `ENUM` adapter | Adapts queries cleanly to central `database/schema.sql` (`rbac_tables`) |
-| `tests/run_tests.php` | Pure CLI unit tests (no DB needed) | Commission math, rounding, date filters, validation |
-| `tests/main_schema_compat_test.php` | Central `main` `database/schema.sql` + `config/*` test suite | RBAC roles, `PEND-*` -> `DISxxxx`, `blocked` suspend mapping, `ENUM` guards, `member_registrations` ledger |
-| `tests/integration_idor_test.php` | Central-schema IDOR & token verification | Skips token-only checks unless `distributor_tokens` exists in `database/schema.sql` |
+| `includes/Validation.php` | Input normalization, validation, KYC MIME check & CSV sanitization | Indian mobile, 12-digit Aadhaar, IFSC/UPI, password policy, `finfo` MIME check |
+| `includes/SchemaAdapter.php` | Read-only `INFORMATION_SCHEMA` column & `ENUM` adapter | Adapts queries cleanly to central `database/schema.sql` (`rbac_tables`, `card_renewals`) |
+| `tests/run_tests.php` | Pure CLI unit tests (no DB needed) | Commission math, rounding, date filters, Aadhaar KYC & vendor validation |
+| `tests/main_schema_compat_test.php` | Central `main` `database/schema.sql` + `config/*` test suite | RBAC, `DISxxxx`, `blocked` suspend, `card_renewals` & Vendor-member exclusion, trigger key align, IDOR, KYC `.htaccess` |
+| `tests/integration_idor_test.php` | Draft token & integration test suite | Skips cleanly on `main` when `distributor_tokens` table is absent; central IDOR tested in `main_schema_compat_test.php` |
 
-## Central `main` (`7528bcf`) Integration Notes
-1. **Verified working with `origin/main`:** `config/db.php` (`get_db_connection()`), `.env`/`.gitignore`, `users.password_hash` + `roles` + `user_roles` RBAC lookup in `login.php` & `admin/login.php`, `distributors` (`PEND-*` -> `DISxxxx` + `blocked` suspend mapping), `member_registrations` -> `payments` -> `commission_ledger` (`10%` fallback when `commission_rules` is unseeded), `audit_logs` fallback, and `SchemaAdapter::enumValues()` UI/service guards.
-2. **Remaining central `main` limitations (outside `modules/distributors/`):**
-   - `database/schema.sql` triggers (lines `581–649`) fail with `ERROR 1419` for restricted MySQL users unless binary logging is trusted (`log_bin_trust_function_creators = 1`) or executed by `root`/Workbench.
-   - `database/schema.sql` has no `distributor_tokens` / `password_resets` table yet, so admin approval creates a `pending` RBAC user without a one-time activation link until Team G adds a token table.
-   - `distributors.distributor_code` and `vendors.vendor_code` remain `NOT NULL UNIQUE` (Team E works around this cleanly with `'PEND-'` placeholders).
-   - `payments` still lacks `vendor_id`/`distributor_id` for direct vendor registration payments, and `commission_ledger.status` lacks `'payable'` & `'reversed'` (Team E dynamically hides unsupported states in `admin/commissions.php` and keeps `Approved -> Paid` working).
-   - `config/auth.php` (`attempt_login`, `check_account_eligibility`, `log_audit`) still returns `SCHEMA_PENDING` stubs (Team E handles authentication & `audit_logs` writes safely alongside it).
+## Central `main` (`15569bd`) Integration Notes
+1. **Verified working with `origin/main`:** `config/db.php` (`get_db_connection()`), `includes/header.php` / `footer.php` (Team A wrapper with `.dist-subnav`), `users.password_hash` + `roles` + `user_roles` RBAC lookup in `login.php` & `admin/login.php`, `distributors` (`PEND-*` -> `DISxxxx` + `blocked` suspend mapping), `vendor_register.php` -> `vendors`, `member_registrations` -> `payments` -> `commission_ledger` (excluding `card_renewals` & Vendor-registered Members, with `commission_key` matching `trg_commission_ledger_before_insert`), `audit_logs` fallback, private `.htaccess`-protected Aadhaar KYC storage + `admin/kyc_doc.php`, and `EN`/`HI`/`MR` tutorials.
+2. **Remaining central `main` / cross-team items (outside `modules/distributors/`):**
+   - `database/schema.sql` triggers (lines `581–649`) require `SUPER` / `log_bin_trust_function_creators = 1` for restricted MySQL users.
+   - `database/schema.sql` has no `distributor_tokens` / `password_resets` table yet, so admin approval creates a `pending` RBAC user without a one-time email activation link until Team G adds a token table.
+   - `distributors.distributor_code` and `vendors.vendor_code` remain `NOT NULL UNIQUE` (Team E works around this safely with `'PEND-'` placeholders).
+   - Central `payments` lacks direct `vendor_id`/`distributor_id` (requires `registration_id` -> `member_registrations`), and `commission_ledger.status` lacks `'payable'` & `'reversed'` (Team E hides unsupported states dynamically in `admin/commissions.php`).
+   - Team A `includes/header.php` primary navbar does not yet list a dedicated Distributor Portal link; Team E provides `.dist-subnav` across all Distributor pages.
+   - Official legal Terms & Conditions text and final MP4 video files (`videoSrc`) are pending client sign-off.
 
-## Testing Report (§31 — Verified After Merging `origin/main` `7528bcf`)
+## Testing Report (§31 — Verified Against `origin/main` `15569bd`)
 
 | Feature Name | Test Scenario | Expected Result | Actual Result | Pass / Fail Status | Error Details | Correction Status |
 |---|---|---|---|---|---|---|
-| PHP Syntax Lint | `find modules/distributors -name '*.php' \| xargs -n1 php -l` | All PHP files parse cleanly | `25 / 25` files passed (`PHP 8.3.6`) | Pass | None | N/A |
-| Commission Engine (`CommissionCalculator`) | Verified/ineligible payments, `10%` / `20%` paisa math, rounding, keys, `§21` states | Exact paise math; unverified/refunded blocked | `38 / 38` assertions passed (`tests/run_tests.php`) | Pass | None | N/A |
-| Central `main` Schema & RBAC (`7528bcf`) | `database/schema.sql` + `seed.sql` + `config/*`: RBAC login, `DIS0001`, `blocked` suspend, `change_password`, `member_registrations` 10% payment, `payable` guard, KPIs/ledger/audit | Full Team E lifecycle works on `main` without SQL errors | `19 / 19` passed (`tests/main_schema_compat_test.php`) | Pass | Prior `suspended` & `payable` ENUM truncation + missing `failed_logins` in `change_password` + `admin/login.php` RBAC | Fixed via `SchemaAdapter::enumValues()`, `dist_update_user_password()`, and `admin/login.php` |
-| Draft Schema Integration + IDOR | Full flow including `distributor_tokens`, `change_password`, cross-distributor IDOR, `payable`/`reversed` payouts | Zero cross-tenant leakage; atomic ID & payout rules | `25 / 25` passed (`tests/integration_idor_test.php`) | Pass | Comment semicolon inside draft SQL loader | Fixed comment stripping in test loader |
-| Live HTTP E2E Flows (`main` + `draft`) | PRG registration, RBAC/draft Admin login, approve/reject/suspend/reactivate, commission calc/paid payout, Dist login, dashboard, CSV export, `change_password`, logout | All HTTP flows succeed with `0` PHP errors/warnings | Verified cleanly (`php -S` HTTP E2E against `aapla_sarthi_test`) | Pass | None | N/A |
-| Responsive UI (Desktop & Mobile) | Browser check at `1280x800` & `390x844` | Zero console errors, no horizontal overflow | Verified (`distributors.css` & `commissions.php`) | Pass | None | N/A |
-| Cross-Module & Official Legal T&Cs | End-to-end test with Team A/B/C/D/F UI, Vendor payments, & Monday T&Cs + SMTP | Live cross-module nav, vendor commissions, official T&Cs | Pending other teams & official legal T&Cs | Pending External | `database/schema.sql` triggers require `SUPER` unless `root`/Workbench; `distributor_tokens` & Vendor `payments` pending on `main` | Documented for Team G / repo lead |
+| PHP Syntax Lint | `find modules/distributors -name '*.php' \| xargs -n1 php -l` | All PHP files parse cleanly | `28 / 28` tracked (`29 / 29` local) PHP files passed (`PHP 8.3.6`) | Pass | None | N/A |
+| Unit Tests (`tests/run_tests.php`) | Commission `10%`/`20%` math, rounding, `§21` transitions, date filters, Aadhaar-only KYC, vendor validation, renewal/vendor-member guards | Exact integer math & validation rules enforced | `46 / 46` assertions passed | Pass | None | N/A |
+| Central `main` Compat, Rules & IDOR (`tests/main_schema_compat_test.php`) | `database/schema.sql` + `seed.sql` + `config/*`: RBAC login, `DIS0001`/`DIS0003`, `blocked` suspend, `change_password`, trigger-aligned `commission_key`, `card_renewals` & Vendor-member exclusion, Vendor dup/role check, IDOR isolation, MIME + `.htaccess` KYC | Full Team E lifecycle + client rules execute cleanly on `main` | `28 / 28` assertions passed | Pass | None | Fixed `commission_key`, `card_renewals`, Vendor-member filter, Team F duplicate/role checks & MIME verification |
+| Draft Token Suite (`tests/integration_idor_test.php`) | Token activation & password reset flow | Runs when `distributor_tokens` exists; skips cleanly on central `main` | Skipped (`distributor_tokens` absent in `main`); cross-distributor IDOR passes in `main_schema_compat_test.php` | Skip (External Schema) | No `distributor_tokens` table in `database/schema.sql` | Central IDOR covered in `main_schema_compat_test.php` |
+| Live HTTP E2E + Team A Shell | `register.php` multipart PDF & spoofed JPG rejection, `approvals.php`, unauth/admin `kyc_doc.php`, `commissions.php` exclusion, `DIS0001` dashboard + `vendor_register.php` POST, `tutorials.php`, `export.php` | PRG `303`, `.dist-subnav` + Team A shell, `200 application/pdf` with `nosniff`, `0` PHP warnings | All HTTP flows verified cleanly (`php -S` against `aapla_sarthi_test`) | Pass | None | Fixed PRG HTTP test expectations, `.dist-subnav` light-bg contrast & `admin/kyc_doc.php` |
+| Official T&Cs, Video MP4s & Cross-Team Integration | Official T&Cs wording, uploaded MP4 tutorials, Team A main navbar link, central `distributor_tokens` | Live integrated flows with final client media/legal text | Pending upstream `main` & client assets | Pending External | Outside `modules/distributors/` scope | Documented for repo lead & Team G |
 
 ## Local Setup & Testing (Linux / XAMPP)
 1. Install PHP 8.2+ (`php-cli`, `php-mysql`, `php-mbstring`, `php-bcmath`) and start MySQL.

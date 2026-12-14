@@ -46,10 +46,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $errors = array_merge($validation['errors'], $kycValidation['errors']);
 
     if ($errors === []) {
+        $startedTx = !$pdo->inTransaction();
+        if ($startedTx) {
+            $pdo->beginTransaction();
+        }
         try {
             $result = dist_register_application($pdo, $validation['data'], $distSchema);
             if ($result['success']) {
                 dist_store_kyc_record($pdo, (int) $result['id'], $kycValidation['data'], $_FILES['aadhaar_doc'] ?? null, $distSchema);
+                if ($startedTx && $pdo->inTransaction()) {
+                    $pdo->commit();
+                }
                 dist_flash(
                     'success',
                     'Your Distributor application (#' . $result['id'] . ') has been submitted and is awaiting Admin verification. '
@@ -57,8 +64,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
                 dist_redirect('register.php');
             }
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             $errors['form'] = $result['error'];
         } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('[aapla-distributors register] ' . $e->getMessage());
             $errors['form'] = 'Unable to save your application right now. Please try again later.';
         }

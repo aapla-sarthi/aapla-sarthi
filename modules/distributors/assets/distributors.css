@@ -472,3 +472,55 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   gap: .4rem;
   margin-bottom: .65rem;
 }
+
+/* ---------- Shared-Shell Distributor Sub-Navigation ---------- */
+.dist-subnav {
+  background: var(--as-white);
+  border: 1px solid var(--as-line);
+  border-left: 4px solid var(--as-blue);
+  border-radius: var(--as-radius);
+  padding: .6rem .9rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 2px 8px rgba(23, 58, 138, .04);
+}
+.dist-subnav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.dist-subnav a {
+  color: var(--as-blue-dark);
+  text-decoration: none;
+  padding: .38rem .75rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: .9rem;
+}
+.dist-subnav a:hover {
+  background: var(--as-blue-soft);
+}
+.dist-subnav a.active {
+  background: var(--as-yellow);
+  color: var(--as-ink);
+}
+.dist-subnav .dist-user-chip {
+  margin-left: auto;
+  background: var(--as-blue-soft);
+  color: var(--as-blue-dark);
+  border: 1px solid #c2d0ee;
+}
+.dist-subnav .btn-ghost {
+  color: var(--as-blue-dark);
+  border-color: #c5cddb;
+  background: var(--as-white);
+}
+.dist-subnav .btn-ghost:hover {
+  background: var(--as-blue-soft);
+  border-color: var(--as-blue);
+}
+@media (max-width: 680px) {
+  .dist-subnav .dist-user-chip {
+    margin-left: 0;
+  }
+}
