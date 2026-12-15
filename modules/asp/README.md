@@ -20,7 +20,7 @@ Plain PHP 8.2+ and PDO module under `modules/asp/`. ASP uses Team G's shared dat
 1. Configure the project's `.env` from the root `.env.example`; ASP uses Team G's shared `config/db.php` connection.
 2. Import only the shared `database/schema.sql` and `database/seed.sql` into the configured project database.
 3. Use Team G's authentication and admin account setup. ASP does not create or use a separate database, user table, or category table.
-4. Optionally copy `modules/asp/config.local.example.php` to `modules/asp/config.local.php` and configure support email delivery. Database settings do not belong in this ASP mail configuration.
+4. Configure mail delivery through Team G's root `.env` and shared mail configuration. Optionally use `modules/asp/config.local.php` to override the ASP support recipient; it does not contain database or SMTP settings.
 5. Open:
    - Public Search: `modules/asp/index.php`
    - Application Form: `modules/asp/apply.php`

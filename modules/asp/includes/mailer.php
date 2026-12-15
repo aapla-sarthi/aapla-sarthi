@@ -6,16 +6,18 @@
  * Authorised Service Provider (ASP) application is saved as pending.
  *
  * Supports:
- *   - 'smtp': Direct SMTP over TLS/SSL/plain (no external Composer dependency)
- *   - 'mail': PHP built-in mail()
+ *   - 'smtp': Shared PHPMailer SMTP configuration via config/mail.php
  *   - 'log' : Safe local development log under modules/asp/logs/ (git-ignored)
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../../config/app.php';
+require_once __DIR__ . '/../../../config/mail.php';
+
 /**
- * Resolves the configured support email (config.local.php or environment).
+ * Resolves the configured support email (local override -> shared setting -> environment).
  */
-function asp_resolve_support_email(): string
+function asp_resolve_support_email(PDO $pdo): string
 {
     $cfg = asp_config()['mail'];
     $support = trim((string) ($cfg['support_email'] ?? ''));
@@ -23,7 +25,57 @@ function asp_resolve_support_email(): string
         return $support;
     }
 
+    // Read the optional ASP support recipient from Team G's shared settings table.
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT setting_value FROM website_settings WHERE setting_key IN ('asp_support_email', 'support_email') LIMIT 1"
+        );
+        $stmt->execute();
+        $dbEmail = trim((string) $stmt->fetchColumn());
+        if ($dbEmail !== '' && filter_var($dbEmail, FILTER_VALIDATE_EMAIL)) {
+            return $dbEmail;
+        }
+    } catch (Throwable $e) {
+        // Fall back to the shared environment setting if database settings are unavailable.
+    }
+
     return '';
+}
+
+/**
+ * Attempt to load PHPMailer if installed via Composer or bundled includes.
+ */
+function asp_try_load_phpmailer(): bool
+{
+    if (class_exists('\\PHPMailer\\PHPMailer\\PHPMailer')) {
+        return true;
+    }
+
+    $root = defined('AAPLA_SARTHI_ROOT') ? AAPLA_SARTHI_ROOT : dirname(__DIR__, 3);
+    $candidates = [
+        $root . '/vendor/autoload.php',
+        $root . '/includes/PHPMailer/src/PHPMailer.php',
+        $root . '/includes/phpmailer/src/PHPMailer.php',
+    ];
+
+    foreach ($candidates as $path) {
+        if (is_file($path) && is_readable($path)) {
+            require_once $path;
+            if (str_ends_with($path, 'PHPMailer.php')) {
+                $dir = dirname($path);
+                foreach (['Exception.php', 'SMTP.php'] as $dep) {
+                    if (is_file($dir . '/' . $dep)) {
+                        require_once $dir . '/' . $dep;
+                    }
+                }
+            }
+            if (class_exists('\\PHPMailer\\PHPMailer\\PHPMailer')) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 /**
@@ -32,8 +84,13 @@ function asp_resolve_support_email(): string
  */
 function asp_notify_support_new_application(PDO $pdo, array $application, int $applicationId): array
 {
-    $cfg = asp_config()['mail'];
-    $to = asp_resolve_support_email();
+    $to = asp_resolve_support_email($pdo);
+    if ($to === '') {
+        $adminEmail = trim((string) env_value('MAIL_ADMIN_ADDRESS', ''));
+        if ($adminEmail !== '' && filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+            $to = $adminEmail;
+        }
+    }
 
     if ($to === '') {
         asp_log_notification('skipped_no_support_email', [
@@ -70,186 +127,146 @@ function asp_notify_support_new_application(PDO $pdo, array $application, int $a
         $categoryDisplay .= ' / ' . $subName;
     }
 
+    $businessName   = (string) ($application['business_name'] ?? '');
+    $contactPerson  = (string) ($application['contact_person'] ?? '');
+    $contactNumber  = (string) ($application['contact_number'] ?? '');
+    $altContact     = (string) ($application['alt_contact'] ?? '');
+    $applicantEmail = (string) ($application['email'] ?? '');
+    $address        = (string) ($application['address'] ?? '');
+    $city           = (string) ($application['city'] ?? '');
+    $district       = (string) ($application['district'] ?? '');
+    $pincode        = (string) ($application['pincode'] ?? '');
+    $submittedAt    = date('Y-m-d H:i:s');
+
     $subject = sprintf(
         '[Aapla Sarthi] New Pending ASP Application #%d: %s',
         $applicationId,
-        str_replace(["\r", "\n"], ' ', (string) $application['business_name'])
+        str_replace(["\r", "\n"], ' ', $businessName)
     );
+    $subject = str_replace(["\r", "\n"], ' ', trim($subject));
 
     $bodyLines = [
         'A new Authorised Service Provider (ASP) application has been submitted and saved as PENDING.',
         '',
         'Application ID : #' . $applicationId,
-        'Business Name  : ' . ($application['business_name'] ?? ''),
+        'Business Name  : ' . $businessName,
         'Category       : ' . $categoryDisplay,
-        'Contact Person : ' . ($application['contact_person'] ?? ''),
-        'Primary Phone  : ' . ($application['contact_number'] ?? ''),
-        'Alt Phone      : ' . (($application['alt_contact'] ?? '') !== '' ? $application['alt_contact'] : 'Not provided'),
-        'Email          : ' . ($application['email'] ?? ''),
-        'Address        : ' . ($application['address'] ?? ''),
-        'City / Town    : ' . ($application['city'] ?? ''),
-        'District       : ' . ($application['district'] ?? ''),
-        'Pincode        : ' . ($application['pincode'] ?? ''),
+        'Contact Person : ' . $contactPerson,
+        'Primary Phone  : ' . $contactNumber,
+        'Alt Phone      : ' . ($altContact !== '' ? $altContact : 'Not provided'),
+        'Email          : ' . $applicantEmail,
+        'Address        : ' . $address,
+        'City / Town    : ' . $city,
+        'District       : ' . $district,
+        'Pincode        : ' . $pincode,
         'Status         : pending',
-        'Submitted At   : ' . date('Y-m-d H:i:s'),
+        'Submitted At   : ' . $submittedAt,
         '',
         'Please review and approve or reject this application in the Admin ASP Review dashboard.',
     ];
-    $body = implode("\r\n", $bodyLines);
+    $textBody = implode("\r\n", $bodyLines);
 
-    $fromEmail = trim((string) ($cfg['from_email'] ?? 'no-reply@aaplasarthi.in'));
-    $fromName  = str_replace(["\r", "\n"], '', (string) ($cfg['from_name'] ?? 'Aapla Sarthi ASP Portal'));
-    $replyTo   = filter_var((string) ($application['email'] ?? ''), FILTER_VALIDATE_EMAIL)
-        ? (string) $application['email']
-        : $fromEmail;
-    $transport = strtolower((string) ($cfg['transport'] ?? 'log'));
+    if (!is_mail_configured()) {
+        asp_log_notification('logged_local', [
+            'to'             => $to,
+            'subject'        => $subject,
+            'application_id' => $applicationId,
+        ]);
+        return ['sent' => true, 'mode' => 'log', 'message' => 'Recorded in local ASP notification log.'];
+    }
 
-    if ($transport === 'smtp') {
-        $ok = asp_send_via_smtp($cfg['smtp'] ?? [], $fromEmail, $fromName, $to, $replyTo, $subject, $body, $err);
-        asp_log_notification($ok ? 'smtp_sent' : 'smtp_failed', [
+    $esc = static fn(?string $val): string => function_exists('e')
+        ? e($val)
+        : htmlspecialchars((string) $val, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+    $htmlBody = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"></head><body>'
+        . '<h2>New Pending ASP Application</h2>'
+        . '<p>A new Authorised Service Provider (ASP) application has been submitted and saved as <strong>PENDING</strong>.</p>'
+        . '<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">'
+        . '<tr><th align="left">Application ID</th><td>#' . (int) $applicationId . '</td></tr>'
+        . '<tr><th align="left">Business Name</th><td>' . $esc($businessName) . '</td></tr>'
+        . '<tr><th align="left">Category</th><td>' . $esc($categoryDisplay) . '</td></tr>'
+        . '<tr><th align="left">Contact Person</th><td>' . $esc($contactPerson) . '</td></tr>'
+        . '<tr><th align="left">Primary Phone</th><td>' . $esc($contactNumber) . '</td></tr>'
+        . '<tr><th align="left">Alt Phone</th><td>' . $esc($altContact !== '' ? $altContact : 'Not provided') . '</td></tr>'
+        . '<tr><th align="left">Email</th><td>' . $esc($applicantEmail !== '' ? $applicantEmail : 'Not provided') . '</td></tr>'
+        . '<tr><th align="left">Address</th><td>' . nl2br($esc($address)) . '</td></tr>'
+        . '<tr><th align="left">City / Town</th><td>' . $esc($city) . '</td></tr>'
+        . '<tr><th align="left">District</th><td>' . $esc($district) . '</td></tr>'
+        . '<tr><th align="left">Pincode</th><td>' . $esc($pincode) . '</td></tr>'
+        . '<tr><th align="left">Status</th><td>pending</td></tr>'
+        . '<tr><th align="left">Submitted At</th><td>' . $esc($submittedAt) . '</td></tr>'
+        . '</table>'
+        . '<p>Please review and approve or reject this application in the Admin ASP Review dashboard.</p>'
+        . '</body></html>';
+
+    $mailCfg = mail_config();
+    $rawFromAddress = trim((string) ($mailCfg['from']['address'] ?? ''));
+    $fromEmail = filter_var($rawFromAddress, FILTER_VALIDATE_EMAIL) ? $rawFromAddress : 'no-reply@aaplasarthi.local';
+    $fromName  = str_replace(["\r", "\n"], ' ', trim((string) ($mailCfg['from']['name'] ?? 'Aapla Sarthi')));
+    $replyTo   = filter_var($applicantEmail, FILTER_VALIDATE_EMAIL) ? $applicantEmail : $fromEmail;
+    $replyTo   = str_replace(["\r", "\n"], '', trim($replyTo));
+    $password  = (string) ($mailCfg['password'] ?? '');
+
+    try {
+        if (!asp_try_load_phpmailer()) {
+            throw new RuntimeException('PHPMailer library is not available.');
+        }
+
+        $mailerClass = '\\PHPMailer\\PHPMailer\\PHPMailer';
+        $mail = new $mailerClass(true);
+        $mail->CharSet = 'UTF-8';
+
+        $host = trim((string) ($mailCfg['host'] ?? ''));
+        $port = (int) ($mailCfg['port'] ?? 587);
+        $username = (string) ($mailCfg['username'] ?? '');
+        $encryption = strtolower(trim((string) ($mailCfg['encryption'] ?? 'tls')));
+
+        if ($host !== '') {
+            $mail->isSMTP();
+            $mail->Host = $host;
+            $mail->Port = $port > 0 ? $port : 587;
+            $mail->SMTPAuth = ($username !== '');
+            $mail->Username = $username;
+            $mail->Password = $password;
+            if ($encryption === 'ssl') {
+                $mail->SMTPSecure = 'ssl';
+            } elseif ($encryption === 'tls') {
+                $mail->SMTPSecure = 'tls';
+            } else {
+                $mail->SMTPSecure = '';
+                $mail->SMTPAutoTLS = false;
+            }
+        }
+
+        $mail->setFrom($fromEmail, $fromName);
+        $mail->addAddress($to);
+        if ($replyTo !== '' && filter_var($replyTo, FILTER_VALIDATE_EMAIL) !== false) {
+            $mail->addReplyTo($replyTo);
+        }
+        $mail->isHTML(true);
+        $mail->Subject = $subject;
+        $mail->Body = $htmlBody;
+        $mail->AltBody = $textBody;
+
+        $mail->send();
+        asp_log_notification('smtp_sent', [
+            'to'             => $to,
+            'application_id' => $applicationId,
+        ]);
+        return ['sent' => true, 'mode' => 'smtp', 'message' => 'Sent via SMTP.'];
+    } catch (Throwable $e) {
+        $err = str_replace(["\r", "\n"], ' ', $e->getMessage());
+        if ($password !== '' && str_contains($err, $password)) {
+            $err = str_replace($password, '[REDACTED]', $err);
+        }
+        asp_log_notification('smtp_failed', [
             'to'             => $to,
             'application_id' => $applicationId,
             'error'          => $err,
         ]);
-        if (!$ok) {
-            error_log("[aapla-asp] SMTP notification failed for ASP #{$applicationId}: {$err}");
-        }
-        return ['sent' => $ok, 'mode' => 'smtp', 'message' => $ok ? 'Sent via SMTP.' : $err];
-    }
-
-    if ($transport === 'mail') {
-        $headers = [
-            'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'From: ' . sprintf('%s <%s>', $fromName, $fromEmail),
-            'Reply-To: ' . $replyTo,
-        ];
-        $ok = @mail($to, $subject, $body, implode("\r\n", $headers));
-        asp_log_notification($ok ? 'mail_sent' : 'mail_failed', [
-            'to'             => $to,
-            'application_id' => $applicationId,
-        ]);
-        if (!$ok) {
-            error_log("[aapla-asp] PHP mail() notification failed for ASP #{$applicationId}.");
-        }
-        return ['sent' => $ok, 'mode' => 'mail', 'message' => $ok ? 'Sent via mail().' : 'PHP mail() returned false.'];
-    }
-
-    // Default 'log' mode for local XAMPP dev without mail server.
-    asp_log_notification('logged_local', [
-        'to'             => $to,
-        'subject'        => $subject,
-        'application_id' => $applicationId,
-    ]);
-    return ['sent' => true, 'mode' => 'log', 'message' => 'Recorded in local ASP notification log.'];
-}
-
-/**
- * Minimal pure-PHP SMTP sender supporting STARTTLS / SSL / AUTH LOGIN.
- */
-function asp_send_via_smtp(
-    array $smtp,
-    string $fromEmail,
-    string $fromName,
-    string $to,
-    string $replyTo,
-    string $subject,
-    string $body,
-    ?string &$errorOut = null
-): bool {
-    $host = trim((string) ($smtp['host'] ?? ''));
-    $port = (int) ($smtp['port'] ?? 587);
-    $enc  = strtolower(trim((string) ($smtp['encryption'] ?? 'tls')));
-    $user = (string) ($smtp['username'] ?? '');
-    $pass = (string) ($smtp['password'] ?? '');
-    $timeout = max(3, (int) ($smtp['timeout'] ?? 10));
-
-    if ($host === '' || $port <= 0) {
-        $errorOut = 'SMTP host or port is missing.';
-        return false;
-    }
-
-    $remote = ($enc === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
-    $fp = @stream_socket_client($remote, $errno, $errstr, $timeout);
-    if (!$fp) {
-        $errorOut = "SMTP connect failed ({$errno}): {$errstr}";
-        return false;
-    }
-    stream_set_timeout($fp, $timeout);
-
-    $read = static function () use ($fp): string {
-        $out = '';
-        while (($line = fgets($fp, 515)) !== false) {
-            $out .= $line;
-            if (strlen($line) < 4 || $line[3] === ' ') {
-                break;
-            }
-        }
-        return $out;
-    };
-    $cmd = static function (string $command, array $expectCodes) use ($fp, $read, &$errorOut): bool {
-        fwrite($fp, $command . "\r\n");
-        $resp = $read();
-        $code = (int) substr($resp, 0, 3);
-        if (!in_array($code, $expectCodes, true)) {
-            $errorOut = "SMTP error on '{$command}': " . trim($resp);
-            return false;
-        }
-        return true;
-    };
-
-    try {
-        $greeting = $read();
-        if ((int) substr($greeting, 0, 3) !== 220) {
-            $errorOut = 'Invalid SMTP greeting: ' . trim($greeting);
-            return false;
-        }
-        $ehloHost = preg_replace('/[^A-Za-z0-9.\-]/', '', (string) ($_SERVER['SERVER_NAME'] ?? 'localhost')) ?: 'localhost';
-        if (!$cmd("EHLO {$ehloHost}", [250])) return false;
-
-        if ($enc === 'tls') {
-            if (!$cmd('STARTTLS', [220])) return false;
-            if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
-                $errorOut = 'Unable to enable STARTTLS encryption.';
-                return false;
-            }
-            if (!$cmd("EHLO {$ehloHost}", [250])) return false;
-        }
-
-        if ($user !== '') {
-            if (!$cmd('AUTH LOGIN', [334])) return false;
-            if (!$cmd(base64_encode($user), [334])) return false;
-            if (!$cmd(base64_encode($pass), [235])) return false;
-        }
-
-        if (!$cmd("MAIL FROM:<{$fromEmail}>", [250])) return false;
-        if (!$cmd("RCPT TO:<{$to}>", [250, 251])) return false;
-        if (!$cmd('DATA', [354])) return false;
-
-        $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
-        $headers = [
-            'Date: ' . date('r'),
-            'From: ' . sprintf('%s <%s>', $fromName, $fromEmail),
-            'To: <' . $to . '>',
-            'Reply-To: <' . $replyTo . '>',
-            'Subject: ' . $encodedSubject,
-            'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: 8bit',
-        ];
-        // Dot-stuff body lines per RFC 5321
-        $safeBody = preg_replace('/^\./m', '..', $body);
-        fwrite($fp, implode("\r\n", $headers) . "\r\n\r\n" . $safeBody . "\r\n.\r\n");
-
-        $dataResp = $read();
-        if ((int) substr($dataResp, 0, 3) !== 250) {
-            $errorOut = 'SMTP DATA rejected: ' . trim($dataResp);
-            return false;
-        }
-        fwrite($fp, "QUIT\r\n");
-        return true;
-    } finally {
-        fclose($fp);
+        error_log("[aapla-asp] SMTP notification failed for ASP #{$applicationId}: {$err}");
+        return ['sent' => false, 'mode' => 'smtp', 'message' => $err !== '' ? $err : 'Failed to send SMTP notification.'];
     }
 }
 
