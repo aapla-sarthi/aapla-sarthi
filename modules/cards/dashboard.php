@@ -15,9 +15,7 @@ require_once __DIR__ . '/includes/card_hooks.php';
 require_role(['member'], 'login.php');
 
 $userId   = (int) current_user_id();
-require_once __DIR__ . '/includes/card_payments.php';
-$pdo = cards_payment_db();
-cards_refresh_status($pdo, $userId);
+$pdo      = get_db_connection();
 $flashes  = cards_take_flashes();
 
 $memberStmt = $pdo->prepare(
@@ -199,25 +197,19 @@ $fmtDate = static function (?string $dt): string {
                                 $actDateStr   = $card['activation_date'];
                                 $expDateStr   = $card['expiry_date'];
 
-                                // The shared trigger fills activation_date even before payment.
-                                $available = !in_array($cardStatus, ['blocked', 'cancelled'], true);
-                                $paid = $available && $regStatus === 'successful' && $paymentDate !== null;
-                                if (!$paymentDate) {
-                                    $actDateStr = null;
-                                }
-                                $isUnpaid     = $cardStatus === 'pending' && ($regStatus === 'pending' && $paymentDate === null);
+                                $isUnpaid     = ($regStatus === 'pending' && $paymentDate === null);
                                 $actDateObj   = $actDateStr ? new DateTimeImmutable($actDateStr) : null;
                                 $expDateObj   = $expDateStr ? new DateTimeImmutable($expDateStr) : null;
-                                $isWaiting30  = $paid && (
+                                $isWaiting30  = !$isUnpaid && (
                                     in_array($cardStatus, ['pending', 'inactive'], true)
                                     || ($actDateObj !== null && $actDateObj > $now)
                                 );
                                 $daysToAct    = ($actDateObj !== null && $actDateObj > $now)
                                     ? (int) ceil(($actDateObj->getTimestamp() - $now->getTimestamp()) / 86400)
                                     : 0;
-                                $isExpired    = $paid && !$isWaiting30 && (($cardStatus === 'expired') || ($expDateObj !== null && $expDateObj < $today));
+                                $isExpired    = ($cardStatus === 'expired') || ($expDateObj !== null && $expDateObj < $today);
                                 $isNearExpiry = !$isExpired && $expDateObj !== null && $expDateObj <= $today->modify('+30 days');
-                                $isActive     = $paid && !$isWaiting30 && !$isExpired && $cardStatus === 'active';
+                                $isActive     = !$isUnpaid && !$isWaiting30 && !$isExpired && $cardStatus === 'active';
                                 ?>
                                 <div style="border:1.5px solid <?php echo $isGold ? '#d4a017' : '#cbd5e1'; ?>;border-radius:14px;padding:1.25rem;margin-bottom:1rem;background:#fff;">
                                     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;">
@@ -234,7 +226,7 @@ $fmtDate = static function (?string $dt): string {
                                         <?php elseif ($isActive): ?>
                                             <span class="db-badge db-badge-active">Active</span>
                                         <?php else: ?>
-                                            <span class="db-badge db-badge-expired"><?php echo $esc(ucfirst($available && !$paid ? $regStatus : $cardStatus)); ?></span>
+                                            <span class="db-badge db-badge-expired"><?php echo $esc($cardStatus); ?></span>
                                         <?php endif; ?>
                                     </div>
 
@@ -287,16 +279,12 @@ $fmtDate = static function (?string $dt): string {
                                                 ? $basePath . ltrim((string) $card['pdf_path'], '/')
                                                 : getCardPdfDownloadUrl((int) $card['id']);
                                             ?>
-                                            <?php if (!empty($card['pdf_path']) || is_file(__DIR__ . '/download_card.php')): ?>
                                             <a href="<?php echo $esc($pdfUrl); ?>" class="btn btn-primary">
                                                 Download Digital Card PDF
                                             </a>
-                                            <?php else: ?>
-                                                <span>Digital card PDF pending</span>
-                                            <?php endif; ?>
                                         <?php endif; ?>
 
-                                        <?php if ($isExpired || ($isActive && $isNearExpiry)): ?>
+                                        <?php if ($isExpired || $isNearExpiry): ?>
                                             <a href="<?php echo $esc(getRenewalRedirectUrl((int) $card['id'])); ?>" class="btn btn-accent">
                                                 Renew Card
                                             </a>
