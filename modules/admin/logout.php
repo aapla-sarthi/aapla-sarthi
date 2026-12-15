@@ -11,4 +11,4 @@ if ($admin = current_admin()) {
     admin_audit($pdo, 'admin_logout', 'users', $admin['id']);
 }
 logout_user();
-redirect('login.php?logged_out=1');
+redirect('../home/index.php');

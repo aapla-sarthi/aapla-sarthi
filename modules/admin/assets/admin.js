@@ -4,7 +4,9 @@
   var toggle = document.querySelector('[data-nav-toggle]');
   var sidebar = document.getElementById('sidebar');
   if (toggle && sidebar) {
-    toggle.addEventListener('click', function () { sidebar.classList.toggle('open'); });
+    toggle.addEventListener('click', function () {
+      toggle.setAttribute('aria-expanded', sidebar.classList.toggle('open') ? 'true' : 'false');
+    });
   }
 
   // Confirm dangerous actions: <form data-confirm="Are you sure?">

@@ -1,5 +1,5 @@
-  </main>
+    </div>
+  </div>
 </div>
 <script src="assets/admin.js"></script>
-</body>
-</html>
+<?php shared_footer();
