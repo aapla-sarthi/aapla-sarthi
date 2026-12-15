@@ -12,11 +12,12 @@ $activeNav = 'home';
 
 require_once __DIR__ . '/../../includes/header.php';
 require_once __DIR__ . '/../../includes/ad_slider.php';
+require_once __DIR__ . '/../../includes/site_content.php';
 
 $img = $basePath . 'assets/images/slides/';
 
-/* Main banner slides. Later these come from Admin → Banners (Team G). */
-$heroSlides = [
+/* Main banner slides: from Admin → Banners. These built-in photos show until Admin adds banners. */
+$heroSlides = as_get_banners($basePath) ?: [
     ['image' => $img . 'community-care.jpg', 'title' => t('slide_1')],
     ['image' => $img . 'hospital.jpg',       'title' => t('slide_2')],
     ['image' => $img . 'medical-store.jpg',  'title' => t('slide_3')],
@@ -50,7 +51,13 @@ $tutorialGroups = [
                 <div class="ad-slide<?php echo $i === 0 ? ' is-active' : ''; ?>">
                     <img src="<?php echo as_e($s['image']); ?>" alt="<?php echo as_e($s['title']); ?>"
                          loading="<?php echo $i === 0 ? 'eager' : 'lazy'; ?>"<?php echo $i === 0 ? ' fetchpriority="high"' : ''; ?>>
-                    <span class="hero-slide-label"><?php echo as_e($s['title']); ?></span>
+                    <?php if (!empty($s['url'])): ?>
+                        <a class="hero-slide-label" href="<?php echo as_e($s['url']); ?>"<?php echo preg_match('#^https?://#i', $s['url']) ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                            <?php echo as_e($s['title']); ?><?php if (!empty($s['button'])): ?> · <strong><?php echo as_e($s['button']); ?> →</strong><?php endif; ?>
+                        </a>
+                    <?php elseif ($s['title'] !== ''): ?>
+                        <span class="hero-slide-label"><?php echo as_e($s['title']); ?></span>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -67,6 +74,7 @@ $tutorialGroups = [
                 <span class="hero-badge"><?php echo as_e(t('hero_badge')); ?></span>
                 <h1 class="hero-title"><?php echo as_e(t('hero_title')); ?></h1>
                 <p class="hero-tagline"><?php echo as_e(t('tagline_2')); ?></p>
+                <p class="hero-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
                 <p class="hero-text"><?php echo as_e(t('hero_text')); ?></p>
                 <div class="hero-actions">
                     <a href="#cards" class="btn btn-accent btn-lg"><?php echo as_e(t('hero_cta_1')); ?></a>
@@ -100,6 +108,10 @@ $tutorialGroups = [
                 <button type="submit" class="btn btn-primary"><?php echo as_e(t('search_btn')); ?></button>
             </div>
         </form>
+        <p class="tieup-line">
+            <?php echo as_e(t('tieup_ask')); ?>
+            <a href="<?php echo as_e($asLinks['tie_up']); ?>"><?php echo as_e(t('tieup_link')); ?> →</a>
+        </p>
     </div>
 </section>
 
@@ -118,6 +130,7 @@ $tutorialGroups = [
                     <div>
                         <h3><?php echo as_e(t('health_card')); ?></h3>
                         <p class="plan-save"><?php echo as_e(t('health_save')); ?></p>
+                        <p class="plan-save-label"><?php echo as_e(t('health_save_label')); ?></p>
                     </div>
                 </div>
                 <ul class="cat-list">
@@ -134,6 +147,7 @@ $tutorialGroups = [
                     <div>
                         <h3><?php echo as_e(t('gold_card')); ?></h3>
                         <p class="plan-save"><?php echo as_e(t('gold_save')); ?></p>
+                        <p class="plan-save-label"><?php echo as_e(t('gold_save_label')); ?></p>
                     </div>
                 </div>
                 <p class="plan-includes"><?php echo as_e(t('gold_includes')); ?></p>
