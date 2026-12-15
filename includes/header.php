@@ -15,11 +15,30 @@
  */
 
 require_once __DIR__ . '/i18n.php';
-
+require_once __DIR__ . '/../config/auth.php';
 
 $basePath = isset($basePath) ? (string) $basePath : as_base_path();
 if ($basePath !== '' && substr($basePath, -1) !== '/') {
     $basePath .= '/';
+}
+
+// Use Team G's central session, while recognizing the legacy Team E admin
+// and distributor session keys used by the existing module login flows.
+$headerCentralLogin = is_logged_in();
+$headerLegacyAdmin = !empty($_SESSION['admin']['id']);
+$headerLegacyDistributor = !empty($_SESSION['dist_user']['id']);
+$headerIsLoggedIn = $headerCentralLogin || $headerLegacyAdmin || $headerLegacyDistributor;
+$headerUserRole = $headerCentralLogin ? current_user_role() : null;
+
+// Keep the existing role-specific logout handlers wherever they exist.
+if ($headerUserRole === 'admin') {
+    $headerLogoutPath = $basePath . 'modules/admin/logout.php';
+} elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
+    $headerLogoutPath = $basePath . 'modules/distributors/logout.php';
+} elseif ($headerLegacyAdmin) {
+    $headerLogoutPath = $basePath . 'modules/distributors/admin/logout.php';
+} else {
+    $headerLogoutPath = $basePath . 'modules/home/logout.php';
 }
 
 $pageTitle = isset($pageTitle) ? (string) $pageTitle : (isset($title) ? (string) $title : t('brand'));
@@ -44,6 +63,13 @@ $asLinks = [
     'partner'     => $basePath . 'modules/home/index.php#partner',
     'help'        => $basePath . 'modules/home/index.php#help',
     'contact'     => $basePath . 'modules/home/index.php#contact',
+    /*
+     * Request New Tie-up: opens an email to support with the request fields filled in.
+     * Switch this to the tie-up request form page once Team G adds the
+     * tie-up requests table and the form exists.
+     */
+    'tie_up'      => 'mailto:support.aaplasarthi@gmail.com?subject=' . rawurlencode('New Tie-up Request')
+                   . '&body=' . rawurlencode("Name:\nMobile number:\nArea / PIN code:\nBusiness category needed:\nBusiness name (optional):\nSuggestions:\n"),
     'login'       => $basePath . 'modules/admin/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
 ];
@@ -78,11 +104,8 @@ $navItems = [
     <div class="container header-inner">
         <!-- Left: Logo + brand -->
         <a href="<?php echo as_e($asLinks['home']); ?>" class="brand" aria-label="<?php echo as_e(t('brand')); ?> – <?php echo as_e(t('nav_home')); ?>">
-            <img src="<?php echo as_e($basePath); ?>assets/images/logo.png" alt="" class="brand-logo" width="52" height="52">
-            <span class="brand-text">
-                <span class="brand-name">AAPLA SARTHI</span>
-                <span class="brand-tagline"><?php echo as_e(t('tagline_1')); ?></span>
-            </span>
+            <img src="<?php echo as_e($basePath); ?>assets/images/aapla-sarthi-header-logo.webp"
+                 alt="Aapla Sarthi – We Believe in Humanity" class="brand-logo" width="376" height="105">
         </a>
 
         <!-- Mobile menu toggle -->
@@ -117,8 +140,15 @@ $navItems = [
                 </div>
 
                 <div class="auth-actions">
-                    <a href="<?php echo as_e($asLinks['login']); ?>" class="btn btn-outline"><?php echo as_e(t('login')); ?></a>
-                    <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
+                    <?php if ($headerIsLoggedIn): ?>
+                        <form method="post" action="<?php echo as_e($headerLogoutPath); ?>" class="header-logout-form">
+                            <?php echo csrf_input(); ?>
+                            <button type="submit" class="btn btn-outline"><?php echo as_e(t('logout')); ?></button>
+                        </form>
+                    <?php else: ?>
+                        <a href="<?php echo as_e($asLinks['login']); ?>" class="btn btn-outline"><?php echo as_e(t('login')); ?></a>
+                        <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
