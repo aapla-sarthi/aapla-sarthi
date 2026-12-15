@@ -7,10 +7,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 csrf_check();
 
-if (current_admin()) {
-    admin_audit($pdo, 'admin_logout', 'users', current_admin()['id']);
+if ($admin = current_admin()) {
+    admin_audit($pdo, 'admin_logout', 'users', $admin['id']);
 }
-$_SESSION = [];
-session_regenerate_id(true);
-flash('info', 'You have been logged out.');
-redirect('login.php');
+logout_user();
+redirect('../home/index.php');

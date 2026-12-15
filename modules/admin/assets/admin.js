@@ -4,7 +4,9 @@
   var toggle = document.querySelector('[data-nav-toggle]');
   var sidebar = document.getElementById('sidebar');
   if (toggle && sidebar) {
-    toggle.addEventListener('click', function () { sidebar.classList.toggle('open'); });
+    toggle.addEventListener('click', function () {
+      toggle.setAttribute('aria-expanded', sidebar.classList.toggle('open') ? 'true' : 'false');
+    });
   }
 
   // Confirm dangerous actions: <form data-confirm="Are you sure?">
@@ -31,15 +33,26 @@
     filterSubs();
   }
 
-  // Logo preview
-  var logo = document.getElementById('logo');
-  var preview = document.getElementById('logo-preview');
-  if (logo && preview) {
-    logo.addEventListener('change', function () {
-      var f = logo.files && logo.files[0];
-      if (f) { preview.src = URL.createObjectURL(f); preview.hidden = false; }
+  // Reports: print button, and changing the report reloads its own filters
+  document.querySelectorAll('[data-print]').forEach(function (b) {
+    b.addEventListener('click', function () { window.print(); });
+  });
+  document.querySelectorAll('select[data-autosubmit]').forEach(function (sel) {
+    sel.addEventListener('change', function () {
+      var f = sel.form, other = f.querySelector('[name=filter]');
+      if (other) other.value = '';
+      f.submit();
     });
-  }
+  });
+
+  // Image preview before upload: <input type="file" data-preview="imgId">
+  document.querySelectorAll('input[type=file][data-preview]').forEach(function (input) {
+    input.addEventListener('change', function () {
+      var img = document.getElementById(input.getAttribute('data-preview'));
+      var f = input.files && input.files[0];
+      if (img && f) { img.src = URL.createObjectURL(f); img.hidden = false; }
+    });
+  });
 })();
 
 // Categories page: re-open the subcategory list we were editing.

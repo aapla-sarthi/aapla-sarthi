@@ -1,91 +1,42 @@
 <?php
 /**
- * Admin module bootstrap: DB connection, secure session, CSRF, flash
- * messages, audit log and small helpers. Every admin page requires this.
+ * Admin module bootstrap. Every admin page requires this.
  *
- * DB connection lookup order:
- *   1. config/db.php (central file from Team G, must define $pdo)
- *   2. modules/admin/config.local.php (git-ignored, returns an array)
- *   3. XAMPP defaults (localhost / root / no password / aapla_sarthi)
+ * Uses the shared Team G foundation:
+ *   - config/auth.php  (sessions, CSRF, e(), require_role(), log_audit())
+ *   - config/db.php    (get_db_connection(), settings from the project .env file)
+ *   - database/schema.sql (central tables)
  */
 declare(strict_types=1);
 
-const ADMIN_SESSION_IDLE_SECONDS = 1800;   // 30 min idle logout
-const ADMIN_MAX_FAILED_LOGINS    = 5;
-const ADMIN_LOCK_MINUTES         = 15;
-const ADMIN_PAGE_SIZE            = 20;
-
-// Code prefixes for IDs generated on approval (confirm with client).
-const ADMIN_CODE_PREFIX = [
-    'vendors'           => 'VEN',
-    'distributors'      => 'DIS',
-    'service_providers' => 'ASP',
-];
+const ADMIN_PAGE_SIZE       = 20;
+const ADMIN_MAX_FAILED_LOGINS = 5;    // per IP or per account ...
+const ADMIN_LOCK_MINUTES      = 15;   // ... within this many minutes
 
 define('ADMIN_ROOT', dirname(__DIR__));          // modules/admin
 define('PROJECT_ROOT', dirname(__DIR__, 3));     // repo root
 
+require_once PROJECT_ROOT . '/config/auth.php';
+require_once __DIR__ . '/layout_lib.php';
+
 // ---------------------------------------------------------------- errors
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
-set_exception_handler(function (Throwable $e): void {
-    error_log('[aapla-admin] ' . $e);
+set_exception_handler(function (Throwable $ex): void {
+    error_log('[aapla-admin] ' . $ex);
     http_response_code(500);
     echo '<!doctype html><meta charset="utf-8"><title>Error</title>'
        . '<p style="font-family:sans-serif;padding:2rem">Something went wrong. '
        . 'The error has been logged. Please go back and try again.</p>';
 });
 
-// ---------------------------------------------------------------- database
-if (is_file(PROJECT_ROOT . '/config/db.php')) {
-    require_once PROJECT_ROOT . '/config/db.php';
-}
-if (!isset($pdo) || !($pdo instanceof PDO)) {
-    $cfg = [
-        'host' => '127.0.0.1', 'port' => 3306, 'name' => 'aapla_sarthi',
-        'user' => 'root', 'pass' => '',
-    ];
-    if (is_file(ADMIN_ROOT . '/config.local.php')) {
-        $cfg = array_merge($cfg, (array) require ADMIN_ROOT . '/config.local.php');
-    }
-    $pdo = new PDO(
-        "mysql:host={$cfg['host']};port={$cfg['port']};dbname={$cfg['name']};charset=utf8mb4",
-        $cfg['user'],
-        $cfg['pass'],
-        [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
-        ]
-    );
-}
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$pdo = get_db_connection();
 
-// ---------------------------------------------------------------- session
-if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
-    $secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-    session_name('AS_ADMIN');
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'secure'   => $secure,
-        'httponly' => true,
-        'samesite' => 'Strict',
-    ]);
-    session_start();
+if (PHP_SAPI !== 'cli') {
+    start_secure_session();
 }
-
-header('X-Frame-Options: DENY');
-header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: same-origin');
 
 // ---------------------------------------------------------------- helpers
-function e(?string $s): string
-{
-    return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-}
-
 function redirect(string $to): never
 {
     header('Location: ' . $to);
@@ -106,13 +57,13 @@ function get(string $key, string $default = ''): string
 
 function flash(string $type, string $msg): void
 {
-    $_SESSION['flash'][] = ['type' => $type, 'msg' => $msg];
+    $_SESSION['admin_flash'][] = ['type' => $type, 'msg' => $msg];
 }
 
 function take_flashes(): array
 {
-    $f = $_SESSION['flash'] ?? [];
-    unset($_SESSION['flash']);
+    $f = $_SESSION['admin_flash'] ?? [];
+    unset($_SESSION['admin_flash']);
     return $f;
 }
 
@@ -121,76 +72,108 @@ function client_ip(): string
     return substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
 }
 
-// ---------------------------------------------------------------- CSRF
-function csrf_token(): string
-{
-    if (empty($_SESSION['csrf'])) {
-        $_SESSION['csrf'] = bin2hex(random_bytes(32));
-    }
-    return $_SESSION['csrf'];
-}
-
+// ---------------------------------------------------------------- CSRF (shared helpers)
 function csrf_field(): string
 {
-    return '<input type="hidden" name="csrf" value="' . e(csrf_token()) . '">';
+    return csrf_input();
 }
 
 /** Call at the top of every POST handler. */
 function csrf_check(): void
 {
-    $sent = $_POST['csrf'] ?? '';
-    if (!is_string($sent) || empty($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $sent)) {
-        http_response_code(400);
-        exit('Invalid or expired form. Please go back, reload the page and try again.');
-    }
+    require_valid_csrf();
 }
 
-// ---------------------------------------------------------------- auth
+// ---------------------------------------------------------------- auth (shared helpers)
 function current_admin(): ?array
 {
-    return $_SESSION['admin'] ?? null;
+    $u = current_user();
+    if (!$u || ($u['role'] ?? '') !== 'admin') {
+        return null;
+    }
+    return ['id' => (int) $u['id'], 'name' => (string) ($u['display_name'] ?? '')];
 }
 
 function require_admin(): array
 {
-    $a = current_admin();
-    if (!$a) {
-        redirect('login.php');
-    }
-    if (time() - ($_SESSION['admin_last_seen'] ?? 0) > ADMIN_SESSION_IDLE_SECONDS) {
-        session_unset();
-        session_regenerate_id(true);
-        flash('info', 'Your session expired. Please log in again.');
-        redirect('login.php');
-    }
-    $_SESSION['admin_last_seen'] = time();
-    return $a;
+    require_role(['admin'], 'login.php');
+    return current_admin();
 }
 
-// ---------------------------------------------------------------- audit
-/** Same signature as the README's log_audit() so it can be swapped later. */
-function admin_audit(PDO $pdo, string $action, ?string $entityType = null, $entityId = null, ?string $details = null): void
+// ---------------------------------------------------------------- audit (central audit_logs table)
+/**
+ * Records an admin action in audit_logs.
+ * $old / $new are the changed fields (stored in previous_values / new_values).
+ */
+function admin_audit(PDO $pdo, string $action, string $module, $recordId = null, ?string $note = null,
+                     ?array $old = null, ?array $new = null): void
 {
-    $stmt = $pdo->prepare(
-        'INSERT INTO admin_activity_logs (admin_user_id, action, entity_type, entity_id, details, ip_address)
-         VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
+    // Shared log_audit() is used once it is connected to the database.
+    if ($old === null && $new === null && log_audit($pdo, $action, $module, $recordId, $note) === true) {
+        return;
+    }
+    if ($note !== null && $note !== '') {
+        $new = ['note' => $note] + ($new ?? []);
+    }
+    $json = fn(?array $a) => $a === null ? null : json_encode($a, JSON_UNESCAPED_UNICODE);
+    $pdo->prepare(
+        'INSERT INTO audit_logs (user_id, action, module, record_id, previous_values, new_values, ip_address, user_agent, request_method)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
         current_admin()['id'] ?? null,
         $action,
-        $entityType,
-        $entityId === null ? null : (string) $entityId,
-        $details,
+        $module,
+        $recordId === null ? null : (string) $recordId,
+        $json($old),
+        $json($new),
         client_ip(),
+        substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500) ?: null,
+        substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'CLI'), 0, 10),
     ]);
 }
 
-// ---------------------------------------------------------------- misc
-function make_code(string $table, int $id): string
+/**
+ * For the audit trail: the fields that changed, as [old, new] arrays keyed by label.
+ * Returns [[], []] when nothing changed.
+ */
+function changed_fields(array $old, array $new, array $labels): array
 {
-    return ADMIN_CODE_PREFIX[$table] . str_pad((string) $id, 4, '0', STR_PAD_LEFT);
+    $before = $after = [];
+    foreach ($labels as $key => $label) {
+        $a = trim((string) ($old[$key] ?? ''));
+        $b = trim((string) ($new[$key] ?? ''));
+        $same = (is_numeric($a) && is_numeric($b)) ? (float) $a === (float) $b : $a === $b;
+        if (!$same) {
+            $before[$label] = $a;
+            $after[$label]  = $b;
+        }
+    }
+    return [$before, $after];
 }
 
+/** "Label: old → new; ..." text for an audit entry's previous/new values. */
+function describe_audit(?string $prevJson, ?string $newJson): string
+{
+    $prev = json_decode((string) $prevJson, true) ?: [];
+    $new  = json_decode((string) $newJson, true) ?: [];
+    $parts = [];
+    // 'note' is written by admin_audit(), 'details' by the shared log_audit() in config/auth.php.
+    foreach (['note', 'details'] as $k) {
+        if (isset($new[$k]) && is_scalar($new[$k])) {
+            $parts[] = (string) $new[$k];
+            unset($new[$k]);
+        }
+    }
+    foreach ($new as $label => $value) {
+        $show = fn($v) => ($v === '' || $v === null) ? '(empty)' : (is_scalar($v) ? (string) $v : json_encode($v, JSON_UNESCAPED_UNICODE));
+        $parts[] = array_key_exists($label, $prev)
+            ? "{$label}: {$show($prev[$label])} → {$show($value)}"
+            : "{$label}: {$show($value)}";
+    }
+    return implode('; ', $parts);
+}
+
+// ---------------------------------------------------------------- misc
 /** Returns [offset, page, pages]. */
 function paginate(int $total, int $page, int $size = ADMIN_PAGE_SIZE): array
 {
@@ -205,24 +188,6 @@ function qs(array $override = []): string
     $q = array_merge($_GET, $override);
     $q = array_filter($q, fn($v) => $v !== '' && $v !== null);
     return $q ? '?' . http_build_query($q) : '?';
-}
-
-/**
- * For the audit trail: "Label: old → new; ..." for every field that changed.
- * Returns '' when nothing changed.
- */
-function describe_changes(array $old, array $new, array $labels): string
-{
-    $out = [];
-    foreach ($labels as $key => $label) {
-        $a = trim((string) ($old[$key] ?? ''));
-        $b = trim((string) ($new[$key] ?? ''));
-        $same = (is_numeric($a) && is_numeric($b)) ? (float) $a === (float) $b : $a === $b;
-        if (!$same) {
-            $out[] = $label . ': ' . ($a === '' ? '(empty)' : $a) . ' → ' . ($b === '' ? '(empty)' : $b);
-        }
-    }
-    return implode('; ', $out);
 }
 
 function status_badge(string $status): string

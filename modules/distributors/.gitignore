@@ -1,0 +1,3 @@
+# Local git-ignored configuration and runtime logs for Team E
+config.local.php
+*.log

@@ -1,0 +1,266 @@
+<?php
+/**
+ * Homepage (Team A)
+ *
+ * Sections: hero banner slider · provider search · Health / Gold cards ·
+ * about & vision · offers (central ad slider) · partner with us · help & tutorials.
+ */
+
+$basePath  = '../../';
+$pageTitle = 'Home';
+$activeNav = 'home';
+
+require_once __DIR__ . '/../../includes/header.php';
+require_once __DIR__ . '/../../includes/ad_slider.php';
+require_once __DIR__ . '/../../includes/site_content.php';
+
+$img = $basePath . 'assets/images/slides/';
+
+/* Main banner slides: from Admin → Banners. These built-in photos show until Admin adds banners. */
+$heroSlides = as_get_banners($basePath) ?: [
+    ['image' => $img . 'community-care.jpg', 'title' => t('slide_1')],
+    ['image' => $img . 'hospital.jpg',       'title' => t('slide_2')],
+    ['image' => $img . 'medical-store.jpg',  'title' => t('slide_3')],
+    ['image' => $img . 'diagnostic-lab.jpg', 'title' => t('slide_4')],
+    ['image' => $img . 'health-camp.jpg',    'title' => t('slide_5')],
+    ['image' => $img . 'health-centre.jpg',  'title' => t('slide_6')],
+];
+
+$healthCats = [
+    ['🩺', 'cat_clinic'], ['💊', 'cat_medical'], ['🔬', 'cat_diagnostic'], ['🏥', 'cat_hospital'],
+];
+$goldExtra = [
+    ['🥬', 'cat_vegetable'], ['🛒', 'cat_kirana'], ['💄', 'cat_beauty'], ['✂️', 'cat_salon'],
+    ['🏍️', 'cat_mechanic'], ['🚗', 'cat_washing'], ['🌴', 'cat_resort'], ['➕', 'cat_more'],
+];
+
+$tutorialGroups = [
+    ['👤', 'Member Tutorials',                    'Free registration, Health Card, Gold Card'],
+    ['🏥', 'Authorised Service Provider Tutorials', 'ASP registration and service entry'],
+    ['🏪', 'Vendor Tutorials',                     'Vendor registration and member sign-up'],
+    ['🧾', 'Discount & Service Entry Tutorials',   'Entering bill and discount details'],
+    ['❓', 'Other Website Tutorials',              'Searching providers, downloading your card'],
+];
+?>
+
+<!-- 1. Hero with photo slider -->
+<section class="hero" aria-label="<?php echo as_e(t('brand')); ?>">
+    <div class="hero-slider" data-ad-slider data-interval="5000" data-hero>
+        <div class="ad-slides">
+            <?php foreach ($heroSlides as $i => $s): ?>
+                <div class="ad-slide<?php echo $i === 0 ? ' is-active' : ''; ?>">
+                    <img src="<?php echo as_e($s['image']); ?>" alt="<?php echo as_e($s['title']); ?>"
+                         loading="<?php echo $i === 0 ? 'eager' : 'lazy'; ?>"<?php echo $i === 0 ? ' fetchpriority="high"' : ''; ?>>
+                    <?php if (!empty($s['url'])): ?>
+                        <a class="hero-slide-label" href="<?php echo as_e($s['url']); ?>"<?php echo preg_match('#^https?://#i', $s['url']) ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                            <?php echo as_e($s['title']); ?><?php if (!empty($s['button'])): ?> · <strong><?php echo as_e($s['button']); ?> →</strong><?php endif; ?>
+                        </a>
+                    <?php elseif ($s['title'] !== ''): ?>
+                        <span class="hero-slide-label"><?php echo as_e($s['title']); ?></span>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <div class="ad-controls hero-controls">
+            <button type="button" class="slider-btn" data-slider-prev aria-label="Previous">&lsaquo;</button>
+            <div class="slider-dots" data-slider-dots></div>
+            <button type="button" class="slider-btn" data-slider-next aria-label="Next">&rsaquo;</button>
+        </div>
+    </div>
+
+    <div class="hero-overlay">
+        <div class="container">
+            <div class="hero-content">
+                <span class="hero-badge"><?php echo as_e(t('hero_badge')); ?></span>
+                <h1 class="hero-title"><?php echo as_e(t('hero_title')); ?></h1>
+                <p class="hero-tagline"><?php echo as_e(t('tagline_2')); ?></p>
+                <p class="hero-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
+                <p class="hero-text"><?php echo as_e(t('hero_text')); ?></p>
+                <div class="hero-actions">
+                    <a href="#cards" class="btn btn-accent btn-lg"><?php echo as_e(t('hero_cta_1')); ?></a>
+                    <a href="<?php echo as_e($asLinks['providers']); ?>" class="btn btn-outline-light btn-lg"><?php echo as_e(t('hero_cta_2')); ?></a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 2. Quick provider search (submits to Team C's search page) -->
+<section class="search-strip" aria-labelledby="searchTitle">
+    <div class="container">
+        <form class="search-card" action="<?php echo as_e($asLinks['providers']); ?>" method="get">
+            <div class="search-head">
+                <h2 id="searchTitle"><?php echo as_e(t('search_title')); ?></h2>
+                <p><?php echo as_e(t('search_sub')); ?></p>
+            </div>
+            <div class="search-fields">
+                <label class="sr-only" for="qPincode"><?php echo as_e(t('search_pin')); ?></label>
+                <input id="qPincode" name="pincode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                       placeholder="<?php echo as_e(t('search_pin')); ?>" autocomplete="postal-code">
+                <label class="sr-only" for="qCategory"><?php echo as_e(t('search_cat')); ?></label>
+                <select id="qCategory" name="category">
+                    <option value=""><?php echo as_e(t('search_cat')); ?></option>
+                    <?php foreach (array_merge($healthCats, $goldExtra) as [$icon, $key]): ?>
+                        <?php if ($key === 'cat_more') { continue; } ?>
+                        <option value="<?php echo as_e(substr($key, 4)); ?>"><?php echo as_e(t($key)); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" class="btn btn-primary"><?php echo as_e(t('search_btn')); ?></button>
+            </div>
+        </form>
+        <p class="tieup-line">
+            <?php echo as_e(t('tieup_ask')); ?>
+            <a href="<?php echo as_e($asLinks['tie_up']); ?>"><?php echo as_e(t('tieup_link')); ?> →</a>
+        </p>
+    </div>
+</section>
+
+<!-- 3. Health Card & Gold Card -->
+<section class="section" id="cards" aria-labelledby="cardsTitle">
+    <div class="container">
+        <div class="section-header">
+            <h2 class="section-title" id="cardsTitle"><?php echo as_e(t('cards_title')); ?></h2>
+            <p class="section-subtitle"><?php echo as_e(t('cards_sub')); ?></p>
+        </div>
+
+        <div class="plan-grid">
+            <article class="plan-card plan-health">
+                <div class="plan-top">
+                    <img src="<?php echo as_e($basePath); ?>assets/images/logo.png" alt="" width="56" height="56" loading="lazy">
+                    <div>
+                        <h3><?php echo as_e(t('health_card')); ?></h3>
+                        <p class="plan-save"><?php echo as_e(t('health_save')); ?></p>
+                        <p class="plan-save-label"><?php echo as_e(t('health_save_label')); ?></p>
+                    </div>
+                </div>
+                <ul class="cat-list">
+                    <?php foreach ($healthCats as [$icon, $key]): ?>
+                        <li><span aria-hidden="true"><?php echo $icon; ?></span><?php echo as_e(t($key)); ?></li>
+                    <?php endforeach; ?>
+                </ul>
+                <a href="<?php echo as_e($asLinks['health_card']); ?>" class="btn btn-primary btn-block"><?php echo as_e(t('register_now')); ?></a>
+            </article>
+
+            <article class="plan-card plan-gold">
+                <div class="plan-top">
+                    <img src="<?php echo as_e($basePath); ?>assets/images/logo.png" alt="" width="56" height="56" loading="lazy">
+                    <div>
+                        <h3><?php echo as_e(t('gold_card')); ?></h3>
+                        <p class="plan-save"><?php echo as_e(t('gold_save')); ?></p>
+                        <p class="plan-save-label"><?php echo as_e(t('gold_save_label')); ?></p>
+                    </div>
+                </div>
+                <p class="plan-includes"><?php echo as_e(t('gold_includes')); ?></p>
+                <ul class="cat-list cat-list-2">
+                    <?php foreach ($goldExtra as [$icon, $key]): ?>
+                        <li><span aria-hidden="true"><?php echo $icon; ?></span><?php echo as_e(t($key)); ?></li>
+                    <?php endforeach; ?>
+                </ul>
+                <a href="<?php echo as_e($asLinks['gold_card']); ?>" class="btn btn-accent btn-block"><?php echo as_e(t('register_now')); ?></a>
+            </article>
+        </div>
+
+        <p class="card-note">ⓘ <?php echo as_e(t('card_note')); ?></p>
+
+        <a href="<?php echo as_e($asLinks['free_reg']); ?>" class="free-reg-banner">
+            <span class="free-pill">FREE</span>
+            <span><?php echo as_e(t('free_reg')); ?></span>
+            <span aria-hidden="true">→</span>
+        </a>
+    </div>
+</section>
+
+<!-- 4. About / Vision / Mission -->
+<section class="section section-tint" id="about" aria-labelledby="aboutTitle">
+    <div class="container about-grid">
+        <div class="about-media">
+            <img src="<?php echo as_e($img); ?>community-care.jpg" alt="Aapla Sarthi members at a community health desk" loading="lazy">
+        </div>
+        <div class="about-body">
+            <h2 class="section-title" id="aboutTitle"><?php echo as_e(t('about_title')); ?></h2>
+            <p class="about-text"><?php echo as_e(t('about_text')); ?></p>
+            <div class="vm-grid">
+                <div class="vm-card">
+                    <h3><?php echo as_e(t('vision_title')); ?></h3>
+                    <p><?php echo as_e(t('vision_text')); ?></p>
+                </div>
+                <div class="vm-card">
+                    <h3><?php echo as_e(t('mission_title')); ?></h3>
+                    <p><?php echo as_e(t('mission_text')); ?></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 5. Offers – central advertising slider (managed from Admin by Team G) -->
+<?php
+ob_start();
+as_render_ad_slider('home', [
+    ['image' => $img . 'medical-store.jpg',  'title' => t('cat_medical'),    'text' => t('slide_3'), 'url' => $asLinks['providers'] . '?category=medical'],
+    ['image' => $img . 'diagnostic-lab.jpg', 'title' => t('cat_diagnostic'), 'text' => t('slide_4'), 'url' => $asLinks['providers'] . '?category=diagnostic'],
+    ['image' => $img . 'health-camp.jpg',    'title' => t('free_reg'),       'text' => t('slide_5'), 'url' => $asLinks['free_reg']],
+]);
+$adsHtml = ob_get_clean();
+?>
+<?php if ($adsHtml !== ''): ?>
+<section class="section" aria-labelledby="adsTitle">
+    <div class="container">
+        <div class="section-header">
+            <h2 class="section-title" id="adsTitle"><?php echo as_e(t('ads_title')); ?></h2>
+        </div>
+        <?php echo $adsHtml; ?>
+    </div>
+</section>
+<?php endif; ?>
+
+<!-- 6. Partner with us -->
+<section class="section section-blue" id="partner" aria-labelledby="partnerTitle">
+    <div class="container">
+        <div class="section-header">
+            <h2 class="section-title" id="partnerTitle"><?php echo as_e(t('partner_title')); ?></h2>
+        </div>
+        <div class="partner-grid">
+            <a class="partner-card" href="<?php echo as_e($asLinks['asp_apply']); ?>">
+                <span class="partner-icon" aria-hidden="true">🏥</span>
+                <h3><?php echo as_e(t('partner_asp')); ?></h3>
+                <p><?php echo as_e(t('partner_asp_t')); ?></p>
+                <span class="partner-cta"><?php echo as_e(t('apply_now')); ?> →</span>
+            </a>
+            <a class="partner-card" href="<?php echo as_e($asLinks['vendor_reg']); ?>">
+                <span class="partner-icon" aria-hidden="true">🏪</span>
+                <h3><?php echo as_e(t('partner_vendor')); ?></h3>
+                <p><?php echo as_e(t('partner_vendor_t')); ?></p>
+                <span class="partner-cta"><?php echo as_e(t('apply_now')); ?> →</span>
+            </a>
+            <a class="partner-card" href="<?php echo as_e($asLinks['dist_reg']); ?>">
+                <span class="partner-icon" aria-hidden="true">🤝</span>
+                <h3><?php echo as_e(t('partner_dist')); ?></h3>
+                <p><?php echo as_e(t('partner_dist_t')); ?></p>
+                <span class="partner-cta"><?php echo as_e(t('apply_now')); ?> →</span>
+            </a>
+        </div>
+    </div>
+</section>
+
+<!-- 7. Help & Tutorials (permanent section, required by client) -->
+<section class="section" id="help" aria-labelledby="helpTitle">
+    <div class="container">
+        <div class="section-header">
+            <h2 class="section-title" id="helpTitle"><?php echo as_e(t('help_title')); ?></h2>
+            <p class="section-subtitle"><?php echo as_e(t('help_sub')); ?></p>
+        </div>
+        <div class="tutorial-grid">
+            <?php foreach ($tutorialGroups as [$icon, $title, $desc]): ?>
+                <div class="tutorial-card">
+                    <span class="tutorial-icon" aria-hidden="true"><?php echo $icon; ?></span>
+                    <h3><?php echo as_e($title); ?></h3>
+                    <p><?php echo as_e($desc); ?></p>
+                    <span class="tutorial-status">▶ Videos coming soon</span>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</section>
+
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

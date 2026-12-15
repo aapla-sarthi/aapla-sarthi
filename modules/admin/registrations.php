@@ -3,43 +3,70 @@ require __DIR__ . '/includes/bootstrap.php';
 $me = require_admin();
 
 /*
- * Registration management for Vendors, Distributors and Members.
- * (Tie-up / ASP applications are managed on partners.php.)
+ * Registration management for Vendors, Distributors and Members (Health / Gold Card)
+ * (central tables in database/schema.sql). Tie-up / ASP applications are on partners.php.
  * Table and column names come only from this whitelist, never from input.
+ *
+ * Vendors and distributors use approval_status + activation_status, shown as:
+ *   pending, approved, rejected, suspended (= activation_status 'blocked').
+ * Members use members.status.
  */
+const APPROVAL_STATE_SQL = [
+    'pending'   => "approval_status = 'pending'",
+    'approved'  => "approval_status = 'approved' AND activation_status <> 'blocked'",
+    'rejected'  => "approval_status = 'rejected'",
+    'suspended' => "activation_status = 'blocked'",
+];
+const MEMBER_STATUSES = ['pending', 'approved', 'active', 'inactive', 'rejected', 'blocked'];
+const CARD_TYPES = ['health' => 'Health Card', 'gold' => 'Gold Card', 'none' => 'No card'];
+// A member's card type comes from their latest registration (member_registrations).
+const MEMBER_CARD_SQL = '(SELECT r.card_type FROM member_registrations r WHERE r.member_id = members.id ORDER BY r.id DESC LIMIT 1)';
+
 $types = [
     'vendors' => [
-        'label' => 'Vendors', 'code' => 'vendor_code', 'name' => 'business_name',
-        'person' => 'contact_person', 'phone' => 'contact_number', 'extra' => 'business_category',
-        'extra_label' => 'Category', 'statuses' => ['pending', 'approved', 'rejected', 'suspended'],
+        'label' => 'Vendors', 'code' => 'vendor_code', 'name' => 'business_name', 'person' => 'contact_person',
+        'phone' => 'contact_number', 'extra' => 'business_category', 'extra_label' => 'Category',
+        'date' => 'application_date', 'model' => 'approval',
+        // Approval also creates the vendor's login and emails it, so it stays in the Vendor module.
+        'managed_by' => '../vendors/admin_vendors.php', 'managed_label' => 'Vendor management page',
     ],
     'distributors' => [
-        'label' => 'Distributors', 'code' => 'distributor_code', 'name' => 'full_name',
-        'person' => null, 'phone' => 'contact_number', 'extra' => null,
-        'extra_label' => null, 'statuses' => ['pending', 'approved', 'rejected', 'suspended'],
+        'label' => 'Distributors', 'code' => 'distributor_code', 'name' => 'name', 'person' => null,
+        'phone' => 'mobile', 'extra' => null, 'extra_label' => null,
+        'date' => 'registered_at', 'model' => 'approval',
+        // Approval also creates the distributor's login, so it stays in the Distributor module.
+        'managed_by' => '../distributors/admin/approvals.php', 'managed_label' => 'Distributor approvals page',
     ],
     'members' => [
-        'label' => 'Members', 'code' => 'member_code', 'name' => 'full_name',
-        'person' => null, 'phone' => 'mobile', 'extra' => 'card_type',
-        'extra_label' => 'Card', 'statuses' => ['pending', 'active', 'suspended', 'expired'],
+        'label' => 'Members', 'code' => 'member_code', 'name' => 'full_name', 'person' => null,
+        'phone' => 'mobile', 'extra' => 'registration_type', 'extra_label' => 'Registered via',
+        'date' => 'registered_at', 'model' => 'member',
     ],
 ];
 
-// action => [allowed current statuses, new status]
+// action => [allowed current states, columns to set]
 $transitions = [
-    'vendors' => [
-        'approve'  => [['pending', 'rejected'], 'approved'],
-        'reject'   => [['pending'], 'rejected'],
-        'suspend'  => [['approved'], 'suspended'],
-        'activate' => [['suspended'], 'approved'],
-    ],
+    'vendors'      => [],
+    'distributors' => [],
     'members' => [
         // Members become active through verified payment + activation rule (Team B).
-        'suspend'  => [['active'], 'suspended'],
-        'activate' => [['suspended'], 'active'],
+        'suspend'  => [['active'], ['status' => 'blocked']],
+        'activate' => [['blocked'], ['status' => 'active']],
     ],
 ];
-$transitions['distributors'] = $transitions['vendors'];
+
+function reg_state(array $row, string $model): string
+{
+    if ($model === 'member') {
+        return $row['status'];
+    }
+    return $row['activation_status'] === 'blocked' ? 'suspended' : $row['approval_status'];
+}
+
+function reg_states(string $model): array
+{
+    return $model === 'member' ? MEMBER_STATUSES : array_keys(APPROVAL_STATE_SQL);
+}
 
 /**
  * Every filled-in field of an application, so the admin can verify it
@@ -50,22 +77,24 @@ function registration_details(array $row): array
 {
     $labels = [
         'vendor_code' => 'Vendor ID', 'distributor_code' => 'Distributor ID', 'member_code' => 'Member ID',
-        'business_name' => 'Business name', 'full_name' => 'Name', 'business_category' => 'Category',
-        'card_type' => 'Card type', 'contact_person' => 'Contact person', 'contact_number' => 'Contact number',
-        'mobile' => 'Mobile', 'alt_contact' => 'Alternate number', 'email' => 'Email', 'address' => 'Address',
-        'pincode' => 'Pincode', 'registered_at' => 'Registered on', 'activation_date' => 'Activation date',
-        'expiry_date' => 'Expiry date', 'created_at' => 'Applied on', 'approved_at' => 'Approved on',
-        'admin_note' => 'Admin note',
+        'business_name' => 'Business name', 'name' => 'Name', 'full_name' => 'Name', 'business_category' => 'Category',
+        'contact_person' => 'Contact person', 'contact_number' => 'Contact number', 'mobile' => 'Mobile',
+        'alternate_number' => 'Alternate number', 'alternate_mobile' => 'Alternate mobile', 'email' => 'Email',
+        'address' => 'Address', 'landmark' => 'Landmark', 'district' => 'District', 'pincode' => 'Pincode',
+        'date_of_birth' => 'Date of birth', 'gender' => 'Gender', 'registration_type' => 'Registered via', 'card_type' => 'Card',
+        'application_date' => 'Applied on', 'registered_at' => 'Registered on', 'approved_at' => 'Approved on',
+        'approval_status' => 'Approval', 'activation_status' => 'Activation', 'status' => 'Status',
+        'rejection_reason' => 'Rejection reason', 'terms_accepted_at' => 'Terms accepted on',
     ];
-    $skip = ['id', 'status', 'approved_by', 'updated_at'];
+    $skip = ['id', 'user_id', 'approved_by', 'created_at', 'updated_at', 'terms_accepted', 'photograph_path'];
     $out = [];
     foreach ($row as $col => $value) {
         if (in_array($col, $skip, true) || $value === null || $value === ''
             || str_contains($col, 'password') || str_ends_with($col, '_hash')) {
             continue;
         }
-        if ((str_ends_with($col, '_at') || str_ends_with($col, '_date')) && strtotime((string) $value)) {
-            $value = date(str_ends_with($col, '_at') ? 'd M Y, H:i' : 'd M Y', strtotime((string) $value));
+        if ((str_ends_with($col, '_at') || str_ends_with($col, '_date') || $col === 'date_of_birth') && strtotime((string) $value)) {
+            $value = date(str_ends_with($col, '_at') || $col === 'application_date' ? 'd M Y, H:i' : 'd M Y', strtotime((string) $value));
         }
         $out[] = [$labels[$col] ?? ucfirst(str_replace('_', ' ', $col)), (string) $value];
     }
@@ -90,51 +119,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'Unknown action.');
         redirect('registrations.php');
     }
-    [$from, $to] = $transitions[$ptype][$action];
-    $codeCol = $types[$ptype]['code'];
+    [$from, $sets] = $transitions[$ptype][$action];
+    $model = $types[$ptype]['model'];
 
     $pdo->beginTransaction();
     try {
-        $row = $pdo->prepare("SELECT id, status, {$codeCol} AS code FROM {$ptype} WHERE id = ? FOR UPDATE");
+        $row = $pdo->prepare("SELECT * FROM {$ptype} WHERE id = ? FOR UPDATE");
         $row->execute([$id]);
         $rec = $row->fetch();
-
         if (!$rec) {
             throw new RuntimeException('Record not found.');
         }
-        if (!in_array($rec['status'], $from, true)) {
-            throw new RuntimeException("Cannot {$action}: record is already " . $rec['status'] . '.');
+        $state = reg_state($rec, $model);
+        if (!in_array($state, $from, true)) {
+            throw new RuntimeException("Cannot {$action}: record is already {$state}.");
         }
 
-        $sets = ['status = ?'];
-        $vals = [$to];
-        if ($note !== '') {
-            $sets[] = 'admin_note = ?';
+        $cols = [];
+        $vals = [];
+        foreach ($sets as $col => $val) {
+            $cols[] = "{$col} = ?";
+            $vals[] = $val;
+        }
+        if ($action === 'approve') {
+            $cols[] = 'approved_at = NOW()';
+            $cols[] = 'approved_by = ?';
+            $cols[] = 'rejection_reason = NULL';
+            $vals[] = $me['id'];
+        }
+        if ($action === 'reject' && $note !== '') {
+            $cols[] = 'rejection_reason = ?';
             $vals[] = $note;
         }
-        $code = $rec['code'];
-        if ($action === 'approve') {
-            $sets[] = 'approved_at = NOW()';
-            $sets[] = 'approved_by = ?';
-            $vals[] = $me['id'];
-            if (!$code && isset(ADMIN_CODE_PREFIX[$ptype])) {
-                $code = make_code($ptype, $id);
-                $sets[] = "{$codeCol} = ?";
-                $vals[] = $code;
-            }
-        }
         $vals[] = $id;
-        $pdo->prepare("UPDATE {$ptype} SET " . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+        $pdo->prepare("UPDATE {$ptype} SET " . implode(', ', $cols) . ' WHERE id = ?')->execute($vals);
 
+        $newState = reg_state(array_merge($rec, $sets), $model);
+        $code = $rec[$types[$ptype]['code']];
         admin_audit($pdo, "{$action}_" . rtrim($ptype, 's'), $ptype, $id,
-            trim(($code ? "Code {$code}. " : '') . "Status {$rec['status']} → {$to}. " . $note));
+            trim($rec[$types[$ptype]['name']] . " ({$code})" . ($note !== '' ? ". Reason: {$note}" : '')),
+            ['Status' => $state], ['Status' => $newState]);
         $pdo->commit();
 
-        $msg = ucfirst($types[$ptype]['label']) . " #{$id}: {$to}.";
-        if ($action === 'approve' && $code) {
-            $msg .= " ID {$code} generated.";
-        }
-        flash('success', $msg);
+        flash('success', $rec[$types[$ptype]['name']] . " ({$code}): {$newState}.");
     } catch (RuntimeException $ex) {
         $pdo->rollBack();
         flash('error', $ex->getMessage());
@@ -147,15 +174,21 @@ $status = get('status');
 $q      = get('q');
 $where  = [];
 $params = [];
-if (in_array($status, $T['statuses'], true)) {
+if ($T['model'] === 'member' && in_array($status, MEMBER_STATUSES, true)) {
     $where[]  = 'status = ?';
     $params[] = $status;
+} elseif ($T['model'] === 'approval' && isset(APPROVAL_STATE_SQL[$status])) {
+    $where[] = APPROVAL_STATE_SQL[$status];
+}
+$card = $T['model'] === 'member' && isset(CARD_TYPES[get('card')]) ? get('card') : '';
+if ($card !== '') {
+    $where[]  = MEMBER_CARD_SQL . ' = ?';
+    $params[] = $card;
 }
 if ($q !== '') {
-    $like = '%' . $q . '%';
     $cols = array_filter([$T['code'], $T['name'], $T['person'], $T['phone'], 'pincode']);
     $where[] = '(' . implode(' OR ', array_map(fn($c) => "{$c} LIKE ?", $cols)) . ')';
-    array_push($params, ...array_fill(0, count($cols), $like));
+    array_push($params, ...array_fill(0, count($cols), '%' . $q . '%'));
 }
 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
@@ -164,19 +197,21 @@ $cnt->execute($params);
 $total = (int) $cnt->fetchColumn();
 [$offset, $page, $pages] = paginate($total, (int) get('page', '1'));
 
+$pendingCol = $T['model'] === 'member' ? 'status' : 'approval_status';
 $list = $pdo->prepare(
-    "SELECT * FROM {$type} {$whereSql}
-     ORDER BY FIELD(status, 'pending') DESC, created_at DESC
+    'SELECT *' . ($T['model'] === 'member' ? ', ' . MEMBER_CARD_SQL . ' AS card_type' : '') . " FROM {$type} {$whereSql}
+     ORDER BY ({$pendingCol} = 'pending') DESC, {$T['date']} DESC
      LIMIT " . ADMIN_PAGE_SIZE . " OFFSET {$offset}"
 );
 $list->execute($params);
 $rows = $list->fetchAll();
 
-$pendingCounts = [];
-foreach (array_keys($types) as $t) {
-    $pendingCounts[$t] = (int) $pdo->query("SELECT COUNT(*) FROM {$t} WHERE status = 'pending'")->fetchColumn();
-}
-$pendingCounts['asp'] = (int) $pdo->query("SELECT COUNT(*) FROM service_providers WHERE status = 'pending'")->fetchColumn();
+$pendingCounts = [
+    'vendors'      => (int) $pdo->query("SELECT COUNT(*) FROM vendors WHERE approval_status = 'pending'")->fetchColumn(),
+    'distributors' => (int) $pdo->query("SELECT COUNT(*) FROM distributors WHERE approval_status = 'pending'")->fetchColumn(),
+    'members'      => (int) $pdo->query("SELECT COUNT(*) FROM members WHERE status = 'pending'")->fetchColumn(),
+    'asp'          => (int) $pdo->query("SELECT COUNT(*) FROM service_providers WHERE approval_status = 'pending'")->fetchColumn(),
+];
 
 $pageTitle = 'Registrations';
 $active = 'registrations';
@@ -197,21 +232,35 @@ require __DIR__ . '/includes/layout_top.php';
     <label for="status">Status</label>
     <select id="status" name="status">
       <option value="">All</option>
-      <?php foreach ($T['statuses'] as $s): ?>
+      <?php foreach (reg_states($T['model']) as $s): ?>
         <option value="<?= e($s) ?>" <?= $s === $status ? 'selected' : '' ?>><?= e(ucfirst($s)) ?></option>
       <?php endforeach; ?>
     </select>
   </div>
+  <?php if ($T['model'] === 'member'): ?>
+  <div>
+    <label for="card">Card</label>
+    <select id="card" name="card">
+      <option value="">All</option>
+      <?php foreach (CARD_TYPES as $k => $label): ?>
+        <option value="<?= e($k) ?>" <?= $k === $card ? 'selected' : '' ?>><?= e($label) ?></option>
+      <?php endforeach; ?>
+    </select>
+  </div>
+  <?php endif; ?>
   <div style="flex:1;min-width:200px">
     <label for="q">Search</label>
     <input id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="Name, ID, mobile or pincode">
   </div>
   <button class="btn btn-blue" type="submit">Filter</button>
-  <?php if ($status !== '' || $q !== ''): ?><a class="btn btn-light" href="?type=<?= e($type) ?>">Clear</a><?php endif; ?>
+  <?php if ($status !== '' || $q !== '' || $card !== ''): ?><a class="btn btn-light" href="?type=<?= e($type) ?>">Clear</a><?php endif; ?>
 </form>
 
 <?php if ($type === 'members'): ?>
   <p class="hint">Members become active automatically after verified payment and the activation rule (Health/Gold Card module). Here you can suspend or re-activate a member.</p>
+<?php elseif (!empty($T['managed_by'])): ?>
+  <p class="hint">Approving <?= $type === 'vendors' ? 'a vendor' : 'a distributor' ?> also creates their login, so approve, reject, suspend and activate are done in the
+    <a href="<?= e($T['managed_by']) ?>"><?= e($T['managed_label']) ?></a>.</p>
 <?php endif; ?>
 
 <div class="table-wrap">
@@ -225,12 +274,12 @@ require __DIR__ . '/includes/layout_top.php';
       <th>Pincode</th><th>Applied</th><th>Status</th><th>Action</th>
     </tr></thead>
     <tbody>
-    <?php foreach ($rows as $r): ?>
+    <?php foreach ($rows as $r): $state = reg_state($r, $T['model']); ?>
       <tr>
-        <td data-label="ID"><?= $r[$T['code']] ? '<b>' . e($r[$T['code']]) . '</b>' : '<span class="sub">#' . (int) $r['id'] . '</span>' ?></td>
+        <td data-label="ID"><b><?= e($r[$T['code']]) ?></b></td>
         <td data-label="Name"><?= e($r[$T['name']]) ?>
           <?php if ($T['person']): ?><span class="sub"><?= e($r[$T['person']]) ?></span><?php endif; ?>
-          <?php if (!empty($r['admin_note'])): ?><span class="sub">Note: <?= e($r['admin_note']) ?></span><?php endif; ?>
+          <?php if (!empty($r['rejection_reason'])): ?><span class="sub">Reason: <?= e($r['rejection_reason']) ?></span><?php endif; ?>
           <details class="more">
             <summary>Full details</summary>
             <dl class="kv">
@@ -241,14 +290,18 @@ require __DIR__ . '/includes/layout_top.php';
           </details></td>
         <td data-label="Contact"><a href="tel:<?= e($r[$T['phone']]) ?>"><?= e($r[$T['phone']]) ?></a>
           <?php if (!empty($r['email'])): ?><span class="sub"><?= e($r['email']) ?></span><?php endif; ?></td>
-        <?php if ($T['extra']): ?><td data-label="<?= e($T['extra_label']) ?>"><?= e(ucfirst((string) $r[$T['extra']])) ?></td><?php endif; ?>
+        <?php if ($T['extra']): ?><td data-label="<?= e($T['extra_label']) ?>"><?= e(ucfirst(str_replace('_', ' ', (string) $r[$T['extra']]))) ?>
+          <?php if (!empty($r['card_type'])): ?><span class="sub"><?= e(CARD_TYPES[$r['card_type']] ?? $r['card_type']) ?></span><?php endif; ?></td><?php endif; ?>
         <td data-label="Pincode"><?= e($r['pincode'] ?? '') ?></td>
-        <td data-label="Applied"><?= e(date('d M Y', strtotime($r['created_at']))) ?></td>
-        <td data-label="Status"><?= status_badge($r['status']) ?></td>
+        <td data-label="Applied"><?= e(date('d M Y', strtotime($r[$T['date']]))) ?></td>
+        <td data-label="Status"><?= status_badge($state) ?></td>
         <td data-label="">
           <div class="actions">
-          <?php foreach ($transitions[$type] as $act => [$from, $to]):
-              if (!in_array($r['status'], $from, true)) continue;
+          <?php if (!empty($T['managed_by'])): ?>
+            <a class="btn btn-sm btn-light" href="<?= e($T['managed_by']) ?>">Manage</a>
+          <?php endif; ?>
+          <?php foreach ($transitions[$type] as $act => [$from, $sets]):
+              if (!in_array($state, $from, true)) continue;
               $btn = ['approve' => 'btn-ok', 'activate' => 'btn-ok', 'reject' => 'btn-bad', 'suspend' => 'btn-bad'][$act];
               $confirm = in_array($act, ['reject', 'suspend'], true) ? ' data-confirm="' . e(ucfirst($act) . ' ' . $r[$T['name']] . '?') . '"' : ''; ?>
             <form method="post" class="inline"<?= $confirm ?>>
@@ -256,7 +309,7 @@ require __DIR__ . '/includes/layout_top.php';
               <input type="hidden" name="type" value="<?= e($type) ?>">
               <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
               <input type="hidden" name="action" value="<?= e($act) ?>">
-              <?php if ($act === 'reject' || $act === 'suspend'): ?>
+              <?php if ($act === 'reject'): ?>
                 <input type="text" name="note" placeholder="Reason (optional)" maxlength="500" aria-label="Reason" style="width:150px;padding:.25rem .5rem;font-size:.82rem">
               <?php endif; ?>
               <button class="btn btn-sm <?= $btn ?>" type="submit"><?= e(ucfirst($act)) ?></button>
