@@ -1,0 +1,722 @@
+/* Aapla Sarthi — Authorised Service Provider (ASP) Module
+ * Brand: Royal Blue #173A8A, Bright Yellow #FFDF00, White #FFFFFF
+ */
+:root {
+  --asp-blue: #173A8A;
+  --asp-blue-dark: #0f2862;
+  --asp-blue-soft: #e8edf8;
+  --asp-yellow: #FFDF00;
+  --asp-ink: #1b2333;
+  --asp-muted: #5d6779;
+  --asp-line: #dde2ec;
+  --asp-bg: #f5f7fb;
+  --asp-ok: #157f3b;
+  --asp-warn: #a15c00;
+  --asp-bad: #b3261e;
+  --asp-radius: 12px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  color: var(--asp-ink);
+  background: var(--asp-bg);
+}
+a { color: var(--asp-blue); }
+h1, h2, h3 { color: var(--asp-blue); line-height: 1.25; }
+
+/* ---------- Header & Footer ---------- */
+.asp-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--asp-blue);
+  color: #fff;
+  border-bottom: 3px solid var(--asp-yellow);
+}
+.asp-topbar-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: .65rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+.asp-admin-body .asp-topbar-inner { max-width: none; }
+.asp-brand {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  color: #fff;
+  text-decoration: none;
+}
+.asp-brand strong { display: block; font-size: 1.05rem; line-height: 1.1; }
+.asp-brand small { display: block; font-size: .78rem; color: var(--asp-yellow); }
+.asp-brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--asp-yellow);
+  color: var(--asp-blue-dark);
+  font-weight: 800;
+  font-size: .9rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.asp-nav { margin-left: auto; display: flex; gap: .5rem; flex-wrap: wrap; }
+.asp-nav a {
+  color: #fff;
+  text-decoration: none;
+  padding: .42rem .85rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: .9rem;
+}
+.asp-nav a:hover { background: rgba(255, 255, 255, .14); }
+.asp-nav a.active { background: var(--asp-yellow); color: var(--asp-blue-dark); }
+
+.asp-topbar-right { margin-left: auto; display: flex; align-items: center; gap: .6rem; }
+.asp-who { font-size: .88rem; opacity: .9; }
+.asp-nav-toggle { display: none; background: none; border: 0; color: #fff; font-size: 1.4rem; cursor: pointer; }
+
+.asp-wrap {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+.asp-footer {
+  border-top: 1px solid var(--asp-line);
+  background: #fff;
+  padding: 1rem;
+  margin-top: 2rem;
+  font-size: .88rem;
+  color: var(--asp-muted);
+}
+.asp-footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.asp-footer p { margin: 0; }
+.asp-footer-links a { text-decoration: none; font-weight: 600; }
+
+/* ---------- Admin Shell ---------- */
+.asp-admin-shell { display: flex; min-height: calc(100vh - 59px); }
+.asp-sidebar {
+  width: 230px;
+  flex-shrink: 0;
+  background: #fff;
+  border-right: 1px solid var(--asp-line);
+  padding: 1rem .6rem;
+}
+.asp-sidebar a {
+  display: block;
+  padding: .55rem .8rem;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--asp-ink);
+  margin-bottom: .2rem;
+}
+.asp-sidebar a:hover { background: var(--asp-blue-soft); }
+.asp-sidebar a.active {
+  background: var(--asp-blue);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 4px 0 0 var(--asp-yellow);
+}
+.asp-nav-sep {
+  margin: 1rem .8rem .35rem;
+  font-size: .72rem;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--asp-muted);
+}
+.asp-admin-content { flex: 1; min-width: 0; padding: 1.25rem 1.5rem 3rem; }
+.asp-page-title { margin: 0 0 1rem; font-size: 1.5rem; }
+
+@media (max-width: 860px) {
+  .asp-nav-toggle { display: block; }
+  .asp-sidebar {
+    position: fixed;
+    top: 59px;
+    bottom: 0;
+    left: 0;
+    z-index: 15;
+    transform: translateX(-100%);
+    transition: transform .2s;
+    box-shadow: 2px 0 12px rgba(0,0,0,.15);
+  }
+  .asp-sidebar.open { transform: none; }
+  .asp-admin-content { padding: 1rem; }
+  .asp-who { display: none; }
+}
+
+/* ---------- Hero / Cards / Grid ---------- */
+.asp-hero {
+  background: linear-gradient(135deg, var(--asp-blue), var(--asp-blue-dark));
+  color: #fff;
+  border-radius: var(--asp-radius);
+  padding: 1.5rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 4px solid var(--asp-yellow);
+}
+.asp-hero h1 { color: #fff; margin: 0 0 .35rem; font-size: 1.55rem; }
+.asp-hero p { margin: 0; opacity: .92; max-width: 68ch; }
+.asp-hero-actions { margin-top: 1rem; display: flex; gap: .6rem; flex-wrap: wrap; }
+
+.asp-card {
+  background: #fff;
+  border: 1px solid var(--asp-line);
+  border-radius: var(--asp-radius);
+  padding: 1.15rem 1.25rem;
+  margin-bottom: 1rem;
+}
+.asp-card-narrow { max-width: 720px; margin-left: auto; margin-right: auto; }
+.asp-grid-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+}
+.asp-provider-card {
+  background: #fff;
+  border: 1px solid var(--asp-line);
+  border-top: 4px solid var(--asp-blue);
+  border-radius: var(--asp-radius);
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.asp-provider-card h2 { margin: 0; font-size: 1.08rem; }
+.asp-meta { font-size: .88rem; color: var(--asp-muted); }
+.asp-pill {
+  display: inline-block;
+  align-self: flex-start;
+  background: var(--asp-blue-soft);
+  color: var(--asp-blue-dark);
+  font-size: .78rem;
+  font-weight: 600;
+  padding: .15rem .6rem;
+  border-radius: 99px;
+}
+
+/* ---------- Forms ---------- */
+.asp-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .85rem 1rem;
+}
+.asp-form-grid .full { grid-column: 1 / -1; }
+@media (max-width: 680px) {
+  .asp-form-grid { grid-template-columns: 1fr; }
+}
+label.asp-label {
+  display: block;
+  font-weight: 600;
+  font-size: .86rem;
+  margin: 0 0 .3rem;
+}
+.req { color: var(--asp-bad); }
+.asp-input, .asp-select, .asp-textarea {
+  width: 100%;
+  padding: .58rem .72rem;
+  border: 1px solid #c9d1df;
+  border-radius: 8px;
+  font: inherit;
+  background: #fff;
+  color: var(--asp-ink);
+}
+.asp-input:focus, .asp-select:focus, .asp-textarea:focus {
+  outline: none;
+  border-color: var(--asp-blue);
+  box-shadow: 0 0 0 3px rgba(23, 58, 138, .12);
+}
+.asp-textarea { min-height: 82px; resize: vertical; }
+.asp-hint { font-size: .8rem; color: var(--asp-muted); margin: .25rem 0 0; }
+.asp-field-err { font-size: .8rem; color: var(--asp-bad); margin: .25rem 0 0; font-weight: 600; }
+
+/* ---------- Filter Bar ---------- */
+.asp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+  align-items: end;
+  background: #fff;
+  border: 1px solid var(--asp-line);
+  border-radius: var(--asp-radius);
+  padding: .9rem 1rem;
+  margin-bottom: 1rem;
+}
+.asp-filter-item { flex: 1; min-width: 170px; }
+.asp-search-filters { align-items: end; }
+.asp-search-filters .asp-filter-item { min-width: min(190px, 100%); }
+.asp-check-filter { display: flex; align-items: center; gap: .45rem; min-height: 42px; font-weight: 600; }
+.asp-search-note { flex-basis: 100%; margin: 0; color: var(--asp-muted); font-size: .82rem; }
+
+/* ---------- Buttons ---------- */
+.asp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  padding: .55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.asp-btn-sm { padding: .34rem .7rem; font-size: .82rem; }
+.asp-btn-primary { background: var(--asp-yellow); color: var(--asp-blue-dark); }
+.asp-btn-primary:hover { filter: brightness(.95); }
+.asp-btn-blue { background: var(--asp-blue); color: #fff; }
+.asp-btn-blue:hover { background: var(--asp-blue-dark); }
+.asp-btn-light { background: #fff; color: var(--asp-ink); border-color: #c9d1df; }
+.asp-btn-ghost { background: rgba(255, 255, 255, .15); color: #fff; }
+.asp-btn-ok { background: var(--asp-ok); color: #fff; }
+.asp-btn-bad { background: var(--asp-bad); color: #fff; }
+.asp-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.asp-inline { display: inline; }
+
+/* ---------- Alerts & Badges ---------- */
+.asp-alert {
+  padding: .75rem 1rem;
+  border-radius: 8px;
+  margin-bottom: 1rem;
+  border: 1px solid transparent;
+}
+.asp-alert-success { background: #e2f4e8; color: #0e5827; border-color: #b7e2c5; }
+.asp-alert-error { background: #fbe3e1; color: #8c1d18; border-color: #f3bbb7; }
+.asp-alert-info { background: var(--asp-blue-soft); color: var(--asp-blue-dark); border-color: #c7d5f2; }
+.asp-alert-warn { background: #fff6cc; color: #7a4600; border-color: #eed47a; }
+
+.asp-badge {
+  display: inline-block;
+  padding: .12rem .58rem;
+  border-radius: 99px;
+  font-size: .78rem;
+  font-weight: 600;
+  background: #eceff4;
+  color: var(--asp-muted);
+}
+.asp-badge-approved, .asp-badge-active { background: #e2f4e8; color: var(--asp-ok); }
+.asp-badge-pending { background: #fff6cc; color: var(--asp-warn); }
+.asp-badge-rejected { background: #fbe3e1; color: var(--asp-bad); }
+.asp-badge-suspended, .asp-badge-hidden { background: #eceff4; color: #4a5160; }
+
+/* ---------- Tables & KV ---------- */
+.asp-table-wrap {
+  overflow-x: auto;
+  background: #fff;
+  border: 1px solid var(--asp-line);
+  border-radius: var(--asp-radius);
+}
+.asp-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.asp-table th, .asp-table td {
+  padding: .62rem .75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--asp-line);
+  vertical-align: top;
+}
+.asp-table th { background: var(--asp-blue-soft); color: var(--asp-blue-dark); font-weight: 600; }
+.asp-table tr:last-child td { border-bottom: 0; }
+.asp-sub { display: block; font-size: .8rem; color: var(--asp-muted); }
+.asp-empty { padding: 1.5rem; text-align: center; color: var(--asp-muted); margin: 0; }
+
+.asp-kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: .45rem 1.1rem;
+  margin: 0;
+}
+.asp-kv dt { font-weight: 600; color: var(--asp-muted); }
+.asp-kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- Pagination ---------- */
+.asp-pager { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+.asp-pager a, .asp-pager span {
+  padding: .35rem .72rem;
+  border-radius: 6px;
+  border: 1px solid var(--asp-line);
+  background: #fff;
+  text-decoration: none;
+  font-size: .86rem;
+}
+.asp-pager .current { background: var(--asp-blue); color: #fff; border-color: var(--asp-blue); }
+
+/* ---------- Phone Stack ---------- */
+@media (max-width: 720px) {
+  .asp-table.stack thead { display: none; }
+  .asp-table.stack, .asp-table.stack tbody, .asp-table.stack tr, .asp-table.stack td {
+    display: block;
+    width: 100%;
+  }
+  .asp-table.stack tr { padding: .6rem 0; border-bottom: 1px solid var(--asp-line); }
+  .asp-table.stack tr:last-child { border-bottom: 0; }
+  .asp-table.stack td {
+    position: relative;
+    border: 0;
+    padding: .25rem .9rem .25rem 7.2rem;
+    overflow-wrap: anywhere;
+  }
+  .asp-table.stack td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: .9rem;
+    top: .28rem;
+    width: 6rem;
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--asp-muted);
+  }
+  .asp-kv { grid-template-columns: 1fr; gap: .2rem; }
+}
+
+/* ---------- ASP Application Form (apply.php) ---------- */
+.asp-apply-shell {
+  max-width: 840px;
+  margin: 0 auto;
+}
+.asp-apply-shell .asp-card-narrow {
+  max-width: none;
+}
+.asp-apply-shell .asp-hero {
+  padding: 1.75rem 2rem;
+  border-radius: 16px;
+  box-shadow: 0 10px 26px rgba(23, 58, 138, .14);
+}
+.asp-apply-shell .asp-hero h1 {
+  font-size: 1.65rem;
+  letter-spacing: -.01em;
+}
+.asp-apply-shell .asp-alert {
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+  line-height: 1.55;
+  box-shadow: 0 4px 14px rgba(15, 40, 98, .05);
+}
+.asp-apply-shell .asp-input,
+.asp-apply-shell .asp-select,
+.asp-apply-shell .asp-textarea,
+.asp-apply-shell .asp-alert {
+  scroll-margin-top: 84px;
+}
+.asp-apply-shell .asp-alert-success {
+  border-left: 5px solid var(--asp-ok);
+}
+.asp-apply-shell .asp-alert-error {
+  border-left: 5px solid var(--asp-bad);
+}
+.asp-apply-shell .asp-alert:focus {
+  outline: 3px solid var(--asp-blue);
+  outline-offset: 2px;
+}
+.asp-error-summary[hidden] {
+  display: none;
+}
+.asp-error-summary {
+  margin: 0 0 1.25rem;
+}
+.asp-error-summary-title {
+  margin: 0 0 .45rem;
+  font-weight: 700;
+  font-size: .94rem;
+  color: #7a1712;
+}
+.asp-error-summary-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: .28rem;
+}
+.asp-error-summary-list a {
+  color: var(--asp-blue-dark);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: 4px;
+}
+.asp-error-summary-list a:hover {
+  color: var(--asp-blue);
+}
+.asp-error-summary-list a:focus-visible {
+  outline: 2px solid var(--asp-blue);
+  outline-offset: 2px;
+  background: rgba(255, 223, 0, .35);
+}
+
+.asp-apply-card {
+  background: #fff;
+  border: 1px solid var(--asp-line);
+  border-radius: 16px;
+  padding: 1.75rem 2rem;
+  box-shadow: 0 10px 30px rgba(15, 40, 98, .07), 0 1px 3px rgba(15, 40, 98, .05);
+}
+.asp-apply-card > h2 {
+  font-size: 1.32rem;
+  letter-spacing: -.01em;
+  margin: 0 0 .35rem;
+}
+.asp-apply-card > .asp-hint {
+  font-size: .88rem;
+  line-height: 1.5;
+  padding-bottom: 1rem;
+  margin-bottom: 1.35rem !important;
+  border-bottom: 1px solid var(--asp-line);
+}
+
+.asp-form-section {
+  min-width: 0;
+  border: 1px solid #e2e7f1;
+  border-radius: 12px;
+  background: #fbfcff;
+  margin: 0 0 1.25rem;
+  padding: 1.2rem 1.35rem 1.35rem;
+}
+.asp-form-section:last-of-type {
+  margin-bottom: 0;
+}
+.asp-section-title {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: 0;
+  margin: 0 0 .3rem;
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: var(--asp-blue);
+  line-height: 1.3;
+}
+.asp-section-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--asp-blue);
+  color: var(--asp-yellow);
+  border: 2px solid var(--asp-yellow);
+  font-size: .82rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(23, 58, 138, .18);
+}
+.asp-section-subtitle {
+  clear: both;
+  margin: 0 0 1.05rem !important;
+  font-size: .85rem;
+  line-height: 1.45;
+  color: var(--asp-muted);
+}
+
+.asp-apply-shell .asp-form-grid {
+  clear: both;
+  gap: 1rem 1.15rem;
+}
+.asp-apply-shell .asp-form-grid > div {
+  min-width: 0;
+}
+.asp-apply-shell .asp-label {
+  font-size: .87rem;
+  margin-bottom: .35rem;
+  color: var(--asp-ink);
+}
+.asp-apply-shell .asp-input,
+.asp-apply-shell .asp-select,
+.asp-apply-shell .asp-textarea {
+  max-width: 100%;
+  padding: .64rem .82rem;
+  border: 1.5px solid #c9d1df;
+  border-radius: 10px;
+  transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease;
+}
+.asp-apply-shell .asp-input,
+.asp-apply-shell .asp-select {
+  min-height: 44px;
+  line-height: 1.4;
+}
+.asp-apply-shell .asp-textarea {
+  display: block;
+  line-height: 1.5;
+}
+.asp-apply-shell .asp-input:hover:not(:disabled):not(.is-invalid),
+.asp-apply-shell .asp-select:hover:not(:disabled):not(.is-invalid),
+.asp-apply-shell .asp-textarea:hover:not(:disabled):not(.is-invalid) {
+  border-color: #9aa9c4;
+}
+.asp-apply-shell .asp-input:focus,
+.asp-apply-shell .asp-select:focus,
+.asp-apply-shell .asp-textarea:focus {
+  border-color: var(--asp-blue);
+  box-shadow: 0 0 0 3.5px rgba(23, 58, 138, .14);
+}
+.asp-apply-shell .asp-input:disabled,
+.asp-apply-shell .asp-select:disabled,
+.asp-apply-shell .asp-textarea:disabled {
+  background: #edf1f7;
+  color: var(--asp-muted);
+  border-color: #d6dde9;
+  cursor: not-allowed;
+  opacity: .88;
+}
+.asp-apply-shell .asp-input.is-invalid,
+.asp-apply-shell .asp-select.is-invalid,
+.asp-apply-shell .asp-textarea.is-invalid {
+  border-color: var(--asp-bad);
+  background: #fffafa;
+}
+.asp-apply-shell .asp-input.is-invalid:focus,
+.asp-apply-shell .asp-select.is-invalid:focus,
+.asp-apply-shell .asp-textarea.is-invalid:focus {
+  border-color: var(--asp-bad);
+  box-shadow: 0 0 0 3.5px rgba(179, 38, 30, .14);
+}
+.asp-apply-shell .asp-hint {
+  font-size: .8rem;
+  line-height: 1.4;
+  margin-top: .32rem;
+}
+.asp-apply-shell .asp-field-err {
+  font-size: .82rem;
+  line-height: 1.4;
+  margin-top: .32rem;
+}
+
+.asp-apply-card .asp-actions {
+  margin-top: 1.4rem !important;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--asp-line);
+  gap: .75rem;
+}
+.asp-apply-card .asp-btn {
+  padding: .72rem 1.4rem;
+  border-radius: 10px;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .12s ease;
+}
+.asp-apply-card .asp-btn-blue {
+  box-shadow: 0 4px 12px rgba(23, 58, 138, .2);
+}
+.asp-apply-card .asp-btn-blue:hover:not(:disabled) {
+  background: var(--asp-blue-dark);
+  box-shadow: 0 6px 16px rgba(23, 58, 138, .26);
+}
+.asp-apply-card .asp-btn-blue:focus-visible {
+  outline: 3px solid var(--asp-blue-dark);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--asp-yellow);
+}
+.asp-apply-card .asp-btn-blue:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.asp-apply-card .asp-btn-light {
+  border-color: #c2cbd9;
+}
+.asp-apply-card .asp-btn-light:hover {
+  background: #f5f7fb;
+  border-color: #9eabc2;
+}
+.asp-apply-card .asp-btn-light:focus-visible {
+  outline: 3px solid var(--asp-blue-dark);
+  outline-offset: 2px;
+}
+
+.asp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.asp-success-card {
+  background: #effaf3;
+  border: 1px solid #b7e2c5;
+  border-left: 5px solid var(--asp-ok);
+  border-radius: 14px;
+  padding: 1.25rem 1.4rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 6px 18px rgba(21, 127, 59, .08);
+}
+
+@media (max-width: 760px) {
+  .asp-apply-shell .asp-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .asp-apply-shell .asp-hero {
+    padding: 1.25rem 1.15rem;
+    border-radius: 12px;
+  }
+  .asp-apply-shell .asp-hero h1 {
+    font-size: 1.38rem;
+  }
+  .asp-apply-card {
+    padding: 1.2rem 1rem;
+    border-radius: 12px;
+  }
+  .asp-error-summary {
+    padding: .9rem 1rem;
+  }
+  .asp-error-summary-list a {
+    display: inline-block;
+    padding: .15rem 0;
+  }
+  .asp-form-section {
+    padding: 1rem .95rem 1.1rem;
+  }
+  .asp-apply-shell .asp-input,
+  .asp-apply-shell .asp-select,
+  .asp-apply-shell .asp-textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .asp-apply-shell .asp-input,
+  .asp-apply-shell .asp-select,
+  .asp-apply-shell .asp-textarea,
+  .asp-apply-shell .asp-alert {
+    scroll-margin-top: 112px;
+  }
+  .asp-apply-card .asp-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .asp-apply-card .asp-actions .asp-btn {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+@media (forced-colors: active) {
+  .asp-apply-shell .asp-input:focus,
+  .asp-apply-shell .asp-select:focus,
+  .asp-apply-shell .asp-textarea:focus,
+  .asp-apply-shell .asp-input:focus-visible,
+  .asp-apply-shell .asp-select:focus-visible,
+  .asp-apply-shell .asp-textarea:focus-visible,
+  .asp-apply-card .asp-btn:focus-visible,
+  .asp-apply-shell .asp-alert:focus,
+  .asp-error-summary-list a:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
