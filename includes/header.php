@@ -33,6 +33,8 @@ $headerUserRole = $headerCentralLogin ? current_user_role() : null;
 // Keep the existing role-specific logout handlers wherever they exist.
 if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/admin/logout.php';
+} elseif ($headerUserRole === 'vendor') {
+    $headerLogoutPath = $basePath . 'modules/vendors/logout.php';
 } elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
     $headerLogoutPath = $basePath . 'modules/distributors/logout.php';
 } elseif ($headerLegacyAdmin) {
@@ -70,7 +72,8 @@ $asLinks = [
      */
     'tie_up'      => 'mailto:support.aaplasarthi@gmail.com?subject=' . rawurlencode('New Tie-up Request')
                    . '&body=' . rawurlencode("Name:\nMobile number:\nArea / PIN code:\nBusiness category needed:\nBusiness name (optional):\nSuggestions:\n"),
-    'login'       => $basePath . 'modules/admin/login.php',
+    'login'        => $basePath . 'modules/admin/login.php',
+    'vendor_login' => $basePath . 'modules/vendors/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
 ];
 

@@ -1,0 +1,472 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../config/auth.php';
+require_once __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/security.php';
+
+$loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
+require_role(['vendor'], $loginTarget);
+
+$userId = current_user_id();
+if ($userId === null || !is_numeric((string) $userId) || (int) $userId <= 0) {
+    deny_unauthorized_access(401, 'Invalid authenticated vendor session.', $loginTarget);
+}
+$userId = (int) $userId;
+
+try {
+    $pdo = get_db_connection();
+} catch (RuntimeException $e) {
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit($e->getMessage());
+}
+
+$vendorStmt = $pdo->prepare(
+    'SELECT
+       v.id,
+       v.user_id,
+       v.vendor_code,
+       v.business_name,
+       v.approval_status,
+       v.activation_status,
+       u.password_hash,
+       u.status AS user_status
+     FROM vendors v
+     INNER JOIN users u ON u.id = v.user_id
+     WHERE v.user_id = :user_id
+     LIMIT 1'
+);
+$vendorStmt->execute([':user_id' => $userId]);
+$vendor = $vendorStmt->fetch();
+
+if (!$vendor) {
+    deny_unauthorized_access(403, 'Authorised Vendor profile not found for this account.');
+}
+
+if (
+    $vendor['approval_status'] !== 'approved'
+    || $vendor['activation_status'] !== 'active'
+    || $vendor['user_status'] !== 'active'
+) {
+    deny_unauthorized_access(
+        403,
+        'Your Authorised Vendor account is currently ' . (string) $vendor['approval_status'] . ' / ' . (string) $vendor['activation_status'] . '.'
+    );
+}
+
+$vendorId = (int) $vendor['id'];
+
+function vendor_cp_redirect(string $type, string $message, array $fieldErrors = []): never
+{
+    $_SESSION['vendor_cp_flash'] = [
+        'type' => $type,
+        'message' => $message,
+    ];
+
+    if ($fieldErrors !== []) {
+        $_SESSION['vendor_cp_errors'] = $fieldErrors;
+    } else {
+        unset($_SESSION['vendor_cp_errors']);
+    }
+
+    header('Location: change_password.php', true, 303);
+    exit;
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    require_valid_csrf();
+
+    $currentPassword = (string) ($_POST['current_password'] ?? '');
+    $newPassword = (string) ($_POST['new_password'] ?? '');
+    $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+
+    $errors = [];
+
+    if ($currentPassword === '') {
+        $errors['current_password'] = 'Please enter your current password.';
+    } elseif (!verify_user_password($currentPassword, (string) $vendor['password_hash'])) {
+        $errors['current_password'] = 'Your current password is incorrect.';
+    }
+
+    if ($newPassword === '') {
+        $errors['new_password'] = 'Please enter a new password.';
+    } elseif (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
+        $errors['new_password'] = 'New password must be between 8 and 128 characters.';
+    } elseif (preg_match('/[A-Za-z]/', $newPassword) !== 1 || preg_match('/[0-9]/', $newPassword) !== 1) {
+        $errors['new_password'] = 'New password must include at least one letter and one number.';
+    } elseif ($currentPassword !== '' && $newPassword === $currentPassword) {
+        $errors['new_password'] = 'New password must be different from your current password.';
+    }
+
+    if ($confirmPassword === '') {
+        $errors['confirm_password'] = 'Please confirm your new password.';
+    } elseif ($newPassword !== '' && !hash_equals($newPassword, $confirmPassword)) {
+        $errors['confirm_password'] = 'New password and confirmation do not match.';
+    }
+
+    if ($errors !== []) {
+        vendor_cp_redirect(
+            'danger',
+            'Please fix the highlighted errors before updating your password.',
+            $errors
+        );
+    }
+
+    $newHash = hash_user_password($newPassword);
+
+    try {
+        $pdo->beginTransaction();
+
+        $lockStmt = $pdo->prepare(
+            'SELECT u.password_hash, u.status, v.approval_status, v.activation_status
+             FROM users u
+             INNER JOIN vendors v ON v.user_id = u.id
+             WHERE u.id = :user_id AND v.id = :vendor_id
+             LIMIT 1
+             FOR UPDATE'
+        );
+        $lockStmt->execute([
+            ':user_id' => $userId,
+            ':vendor_id' => $vendorId,
+        ]);
+        $locked = $lockStmt->fetch();
+
+        if (
+            !$locked
+            || $locked['status'] !== 'active'
+            || $locked['approval_status'] !== 'approved'
+            || $locked['activation_status'] !== 'active'
+        ) {
+            $pdo->rollBack();
+            deny_unauthorized_access(403, 'Your Authorised Vendor account is not eligible for password updates.');
+        }
+
+        if (!verify_user_password($currentPassword, (string) $locked['password_hash'])) {
+            $pdo->rollBack();
+            vendor_cp_redirect(
+                'danger',
+                'Your current password is incorrect.',
+                ['current_password' => 'Your current password is incorrect.']
+            );
+        }
+
+        $updateStmt = $pdo->prepare(
+            'UPDATE users SET password_hash = :password_hash WHERE id = :user_id'
+        );
+        $updateStmt->execute([
+            ':password_hash' => $newHash,
+            ':user_id' => $userId,
+        ]);
+
+        $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+        $userAgent = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
+        $requestMethod = substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'POST'), 0, 10);
+
+        $auditStmt = $pdo->prepare(
+            'INSERT INTO audit_logs
+               (user_id, action, module, record_id, previous_values, new_values, ip_address, user_agent, request_method)
+             VALUES
+               (:user_id, "vendor_change_password", "vendors", :record_id, NULL, :new_values, :ip_address, :user_agent, :request_method)'
+        );
+        $auditStmt->execute([
+            ':user_id' => $userId,
+            ':record_id' => (string) $vendorId,
+            ':new_values' => json_encode([
+                'vendor_code' => (string) $vendor['vendor_code'],
+                'password_updated' => true,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ':ip_address' => $ipAddress !== '' ? $ipAddress : null,
+            ':user_agent' => $userAgent !== '' ? $userAgent : null,
+            ':request_method' => $requestMethod !== '' ? $requestMethod : null,
+        ]);
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[Aapla Sarthi Vendor Change Password] ' . $e->getMessage());
+        vendor_cp_redirect(
+            'danger',
+            'Unable to update password right now. Please try again later.'
+        );
+    }
+
+    regenerate_session_safely();
+    unset($_SESSION['_csrf_token']);
+    generate_csrf_token();
+
+    vendor_cp_redirect('success', 'Your Vendor Portal password has been updated securely.');
+}
+
+$flash = $_SESSION['vendor_cp_flash'] ?? null;
+$fieldErrors = $_SESSION['vendor_cp_errors'] ?? [];
+
+unset($_SESSION['vendor_cp_flash'], $_SESSION['vendor_cp_errors']);
+
+if (!is_array($fieldErrors)) {
+    $fieldErrors = [];
+}
+
+$basePath = '../../';
+$pageTitle = 'Change Password';
+require_once __DIR__ . '/../../includes/header.php';
+?>
+
+<style>
+  .vp-shell {
+    max-width: 540px;
+    margin: 32px auto 48px;
+    padding: 0 16px;
+  }
+  .vp-box {
+    background: #ffffff;
+    border: 1px solid #dce3f0;
+    border-radius: 14px;
+    padding: 26px;
+    box-shadow: 0 8px 24px rgba(15, 42, 107, 0.07);
+  }
+  .vp-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .vp-tag {
+    display: inline-block;
+    background: #eef4ff;
+    color: #173a8a;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  .vp-heading {
+    margin: 0 0 4px;
+    font-size: 21px;
+    font-weight: 800;
+    color: #173a8a;
+  }
+  .vp-sub {
+    margin: 0;
+    font-size: 13.5px;
+    color: #5a6478;
+  }
+  .vp-field {
+    margin-bottom: 16px;
+  }
+  .vp-field label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #334155;
+    margin-bottom: 6px;
+  }
+  .vp-control {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    font-size: 14px;
+    color: #13213f;
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+  }
+  .vp-control:focus {
+    outline: none;
+    border-color: #173a8a;
+    box-shadow: 0 0 0 3px rgba(23, 58, 138, 0.14);
+  }
+  .vp-pw-wrap {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .vp-pw-wrap .vp-control {
+    flex: 1;
+    min-width: 0;
+  }
+  .vp-toggle-btn {
+    padding: 0 14px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+    color: #173a8a;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .vp-hint {
+    font-size: 12.5px;
+    color: #64748b;
+    margin-top: 5px;
+  }
+  .vp-err-text {
+    color: #b91c1c;
+    font-size: 12.5px;
+    margin-top: 4px;
+  }
+  .vp-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 20px;
+  }
+  .vp-btn-primary {
+    flex: 1;
+    padding: 11px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: #173a8a;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .vp-btn-sec {
+    padding: 10px 15px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #13213f;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+  .vp-alert {
+    padding: 12px 15px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    margin-bottom: 18px;
+  }
+  .vp-alert-danger { background: #fee2e2; color: #7f1d1d; border: 1px solid #fca5a5; }
+  .vp-alert-warning { background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; }
+  .vp-alert-success { background: #dcfce7; color: #14532d; border: 1px solid #86efac; }
+  .vp-alert-info { background: #e0f2fe; color: #0c4a6e; border: 1px solid #7dd3fc; }
+</style>
+
+<div class="vp-shell">
+  <section class="vp-box">
+    <div class="vp-top">
+      <div>
+        <span class="vp-tag">AUTHORISED VENDOR</span>
+        <h1 class="vp-heading">Change Portal Password</h1>
+        <p class="vp-sub">
+          Account: <strong><?php echo as_e((string) $vendor['vendor_code']); ?></strong> &bull;
+          <?php echo as_e((string) $vendor['business_name']); ?>
+        </p>
+      </div>
+      <a href="profile.php" class="vp-btn-sec">&larr; Profile</a>
+    </div>
+
+    <?php if (is_array($flash) && !empty($flash['message'])): ?>
+      <?php $fType = in_array((string) ($flash['type'] ?? ''), ['danger', 'warning', 'success', 'info'], true) ? (string) $flash['type'] : 'info'; ?>
+      <div class="vp-alert vp-alert-<?php echo as_e($fType); ?>" role="alert">
+        <div style="font-weight:700;"><?php echo as_e((string) $flash['message']); ?></div>
+        <?php if ($fieldErrors !== []): ?>
+          <ul style="margin:6px 0 0; padding-left:18px;">
+            <?php foreach ($fieldErrors as $errMsg): ?>
+              <li><?php echo as_e((string) $errMsg); ?></li>
+            <?php endforeach; ?>
+          </ul>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+
+    <form method="post" action="change_password.php" novalidate autocomplete="off">
+      <?php echo csrf_input(); ?>
+
+      <div class="vp-field">
+        <label for="current_password">Current Password *</label>
+        <div class="vp-pw-wrap">
+          <input
+            type="password"
+            class="vp-control"
+            id="current_password"
+            name="current_password"
+            maxlength="256"
+            required
+            autocomplete="current-password"
+          >
+          <button type="button" class="vp-toggle-btn" data-toggle-pw="current_password">Show</button>
+        </div>
+        <?php if (isset($fieldErrors['current_password'])): ?>
+          <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['current_password']); ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="vp-field">
+        <label for="new_password">New Password *</label>
+        <div class="vp-pw-wrap">
+          <input
+            type="password"
+            class="vp-control"
+            id="new_password"
+            name="new_password"
+            minlength="8"
+            maxlength="128"
+            required
+            autocomplete="new-password"
+          >
+          <button type="button" class="vp-toggle-btn" data-toggle-pw="new_password">Show</button>
+        </div>
+        <div class="vp-hint">Use 8&ndash;128 characters with at least one letter and one number.</div>
+        <?php if (isset($fieldErrors['new_password'])): ?>
+          <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['new_password']); ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="vp-field">
+        <label for="confirm_password">Confirm New Password *</label>
+        <div class="vp-pw-wrap">
+          <input
+            type="password"
+            class="vp-control"
+            id="confirm_password"
+            name="confirm_password"
+            minlength="8"
+            maxlength="128"
+            required
+            autocomplete="new-password"
+          >
+          <button type="button" class="vp-toggle-btn" data-toggle-pw="confirm_password">Show</button>
+        </div>
+        <?php if (isset($fieldErrors['confirm_password'])): ?>
+          <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['confirm_password']); ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="vp-actions">
+        <button type="submit" class="vp-btn-primary">Update Password</button>
+        <a href="dashboard.php" class="vp-btn-sec">Cancel</a>
+      </div>
+    </form>
+  </section>
+</div>
+
+<script>
+(function () {
+  document.querySelectorAll('[data-toggle-pw]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var targetId = btn.getAttribute('data-toggle-pw');
+      var input = targetId ? document.getElementById(targetId) : null;
+      if (!input) {
+        return;
+      }
+      var hidden = input.type === 'password';
+      input.type = hidden ? 'text' : 'password';
+      btn.textContent = hidden ? 'Hide' : 'Show';
+    });
+  });
+})();
+</script>
+
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>
