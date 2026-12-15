@@ -21,6 +21,7 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 | `banners.php` | Home page banner slider: image, title, description, button + link, order, start/end dates, activate/deactivate, edit, delete |
 | `ads.php` | Central advertising: image, title, description, link, one or more display locations, order, slide interval, start/end dates, preview before publishing (new ads start inactive), click count, activate/deactivate, edit, delete |
 | `settings.php` | Website settings: company name (English + Marathi), taglines, logo, contact details, notification emails, payment gateway name and mode, card and renewal amounts, footer, Terms version, maintenance mode. SMTP status shown read-only |
+| `emails.php` | Email templates: change the subject and text of 13 emails (registration, payment, card ready, applications, approval, rejection, discount entry, admin alert, password reset, renewal, expiry), switch one off, or restore the standard text. Password reset is always on and must keep its link |
 | `languages.php` | Languages: turn English / Marathi / Hindi on or off, choose the default; add, edit, search and delete website text per language, with a "missing in" filter |
 | `backup.php` | Database backup and restore: back up now (all tables, views, triggers, compressed), backup history, download, delete file, restore from history or an uploaded backup (needs your password + typing RESTORE; a safety backup is taken first; the audit log and backup history are kept) |
 | `social.php` | Social media links: platform, original https link, icon, display location (footer / header / contact), order, activate/deactivate, edit, delete |
@@ -36,7 +37,9 @@ The central admin panel for Aapla Sarthi. Plain PHP 8.2 + PDO (MySQL/MariaDB), n
 
 > **Team A (home page / ad slider / footer):** show banners where `is_active = 1` and the current time is between `start_date` and `end_date` (NULL = no limit), ordered by `display_order`. Show an ad on a page when it is mapped to that page's `advertisement_locations.code` in `advertisement_location_map`, with the same active/date rules; slide every `sliding_interval_seconds`. Increase `click_count` when an ad is clicked. Social icons: `social_links` where `is_active = 1` for the `display_location`, opened with `target="_blank" rel="noopener"`. Images are paths from the project root (`assets/uploads/banners/`, `assets/uploads/ads/`).
 
-> **Teams A and B (public pages, card registration):** read settings from `website_settings` (`is_public = 1`). Keys: `site_name`, `site_name_marathi`, `tagline`, `tagline_secondary`, `logo_path`, `contact_phone`, `contact_whatsapp`, `contact_email`, `contact_address`, `footer_text`, `copyright_text`, `maintenance_mode` (`1` = show `maintenance_message` instead of public pages), `health_card_amount`, `gold_card_amount`, `health_card_renewal_amount`, `gold_card_renewal_amount`. Notification addresses (not public): `notify_member_email`, `notify_asp_email`. SMTP and payment gateway passwords/keys stay in `.env`, never in the database.
+> **Teams A and B (public pages, card registration):** read settings from `website_settings` (`is_public = 1`). Keys: `site_name`, `site_name_marathi`, `tagline`, `tagline_secondary`, `logo_path`, `contact_phone`, `contact_whatsapp`, `contact_email`, `contact_address`, `footer_text`, `copyright_text`, `maintenance_mode` (`1` = show `maintenance_message` instead of public pages), `health_card_amount`, `gold_card_amount`, `health_card_renewal_amount`, `gold_card_renewal_amount`. Read the card prices from here, not fixed in the code (Health Card 120, Gold Card 200 until the Admin changes them). Notification addresses (not public): `notify_member_email`, `asp_support_email` (Team C), `admin_email` (vendor applications and admin alerts, Team F). SMTP and payment gateway passwords/keys stay in `.env`, never in the database.
+
+> **All teams that send email:** take the subject and text from the Admin's templates: `require_once` `modules/admin/includes/email_templates_lib.php`, then `$mail = email_template($pdo, 'application_approved', ['name' => ..., 'role' => ..., 'code' => ..., 'login_link' => ...]);`. It returns `subject` and plain-text `body` with the details filled in, or `null` when the Admin has switched that email off. The event names and the details each one needs are listed in `EMAIL_TEMPLATES` in that file. If you send HTML, escape the body first with `nl2br(e($mail['body']))`.
 
 > **Team A (language selector and page text):** list languages where `is_active = 1` (the one with `is_default = 1` first). Show a text by its key from `translations` for the chosen language, falling back to the default language when it is missing. Keys use lowercase letters, numbers and `. _ -` (for example `home.hero.title`); add new keys from the Languages page.
 
@@ -64,7 +67,7 @@ Uses only the central `database/schema.sql` (no SQL files in this module):
 | Banners | `banners` |
 | Advertisements | `advertisements`, `advertisement_locations`, `advertisement_location_map` |
 | Social media | `social_links` |
-| Website settings | `website_settings` |
+| Website settings, email templates | `website_settings` |
 | Languages | `languages`, `translations` |
 | Database backup | `database_backup_logs` (files in `storage/backups/`) |
 | Payments | `payments`, `payment_refunds`, `member_registrations`, `members` |

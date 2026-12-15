@@ -49,6 +49,7 @@ function admin_shell_start(string $pageTitle, string $active): void
         ['ads.php',           'ads',           'Advertisements'],
         ['social.php',        'social',        'Social Media'],
         ['settings.php',      'settings',      'Website Settings'],
+        ['emails.php',        'emails',        'Email Templates'],
         ['languages.php',     'languages',     'Languages'],
         ['backup.php',        'backup',        'Database Backup'],
         ['activity.php',      'activity',      'Activity Log'],
