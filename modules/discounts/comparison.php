@@ -1,73 +1,50 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../admin/includes/bootstrap.php';
+require_once __DIR__ . '/../admin/includes/discounts_lib.php';
 require_once __DIR__ . '/workflow/status.php';
 
-// Illustrative comparison data only.
-// These pairs are not connected to real database transactions.
+// Only authenticated administrators can view comparisons.
+$me = require_admin();
 
-$comparisons = [
-    [
-        'ref' => 'PUR-001',
-        'member' => 'Rahul Patil',
-        'asp' => 'City Care Clinic',
-        'member_entry' => [
-            'bill' => 2500,
-            'discount' => 250,
-            'payable' => 2250,
-        ],
-        'asp_entry' => [
-            'bill' => 2500,
-            'discount' => 250,
-            'payable' => 2250,
-        ],
-    ],
-    [
-        'ref' => 'PUR-002',
-        'member' => 'Sneha Joshi',
-        'asp' => 'Shree Medical',
-        'member_entry' => [
-            'bill' => 1800,
-            'discount' => 180,
-            'payable' => 1620,
-        ],
-        'asp_entry' => [
-            'bill' => 1800,
-            'discount' => 150,
-            'payable' => 1650,
-        ],
-    ],
-    [
-        'ref' => 'PUR-003',
-        'member' => 'Amit Desai',
-        'asp' => 'Green Life Hospital',
-        'member_entry' => [
-            'bill' => 5000,
-            'discount' => 500,
-            'payable' => 4500,
-        ],
-        'asp_entry' => null,
-    ],
-    [
-        'ref' => 'PUR-004',
-        'member' => 'Priya Shah',
-        'asp' => 'Sunrise Diagnostics',
-        'member_entry' => null,
-        'asp_entry' => [
-            'bill' => 3000,
-            'discount' => 300,
-            'payable' => 2700,
-        ],
-    ],
-    [
-        'ref' => 'PUR-005',
-        'member' => 'Neha Kulkarni',
-        'asp' => 'Wellness Centre',
-        'member_entry' => null,
-        'asp_entry' => null,
-    ],
-];
+// Load actual Member and ASP submissions.
+$sql = 'SELECT d.*
+        FROM ' . DISCOUNT_PURCHASES_SQL . '
+        ORDER BY d.created_at DESC, d.purchase_id DESC';
 
+$stmt = $pdo->query($sql);
+$comparisons = [];
+
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $purchase) {
+
+    $memberEntry = null;
+    $aspEntry = null;
+
+    if (!empty($purchase['me_id'])) {
+        $memberEntry = [
+            'bill' => (float) $purchase['me_bill'],
+            'discount' => (float) $purchase['me_disc'],
+            'payable' => (float) $purchase['me_bill'] - (float) $purchase['me_disc'],
+        ];
+    }
+
+    if (!empty($purchase['ae_id'])) {
+        $aspEntry = [
+            'bill' => (float) $purchase['ae_bill'],
+            'discount' => (float) $purchase['ae_disc'],
+            'payable' => (float) $purchase['ae_bill'] - (float) $purchase['ae_disc'],
+        ];
+    }
+
+    $comparisons[] = [
+        'ref' => $purchase['purchase_reference'],
+        'member' => $purchase['full_name'] ?: 'Member',
+        'asp' => $purchase['business_name'] ?: 'ASP',
+        'member_entry' => $memberEntry,
+        'asp_entry' => $aspEntry,
+    ];
+}
 function h(string|int|float|null $value): string {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
 }
@@ -114,34 +91,44 @@ foreach ($comparisons as $record) {
         $matched++;
     }
 }
+$basePath = '../../';
+$pageTitle = 'Member vs ASP Comparison | Aapla Sarthi';
+$activeNav = '';
+
+require_once __DIR__ . '/../../includes/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Member vs ASP Comparison | Aapla Sarthi</title>
+
 
 <style>
-:root{
+.layout{
     --blue:#0A3D8F;--blue-dark:#082f70;--blue-soft:#eaf1fc;
     --green:#0E9F6E;--mint:#7DE0B5;--mint-soft:#e8f8f1;
     --ink:#172b4d;--muted:#718096;--line:#e6edf5;
     --surface:#fff;--page:#f4f8fc;
 }
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:Inter,"Segoe UI",Arial,sans-serif;background:var(--page);color:var(--ink);line-height:1.5}
-.layout{display:flex;min-height:100vh}
+.layout,
+.layout * {
+    box-sizing: border-box;
+}
+
+.layout{
+    display:flex;
+    min-height:100vh;
+    font-family:Inter,"Segoe UI",Arial,sans-serif;
+    background:var(--page);
+    color:var(--ink);
+    line-height:1.5;
+}
 .sidebar{width:258px;flex:0 0 258px;min-height:100vh;padding:28px 18px;color:#fff;background:linear-gradient(180deg,var(--blue) 0%,var(--blue-dark) 100%);position:relative;overflow:hidden}
 .sidebar:after{content:"";position:absolute;width:220px;height:220px;border:1px solid rgba(125,224,181,.16);border-radius:50%;right:-130px;bottom:30px;box-shadow:0 0 0 28px rgba(125,224,181,.035),0 0 0 58px rgba(125,224,181,.025);pointer-events:none}
-.brand{padding:3px 12px 27px;border-bottom:1px solid rgba(255,255,255,.18)}
-.brand h2{font-size:21px;font-weight:850;letter-spacing:.7px}.brand h2 span{color:var(--mint)}
-.brand p{margin-top:7px;color:#d4e2f6;font-size:11px;letter-spacing:.25px}
+.discount-brand{padding:3px 12px 27px;border-bottom:1px solid rgba(255,255,255,.18)}
+.discount-brand h2{font-size:21px;font-weight:850;letter-spacing:.7px}.discount-brand h2 span{color:var(--mint)}
+.discount-brand p{margin-top:7px;color:#d4e2f6;font-size:11px;letter-spacing:.25px}
 .menu-label{margin:29px 12px 12px;color:#a9c1e5;font-size:10px;font-weight:800;letter-spacing:1.5px}
 .sidebar nav{display:grid;gap:7px}
-.nav-link{display:flex;align-items:center;gap:10px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;font-weight:550;border:1px solid transparent;border-radius:10px;transition:background .2s,border-color .2s,transform .2s}
-.nav-link:hover{background:rgba(255,255,255,.10);transform:translateX(2px)}
-.nav-link.active{color:#fff;background:rgba(255,255,255,.15);border-color:rgba(125,224,181,.34);box-shadow:inset 3px 0 0 var(--mint)}
+	.discount-nav-link{display:flex;align-items:center;gap:10px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;font-weight:550;border:1px solid transparent;border-radius:10px;transition:background .2s,border-color .2s,transform .2s}
+	.discount-nav-link:hover{background:rgba(255,255,255,.10);transform:translateX(2px)}
+.discount-nav-link.active{color:#fff;background:rgba(255,255,255,.15);border-color:rgba(125,224,181,.34);box-shadow:inset 3px 0 0 var(--mint)}
 .main{flex:1;min-width:0;padding:30px 36px 28px}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:23px}
 .eyebrow{color:var(--green);font-size:10px;font-weight:800;letter-spacing:1.45px;text-transform:uppercase}
@@ -188,35 +175,34 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 .no-difference{margin-top:15px;padding:13px 15px;border:1px solid #cceedd;border-left:3px solid var(--green);border-radius:9px;background:#effaf4;color:#14784f;font-size:12px}
 .empty{text-align:center;padding:28px;color:var(--muted);font-size:13px}
 @media(max-width:900px){.main{padding:24px 20px}.stats{gap:12px}.stat{padding:17px}}
-@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:17px}.brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.nav-link{flex-shrink:0;white-space:nowrap}.main{padding:22px 14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{align-items:flex-start}.topbar h1{font-size:22px}.columns{grid-template-columns:1fr}.compare-card{padding:18px 15px}.filters{padding:15px}.filters input,.filters select{width:100%;min-width:0}}
+@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:17px}.discount-brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.discount-nav-link{flex-shrink:0;white-space:nowrap}.main{padding:22px 14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{align-items:flex-start}.topbar h1{font-size:22px}.columns{grid-template-columns:1fr}.compare-card{padding:18px 15px}.filters{padding:15px}.filters input,.filters select{width:100%;min-width:0}}
 </style>
-</head>
 
-<body>
+
 <div class="layout">
 
 <aside class="sidebar">
-    <div class="brand">
+    <div class="discount-brand">
         <h2>AAPLA <span>SARTHI</span></h2>
         <p>Discount Management System</p>
     </div>
 
     <p class="menu-label">MAIN MENU</p>
     <nav>
-        <a href="index.php" class="nav-link">▦ Dashboard</a>
-        <a href="transactions.php" class="nav-link">▤ Transactions</a>
-        <a href="comparison.php" class="nav-link active">⇄ Member vs ASP</a>
-        <a href="discrepancies.php" class="nav-link">⚑ Discrepancies</a>
-        <a href="notifications.php" class="nav-link">
+        <a href="index.php" class="discount-nav-link">▦ Dashboard</a>
+        <a href="transactions.php" class="discount-nav-link"">▤ Transactions</a>
+        <a href="comparison.php" class="discount-nav-link active">⇄ Member vs ASP</a>
+        <a href="discrepancies.php" class="discount-nav-link">⚑ Discrepancies</a>
+        <a href="notifications.php" class="discount-nav-link">
             <span class="nav-icon">✉</span> Email Notifications
         </a>
-        <a href="reports.php" class="nav-link">
+        <a href="reports.php" class="discount-nav-link">
             <span class="nav-icon">▥</span> Reports
         </a>
     </nav>
 </aside>
 
-<main class="main">
+<div class="main">
 
 <header class="topbar">
     <div>
@@ -228,9 +214,7 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 </header>
 
 <div class="notice">
-    <strong>Demo Mode:</strong> All comparison records are illustrative.
-    Actual Member and ASP matching will be implemented after the database
-    schema and common transaction reference are finalized by Team G.
+    <strong>Live Database:</strong> Member and ASP submissions are compared using purchase records from the central database.
 </div>
 
 <section class="stats">
@@ -386,7 +370,7 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
     <div id="empty" class="empty" hidden>No matching comparison records found.</div>
 </section>
 
-</main>
+</div>
 </div>
 
 <script>
@@ -416,5 +400,4 @@ searchBox.addEventListener('input', filterRecords);
 filterBox.addEventListener('change', filterRecords);
 </script>
 
-</body>
-</html>
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

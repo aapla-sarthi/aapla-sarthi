@@ -1,23 +1,64 @@
 <?php
 declare(strict_types=1);
 
-// Temporary sample data.
-// This dashboard is not connected to the database yet.
+// Central database connection and Admin access control.
+require_once __DIR__ . '/../admin/includes/bootstrap.php';
+require_once __DIR__ . '/../admin/includes/discounts_lib.php';
+
+$me = require_admin();
+
+// Actual submission statistics.
+$counts = $pdo->query("
+    SELECT
+        COUNT(*) AS total,
+        COALESCE(SUM(status = 'pending'), 0) AS pending,
+        COALESCE(SUM(status = 'verified'), 0) AS verified,
+        COALESCE(SUM(status = 'rejected'), 0) AS rejected
+    FROM discount_transactions
+")->fetch(PDO::FETCH_ASSOC);
 
 $stats = [
-    ['label' => 'Total Submissions', 'value' => 128, 'icon' => '▤', 'color' => 'blue'],
-    ['label' => 'Pending Review', 'value' => 24, 'icon' => '◷', 'color' => 'orange'],
-    ['label' => 'Verified', 'value' => 91, 'icon' => '✓', 'color' => 'green'],
-    ['label' => 'Rejected', 'value' => 13, 'icon' => '×', 'color' => 'red'],
+    ['label' => 'Total Submissions', 'value' => (int) $counts['total'], 'icon' => '▤', 'color' => 'blue'],
+    ['label' => 'Pending Review', 'value' => (int) $counts['pending'], 'icon' => '◷', 'color' => 'orange'],
+    ['label' => 'Verified', 'value' => (int) $counts['verified'], 'icon' => '✓', 'color' => 'green'],
+    ['label' => 'Rejected', 'value' => (int) $counts['rejected'], 'icon' => '×', 'color' => 'red'],
 ];
 
-$transactions = [
-    ['ref' => 'DSC-2026-001', 'person' => 'Rahul Patil', 'type' => 'Member', 'bill' => 2500, 'discount' => 250, 'status' => 'Pending'],
-    ['ref' => 'DSC-2026-002', 'person' => 'City Care Clinic', 'type' => 'ASP', 'bill' => 4000, 'discount' => 400, 'status' => 'Verified'],
-    ['ref' => 'DSC-2026-003', 'person' => 'Sneha Joshi', 'type' => 'Member', 'bill' => 1800, 'discount' => 180, 'status' => 'Pending'],
-    ['ref' => 'DSC-2026-004', 'person' => 'Shree Medical', 'type' => 'ASP', 'bill' => 3200, 'discount' => 320, 'status' => 'Rejected'],
-    ['ref' => 'DSC-2026-005', 'person' => 'Amit Desai', 'type' => 'Member', 'bill' => 5000, 'discount' => 500, 'status' => 'Verified'],
-];
+// Load recent purchases using the shared Admin query.
+$recentQuery = $pdo->query(
+    'SELECT d.* FROM ' . DISCOUNT_PURCHASES_SQL .
+    ' ORDER BY d.created_at DESC, d.purchase_id DESC LIMIT 10'
+);
+
+$transactions = [];
+
+foreach ($recentQuery->fetchAll(PDO::FETCH_ASSOC) as $purchase) {
+
+    if (!empty($purchase['me_id'])) {
+        $transactions[] = [
+            'ref' => $purchase['purchase_reference'],
+            'person' => $purchase['full_name'] ?: 'Member',
+            'type' => 'Member',
+            'bill' => (float) $purchase['me_bill'],
+            'discount' => (float) $purchase['me_disc'],
+            'status' => ucfirst($purchase['me_status']),
+        ];
+    }
+
+    if (!empty($purchase['ae_id'])) {
+        $transactions[] = [
+            'ref' => $purchase['purchase_reference'],
+            'person' => $purchase['business_name'] ?: 'ASP',
+            'type' => 'ASP',
+            'bill' => (float) $purchase['ae_bill'],
+            'discount' => (float) $purchase['ae_disc'],
+            'status' => ucfirst($purchase['ae_status']),
+        ];
+    }
+}
+
+// Show at most five recent submissions.
+$transactions = array_slice($transactions, 0, 5);
 
 function h(string|int|float|null $value): string
 {
@@ -28,16 +69,15 @@ function money(float|int $amount): string
 {
     return '₹' . number_format((float) $amount, 2);
 }
+$basePath = '../../';
+$pageTitle = 'Discount Management | Aapla Sarthi';
+$activeNav = '';
+
+require_once __DIR__ . '/../../includes/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Discount Manager | Aapla Sarthi</title>
 
     <style>
-        :root {
+        .layout {
             --blue: #0A3D8F;
             --blue-dark: #082f70;
             --blue-soft: #eaf1fc;
@@ -51,14 +91,19 @@ function money(float|int $amount): string
             --page: #f4f8fc;
         }
 
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: Inter, "Segoe UI", Arial, sans-serif;
-            background: var(--page);
-            color: var(--ink);
-            line-height: 1.5;
-        }
-        .layout { display: flex; min-height: 100vh; }
+     .layout,
+.layout * {
+    box-sizing: border-box;
+}
+
+        .layout {
+    display: flex;
+    min-height: 100vh;
+    font-family: Inter, "Segoe UI", Arial, sans-serif;
+    background: var(--page);
+    color: var(--ink);
+    line-height: 1.5;
+}
 
         .sidebar {
             width: 258px;
@@ -82,10 +127,10 @@ function money(float|int $amount): string
             box-shadow: 0 0 0 28px rgba(125,224,181,.035), 0 0 0 58px rgba(125,224,181,.025);
             pointer-events: none;
         }
-        .brand { padding: 3px 12px 27px; border-bottom: 1px solid rgba(255,255,255,.18); }
-        .brand h2 { font-size: 21px; font-weight: 850; letter-spacing: .7px; }
-        .brand h2 span { color: var(--mint); }
-        .brand p { margin-top: 7px; color: #d4e2f6; font-size: 11px; letter-spacing: .25px; }
+        .discount-brand { padding: 3px 12px 27px; border-bottom: 1px solid rgba(255,255,255,.18); }
+.discount-brand h2 { font-size: 21px; font-weight: 850; letter-spacing: .7px; }
+.discount-brand h2 span { color: var(--mint); }
+.discount-brand p { margin-top: 7px; color: #d4e2f6; font-size: 11px; letter-spacing: .25px; }
         .menu-label {
             margin: 29px 12px 12px;
             color: #a9c1e5;
@@ -94,7 +139,7 @@ function money(float|int $amount): string
             letter-spacing: 1.5px;
         }
         .sidebar nav { display: grid; gap: 7px; }
-        .nav-link {
+        .discount-nav-link {
             display: flex;
             align-items: center;
             gap: 12px;
@@ -107,8 +152,8 @@ function money(float|int $amount): string
             border-radius: 10px;
             transition: background .2s, border-color .2s, transform .2s;
         }
-        .nav-link:hover { background: rgba(255,255,255,.10); transform: translateX(2px); }
-        .nav-link.active {
+        .discount-nav-link:hover { background: rgba(255,255,255,.10); transform: translateX(2px); }
+       .discount-nav-link.active{
             color: #fff;
             background: rgba(255,255,255,.15);
             border-color: rgba(125,224,181,.34);
@@ -244,10 +289,10 @@ function money(float|int $amount): string
         @media (max-width: 700px) {
             .layout { display: block; }
             .sidebar { width: 100%; min-height: auto; padding: 17px; }
-            .brand { padding: 0 7px 14px; }
+            .discount-brand { padding: 0 7px 14px; }
             .menu-label, .sidebar-note { display: none; }
             .sidebar nav { display: flex; overflow-x: auto; gap: 6px; padding-top: 13px; }
-            .nav-link { flex: 0 0 auto; padding: 9px 11px; font-size: 11px; }
+           .discount-nav-link { flex: 0 0 auto; padding: 9px 11px; font-size: 11px; }
             .main { padding: 21px 15px; }
             .topbar { align-items: flex-start; }
             .topbar h1 { font-size: 23px; }
@@ -267,15 +312,15 @@ function money(float|int $amount): string
             .topbar h1 { font-size: 21px; }
         }
     </style>
-</head>
 
-<body>
+
+
 
 <div class="layout">
 
     <aside class="sidebar">
 
-        <div class="brand">
+       <div class="discount-brand">
             <h2>AAPLA <span>SARTHI</span></h2>
             <p>Discount Management System</p>
         </div>
@@ -283,27 +328,27 @@ function money(float|int $amount): string
         <p class="menu-label">MAIN MENU</p>
 
         <nav>
-            <a href="index.php" class="nav-link active">
+           <a href="index.php" class="discount-nav-link active">
                 <span class="nav-icon">▦</span> Dashboard
             </a>
 
-            <a href="transactions.php" class="nav-link">
+            <a href="transactions.php" class="discount-nav-link">
                 <span class="nav-icon">▤</span> Transactions
             </a>
 
-            <a href="comparison.php" class="nav-link">
+            <a href="comparison.php" class="discount-nav-link">
                 <span class="nav-icon">⇄</span> Member vs ASP
             </a>
 
-            <a href="discrepancies.php" class="nav-link">
+            <a href="discrepancies.php" class="discount-nav-link">
                 <span class="nav-icon">⚑</span> Discrepancies
             </a>
 
-            <a href="notifications.php" class="nav-link">
+            <a href="notifications.php" class="discount-nav-link">
     <span class="nav-icon">✉</span> Email Notifications
 </a>
 
-<a href="reports.php" class="nav-link">
+<a href="reports.php" class="discount-nav-link">
     <span class="nav-icon">▥</span> Reports
 </a>
         </nav>
@@ -316,7 +361,7 @@ function money(float|int $amount): string
 
     </aside>
 
-    <main class="main">
+   <div class="main">
 
         <header class="topbar">
             <div>
@@ -340,9 +385,9 @@ function money(float|int $amount): string
         </section>
 
         <div class="sample-notice">
-            <strong>Demo Mode:</strong>
-            The figures and transactions displayed here are illustrative sample data.
-            Database integration will be added after schema finalization.
+            <strong>Live Database:</strong>
+            Dashboard statistics and transactions are loaded from the central database.
+
         </div>
 
         <section class="stats-grid">
@@ -355,7 +400,7 @@ function money(float|int $amount): string
                     </div>
 
                     <div class="stat-value"><?= h($stat['value']) ?></div>
-                    <div class="stat-caption">Illustrative sample count</div>
+                    <div class="stat-caption">Actual submission count</div>
                 </div>
             <?php endforeach; ?>
 
@@ -366,7 +411,7 @@ function money(float|int $amount): string
             <div class="panel-header">
                 <div>
                     <h2>Recent Transactions</h2>
-                    <p>Latest discount submissions (sample records)</p>
+                    <p>Latest discount submissions</p>
                 </div>
 
                 <a href="transactions.php" class="view-all">
@@ -422,8 +467,8 @@ function money(float|int $amount): string
             Aapla Sarthi · Discount Management System · Team D
         </p>
 
-    </main>
+    </div>
 
 </div>
 
-</body>
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

@@ -1,80 +1,112 @@
 <?php
 declare(strict_types=1);
 
-// Illustrative sample notification records.
-// No real emails are sent or database records changed.
+require_once __DIR__ . '/../admin/includes/bootstrap.php';
+require_once __DIR__ . '/../admin/includes/discounts_lib.php';
+require_once __DIR__ . '/storage/review.php';
+require_once __DIR__ . '/storage/reminders.php';
+require_once __DIR__ . '/workflow/status.php';
+require_once __DIR__ . '/workflow/reminders.php';
 
-$notifications = [
-    [
-        'ref' => 'PUR-002',
-        'member' => 'Sneha Joshi',
-        'asp' => 'Shree Medical',
-        'missing' => 'ASP',
-        'status' => 'Pending',
-        'last_sent' => 'Not sent'
-    ],
-    [
-        'ref' => 'PUR-003',
-        'member' => 'Amit Desai',
-        'asp' => 'Green Life Hospital',
-        'missing' => 'ASP',
-        'status' => 'Sent',
-        'last_sent' => '14 Dec 2026'
-    ],
-    [
-        'ref' => 'PUR-004',
-        'member' => 'Priya Shah',
-        'asp' => 'Sunrise Diagnostics',
-        'missing' => 'Member',
-        'status' => 'Pending',
-        'last_sent' => 'Not sent'
-    ],
-];
-$reminderHistory = [
-    [
-        'ref' => 'PUR-003',
-        'recipient' => 'ASP',
-        'date' => '14 Dec 2026',
-        'status' => 'Sent'
-    ],
-    [
-        'ref' => 'PUR-002',
-        'recipient' => 'ASP',
-        'date' => 'Not sent',
-        'status' => 'Pending'
-    ],
-    [
-        'ref' => 'PUR-004',
-        'recipient' => 'Member',
-        'date' => 'Not sent',
-        'status' => 'Pending'
-    ],
-];
+use function AaplaSarthi\Discounts\get_discount_reminder_schedule;
+use function AaplaSarthi\Discounts\list_discount_reminder_attempts;
+use function AaplaSarthi\Discounts\evaluate_discount_reminder;
+
+$me = require_admin();
 
 function h(string|int|float|null $value): string
 {
     return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
+$notifications = [];
+$reminderHistory = [];
+$loadError = null;
+
+try {
+    $stmt = $pdo->query("
+        SELECT d.*
+        FROM " . DISCOUNT_PURCHASES_SQL . "
+        WHERE (d.me_id IS NULL AND d.ae_id IS NOT NULL) OR (d.me_id IS NOT NULL AND d.ae_id IS NULL)
+        ORDER BY d.created_at DESC
+    ");
+
+    $purchases = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($purchases as $purchase) {
+        $missing = $purchase['me_id'] === null ? 'Member' : 'ASP';
+        $recipientType = $missing === 'Member' ? 'member' : 'ASP';
+
+        $schedule = get_discount_reminder_schedule(
+            $pdo,
+            (string) $purchase['purchase_id'],
+            $recipientType
+        );
+
+        $lastSent = 'Not sent';
+        $reminderStatus = 'Not scheduled';
+        $reminderId = null;
+
+        if ($schedule !== null) {
+            $reminderId = $schedule['reminder_id'];
+            $reminderStatus = ucfirst($schedule['reminder_status']);
+
+            if ($schedule['last_reminder_sent_at'] !== null) {
+                $lastSent = date(
+                    'd M Y H:i',
+                    $schedule['last_reminder_sent_at']
+                );
+            }
+
+            foreach (list_discount_reminder_attempts($pdo, (string) $reminderId) as $attempt) {
+                $reminderHistory[] = [
+                    'ref' => $purchase['purchase_reference'],
+                    'recipient' => $recipientType,
+                    'date' => date('d M Y H:i', $attempt['attempted_at']),
+                    'status' => ucfirst($attempt['attempt_status']),
+                ];
+            }
+        }
+
+        $notifications[] = [
+            'purchase_id' => (string) $purchase['purchase_id'],
+            'ref' => $purchase['purchase_reference'],
+            'member' => $purchase['full_name'] ?: 'Member',
+            'asp' => $purchase['business_name'] ?: 'ASP',
+            'missing' => $missing,
+            'status' => $reminderStatus,
+            'last_sent' => $lastSent,
+        ];
+    }
+} catch (Throwable $exception) {
+    error_log('Discount notification dashboard error: ' . $exception->getMessage());
+    $loadError = 'Reminder records are temporarily unavailable. Please try again later.';
+}
+
 $total = count($notifications);
-$pending = count(array_filter($notifications, fn($n) => $n['status'] === 'Pending'));
-$sent = count(array_filter($notifications, fn($n) => $n['status'] === 'Sent'));
+$pending = count(array_filter(
+    $notifications,
+    fn($n) => $n['status'] === 'Pending'
+));
+$sent = count(array_filter(
+    $notifications,
+    fn($n) => $n['status'] === 'Sent'
+));
+
 $previewData = json_encode(
     $notifications,
     JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
 );
 
+$basePath = '../../';
+$pageTitle = 'Email Notifications | Aapla Sarthi';
+$activeNav = '';
+
+require_once __DIR__ . '/../../includes/header.php';
 ?>
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Email Notifications | Aapla Sarthi</title>
-
 <style>
-:root {
+.layout{
     --blue:#0A3D8F;
     --blue-dark:#082f70;
     --blue-soft:#eaf1fc;
@@ -88,16 +120,19 @@ $previewData = json_encode(
     --page:#f4f8fc;
 }
 
-* {margin:0;padding:0;box-sizing:border-box;}
+.layout,
+.layout * {
+    box-sizing: border-box;
+}
 
-body {
+.layout{
+    display:flex;
+    min-height:100vh;
     font-family:Inter,"Segoe UI",Arial,sans-serif;
     background:var(--page);
     color:var(--ink);
     line-height:1.5;
 }
-
-.layout {display:flex;min-height:100vh;}
 
 .sidebar {
     width:258px;
@@ -108,14 +143,14 @@ body {
     background:linear-gradient(180deg,var(--blue),var(--blue-dark));
 }
 
-.brand {
+.discount-brand {
     padding:3px 12px 27px;
     border-bottom:1px solid rgba(255,255,255,.18);
 }
 
-.brand h2 {font-size:21px;font-weight:850;letter-spacing:.7px;}
-.brand h2 span {color:var(--mint);}
-.brand p {margin-top:7px;color:#d4e2f6;font-size:11px;}
+.discount-brand h2 {font-size:21px;font-weight:850;letter-spacing:.7px;}
+.discount-brand h2 span {color:var(--mint);}
+.discount-brand p {margin-top:7px;color:#d4e2f6;font-size:11px;}
 
 .menu-label {
     margin:29px 12px 12px;
@@ -127,7 +162,7 @@ body {
 
 .sidebar nav {display:grid;gap:7px;}
 
-.nav-link {
+.discount-nav-link {
     display:flex;
     align-items:center;
     gap:12px;
@@ -139,9 +174,9 @@ body {
     border-radius:10px;
 }
 
-.nav-link:hover {background:rgba(255,255,255,.10);}
+.discount-nav-link:hover {background:rgba(255,255,255,.10);}
 
-.nav-link.active {
+.discount-nav-link.active {
     color:#fff;
     background:rgba(255,255,255,.15);
     border-color:rgba(125,224,181,.34);
@@ -163,7 +198,26 @@ body {
 
 .sidebar-note strong {color:var(--mint);font-size:12px;}
 
-.main {flex:1;min-width:0;padding:30px 36px 24px;}
+.layout > .main {
+    display: flex !important;
+    flex: 1 1 0;
+    flex-direction: column !important;
+    align-items: stretch;
+    width: auto;
+    min-width: 0;
+    padding: 30px 36px 24px;
+}
+
+.layout > .main > * {
+    width: 100%;
+    max-width: 100%;
+    flex: 0 0 auto;
+}
+
+.layout > .main > .panel {
+    display: block;
+    clear: both;
+}
 
 .topbar {
     display:flex;
@@ -375,10 +429,10 @@ td:first-child {color:var(--blue);font-weight:750;}
 @media(max-width:700px) {
     .layout {display:block;}
     .sidebar {width:100%;min-height:auto;padding:17px;}
-    .brand {padding:0 7px 14px;}
+    .discount-brand {padding:0 7px 14px;}
     .menu-label,.sidebar-note {display:none;}
     .sidebar nav {display:flex;overflow-x:auto;gap:6px;padding-top:13px;}
-    .nav-link {flex:0 0 auto;padding:9px 11px;font-size:11px;}
+    .discount-nav-link {flex:0 0 auto;padding:9px 11px;font-size:11px;}
     .main {padding:21px 15px;}
     .topbar h1 {font-size:23px;}
     .user-profile {padding:5px;}
@@ -391,13 +445,13 @@ td:first-child {color:var(--blue);font-weight:750;}
     .stats-grid {grid-template-columns:1fr;}
 }
 </style>
-</head>
 
-<body>
+
+
 <div class="layout">
 
 <aside class="sidebar">
-    <div class="brand">
+    <div class="discount-brand">
         <h2>AAPLA <span>SARTHI</span></h2>
         <p>Discount Management System</p>
     </div>
@@ -405,12 +459,12 @@ td:first-child {color:var(--blue);font-weight:750;}
     <p class="menu-label">MAIN MENU</p>
 
     <nav>
-        <a href="index.php" class="nav-link"><span class="nav-icon">▦</span> Dashboard</a>
-        <a href="transactions.php" class="nav-link"><span class="nav-icon">▤</span> Transactions</a>
-        <a href="comparison.php" class="nav-link"><span class="nav-icon">⇄</span> Member vs ASP</a>
-        <a href="discrepancies.php" class="nav-link"><span class="nav-icon">⚑</span> Discrepancies</a>
-        <a href="notifications.php" class="nav-link active"><span class="nav-icon">✉</span> Email Notifications</a>
-    <a href="reports.php" class="nav-link"><span class="nav-icon">▥</span> Reports</a>
+        <a href="index.php" class="discount-nav-link"><span class="nav-icon">▦</span> Dashboard</a>
+        <a href="transactions.php" class="discount-nav-link"><span class="nav-icon">▤</span> Transactions</a>
+        <a href="comparison.php" class="discount-nav-link"><span class="nav-icon">⇄</span> Member vs ASP</a>
+        <a href="discrepancies.php" class="discount-nav-link"><span class="nav-icon">⚑</span> Discrepancies</a>
+        <a href="notifications.php" class="discount-nav-link active"><span class="nav-icon">✉</span> Email Notifications</a>
+    <a href="reports.php" class="discount-nav-link"><span class="nav-icon">▥</span> Reports</a>
     </nav>
 
     <div class="sidebar-note">
@@ -420,7 +474,7 @@ td:first-child {color:var(--blue);font-weight:750;}
     </div>
 </aside>
 
-<main class="main">
+<div class="main">
 
 <header class="topbar">
     <div>
@@ -443,25 +497,28 @@ td:first-child {color:var(--blue);font-weight:750;}
     <div class="welcome-mark" aria-hidden="true">✉</div>
 </section>
 
-<div class="sample-notice">
-    <strong>Demo Mode:</strong>
-    These are illustrative reminder records. Actual email delivery and reminder history
-    will be enabled after workflow and database integration.
-</div>
-
+<?php if ($loadError !== null): ?>
+    <div class="sample-notice"><?= h($loadError) ?></div>
+<?php else: ?>
+    <div class="sample-notice">
+        <strong>Live Database:</strong>
+        Missing submissions and existing reminder schedules are loaded from the central database.
+        This page does not send emails or create reminder schedules.
+    </div>
+<?php endif; ?>
 <section class="stats-grid">
     <div class="stat-card">
         <div class="stat-top">
-            <span class="stat-label">Total Reminder Records</span>
+            <span class="stat-label">Missing Submission Records</span>
             <span class="stat-icon">▤</span>
         </div>
         <div class="stat-value"><?= $total ?></div>
-        <div class="stat-caption">Illustrative sample records</div>
+        <div class="stat-caption">One-sided missing submissions</div>
     </div>
 
     <div class="stat-card orange">
         <div class="stat-top">
-            <span class="stat-label">Pending Reminders</span>
+            <span class="stat-label">Pending Reminder Schedules</span>
             <span class="stat-icon">◷</span>
         </div>
         <div class="stat-value"><?= $pending ?></div>
@@ -470,11 +527,11 @@ td:first-child {color:var(--blue);font-weight:750;}
 
     <div class="stat-card green">
         <div class="stat-top">
-            <span class="stat-label">Sent Reminders</span>
+            <span class="stat-label">Sent Reminder Schedules</span>
             <span class="stat-icon">✓</span>
         </div>
         <div class="stat-value"><?= $sent ?></div>
-        <div class="stat-caption">Illustrative sent records</div>
+        <div class="stat-caption">Successfully sent reminder schedules</div>
     </div>
 </section>
 
@@ -526,43 +583,6 @@ td:first-child {color:var(--blue);font-weight:750;}
 </section>
 
 
-<section class="panel">
-    <div class="panel-header">
-        <h2>Reminder Email Preview</h2>
-        <p>Example of the email prepared for a missing submission.</p>
-    </div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;padding:16px 22px;">
-    <input
-        type="text"
-        id="reminderSearch"
-        placeholder="Search purchase reference or recipient..."
-        style="flex:1;min-width:220px;padding:11px;border:1px solid #e6edf5;border-radius:8px;"
-    >
-
-    <select
-        id="statusFilter"
-        style="padding:11px;border:1px solid #e6edf5;border-radius:8px;"
-    >
-        <option value="all">All Statuses</option>
-        <option value="pending">Pending</option>
-        <option value="sent">Sent</option>
-    </select>
-</div>
-
-    <div class="preview">
-        <h3>Subject: Reminder – Pending Discount Submission (PUR-002)</h3>
-        <p><strong>Dear ASP,</strong></p>
-        <p>
-            Our records indicate that your submission for purchase reference
-            <strong>PUR-002</strong> is still pending.
-        </p>
-        <p>
-            Please submit your discount details so that the Member and ASP
-            entries can be compared and reviewed.
-        </p>
-        <p>Thank you,<br><strong>Aapla Sarthi Admin Team</strong></p>
-    </div>
-</section>
 
 <section class="panel">
     <div class="panel-header">
@@ -602,6 +622,9 @@ td:first-child {color:var(--blue);font-weight:750;}
             </thead>
 
             <tbody>
+                <?php if (!$notifications): ?>
+                    <tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No missing submission records found.</td></tr>
+                <?php endif; ?>
                 <?php foreach ($notifications as $notification): ?>
                 <tr class="reminder-row"
                     data-search="<?= h($notification['ref'] . ' ' . $notification['missing'] . ' ' . $notification['member'] . ' ' . $notification['asp']) ?>"
@@ -624,7 +647,11 @@ td:first-child {color:var(--blue);font-weight:750;}
     </div>
 </section>
 
-
+<section class="panel">
+    <div class="panel-header">
+        <h2>Reminder History</h2>
+        <p>View the history of reminder delivery attempts.</p>
+    </div>
     <div class="table-wrap">
         <table>
             <thead>
@@ -637,6 +664,9 @@ td:first-child {color:var(--blue);font-weight:750;}
             </thead>
 
             <tbody>
+                <?php if (!$reminderHistory): ?>
+                    <tr><td colspan="4" style="text-align:center;padding:24px;color:#64748b;">No reminder delivery attempts recorded yet.</td></tr>
+                <?php endif; ?>
                 <?php foreach ($reminderHistory as $history): ?>
                 <tr>
                     <td><?= h($history['ref']) ?></td>
@@ -656,7 +686,7 @@ td:first-child {color:var(--blue);font-weight:750;}
 
 <p class="footer-note">Aapla Sarthi · Discount Management System · Team D</p>
 
-</main>
+</div>
 </div>
 
 <script>
@@ -666,6 +696,25 @@ const notifications = <?= $previewData ?>;
 const purchaseSelect = document.getElementById('purchaseSelect');
 
 function updateEmailPreview() {
+    const copyButton = document.getElementById('copyEmail');
+
+    if (!notifications.length) {
+        document.getElementById('recipient').textContent = 'No recipient';
+        document.getElementById('missingParty').textContent = 'No pending submissions';
+        document.getElementById('reminderStatus').textContent = 'No records';
+        document.getElementById('lastSent').textContent = '—';
+        document.getElementById('emailSubject').textContent = 'No reminder available';
+        document.getElementById('emailGreeting').textContent = '';
+        document.getElementById('emailMessage').textContent =
+            'There are currently no one-sided missing submissions.';
+        document.getElementById('emailRequest').textContent =
+            'A reminder preview will appear when an eligible submission is recorded.';
+        document.getElementById('copyMessage').textContent = '';
+        copyButton.disabled = true;
+        return;
+    }
+
+    copyButton.disabled = false;
     const selected = notifications[Number(purchaseSelect.value)];
 
     const recipient = selected.missing;
@@ -770,5 +819,4 @@ statusFilter.addEventListener('change', filterReminders);
 
 </script>
 
-</body>
-</html>
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

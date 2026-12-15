@@ -1,14 +1,29 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../admin/includes/bootstrap.php';
+require_once __DIR__ . '/../admin/includes/discounts_lib.php';
 
-// Illustrative report data. Not connected to the database.
-$reports = [
-    ['ref'=>'PUR-001','member'=>'Rahul Patil','asp'=>'City Care Clinic','date'=>'2026-12-10','bill'=>2500,'discount'=>250,'status'=>'Verified'],
-    ['ref'=>'PUR-002','member'=>'Sneha Joshi','asp'=>'Shree Medical','date'=>'2026-12-11','bill'=>1800,'discount'=>180,'status'=>'Pending'],
-    ['ref'=>'PUR-003','member'=>'Amit Desai','asp'=>'Green Life Hospital','date'=>'2026-12-12','bill'=>5000,'discount'=>500,'status'=>'Pending'],
-    ['ref'=>'PUR-004','member'=>'Priya Shah','asp'=>'Sunrise Diagnostics','date'=>'2026-12-13','bill'=>3000,'discount'=>300,'status'=>'Pending'],
-    ['ref'=>'PUR-005','member'=>'Neha Kulkarni','asp'=>'Wellness Centre','date'=>'2026-12-14','bill'=>2200,'discount'=>220,'status'=>'Verified'],
-];
+$me = require_admin();
+
+// Load real purchase and submission records.
+$sql = 'SELECT d.*
+        FROM ' . DISCOUNT_PURCHASES_SQL . '
+        ORDER BY d.created_at DESC, d.purchase_id DESC';
+
+$stmt = $pdo->query($sql);
+$reports = [];
+
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    $reports[] = [
+        'ref' => $row['purchase_reference'],
+        'member' => $row['full_name'] ?: 'Member',
+        'asp' => $row['business_name'] ?: 'ASP',
+        'date' => date('Y-m-d', strtotime($row['created_at'])),
+        'bill' => (float)($row['bill'] ?? 0),
+        'discount' => (float)($row['discount'] ?? 0),
+        'status' => ucfirst((string)$row['overall_status']),
+    ];
+}
 
 function h(string|int|float|null $value): string {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
@@ -17,18 +32,21 @@ function h(string|int|float|null $value): string {
 $total = count($reports);
 $totalBill = array_sum(array_column($reports, 'bill'));
 $totalDiscount = array_sum(array_column($reports, 'discount'));
-$verified = count(array_filter($reports, fn($r) => $r['status'] === 'Verified'));
+$verified = count(array_filter(
+    $reports,
+    fn($r) => $r['status'] === 'Verified'
+));
+
+$basePath = '../../';
+$pageTitle = 'Reports | Aapla Sarthi';
+$activeNav = '';
+
+require_once __DIR__ . '/../../includes/header.php';
 ?>
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Reports | Aapla Sarthi</title>
 
 <style>
-:root {
+.layout {
     --blue:#0A3D8F;
     --dark:#082f70;
     --green:#0E9F6E;
@@ -38,22 +56,32 @@ $verified = count(array_filter($reports, fn($r) => $r['status'] === 'Verified'))
     --line:#e6edf5;
     --page:#f4f8fc;
 }
-* {margin:0;padding:0;box-sizing:border-box;}
-body {font-family:Inter,"Segoe UI",Arial,sans-serif;background:var(--page);color:var(--ink);}
-.layout {display:flex;min-height:100vh;}
+.layout,
+.layout * {
+    box-sizing: border-box;
+}
+
+.layout {
+    display:flex;
+    min-height:100vh;
+    font-family:Inter,"Segoe UI",Arial,sans-serif;
+    background:var(--page);
+    color:var(--ink);
+    line-height:1.5;
+}
 .sidebar {
     width:258px;flex:0 0 258px;min-height:100vh;padding:28px 18px;
     color:white;background:linear-gradient(180deg,var(--blue),var(--dark));
 }
-.brand {padding:3px 12px 27px;border-bottom:1px solid #ffffff30;}
-.brand h2 {font-size:21px;letter-spacing:.7px;}
-.brand h2 span {color:var(--mint);}
-.brand p {margin-top:7px;color:#d4e2f6;font-size:11px;}
+.discount-brand {padding:3px 12px 27px;border-bottom:1px solid #ffffff30;}
+.discount-brand h2 {font-size:21px;letter-spacing:.7px;}
+.discount-brand h2 span {color:var(--mint);}
+.discount-brand p {margin-top:7px;color:#d4e2f6;font-size:11px;}
 .menu-label {margin:29px 12px 12px;color:#a9c1e5;font-size:10px;font-weight:800;letter-spacing:1.5px;}
 .sidebar nav {display:grid;gap:7px;}
-.nav-link {display:flex;gap:12px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;border-radius:10px;}
-.nav-link:hover,.nav-link.active {background:#ffffff20;color:white;}
-.nav-link.active {box-shadow:inset 3px 0 var(--mint);}
+.discount-nav-link{display:flex;gap:12px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;border-radius:10px;}
+.discount-nav-link:hover,.discount-nav-link.active {background:#ffffff20;color:white;}
+.discount-nav-link.active {box-shadow:inset 3px 0 var(--mint);}
 .nav-icon {width:21px;color:var(--mint);}
 .sidebar-note {margin-top:42px;padding:15px;background:#ffffff15;border-radius:12px;color:#dce9fa;font-size:11px;line-height:1.75;}
 .sidebar-note strong {color:var(--mint);}
@@ -88,38 +116,37 @@ td:first-child {color:var(--blue);font-weight:750;}
 .status {padding:5px 10px;border-radius:20px;font-size:9px;font-weight:800;}
 .verified {background:#e4f7ee;color:#087b55;}
 .pending {background:#fff4df;color:#a96b13;}
+.rejected {background:#fee2e2;color:#991b1b;}
 .footer {margin-top:22px;color:#9aa8b8;text-align:center;font-size:10px;}
 @media(max-width:1100px) {.stats {grid-template-columns:repeat(2,1fr);}}
 @media(max-width:700px) {
     .layout {display:block;}
     .sidebar {width:100%;min-height:auto;padding:17px;}
-    .brand {padding:0 7px 14px;}
+    .discount-brand {padding:0 7px 14px;}
     .menu-label,.sidebar-note {display:none;}
     .sidebar nav {display:flex;overflow-x:auto;padding-top:13px;}
-    .nav-link {flex:0 0 auto;padding:9px;font-size:11px;}
+    .discount-nav-link {flex:0 0 auto;padding:9px;font-size:11px;}
     .main {padding:21px 15px;}
 }
 @media(max-width:380px) {.stats {grid-template-columns:1fr;}}
 </style>
-</head>
 
-<body>
 <div class="layout">
 
 <aside class="sidebar">
-    <div class="brand">
+    <div class="discount-brand">
         <h2>AAPLA <span>SARTHI</span></h2>
         <p>Discount Management System</p>
     </div>
 
     <p class="menu-label">MAIN MENU</p>
     <nav>
-        <a href="index.php" class="nav-link"><span class="nav-icon">▦</span>Dashboard</a>
-        <a href="transactions.php" class="nav-link"><span class="nav-icon">▤</span>Transactions</a>
-        <a href="comparison.php" class="nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
-        <a href="discrepancies.php" class="nav-link"><span class="nav-icon">⚑</span>Discrepancies</a>
-        <a href="notifications.php" class="nav-link"><span class="nav-icon">✉</span>Email Notifications</a>
-        <a href="reports.php" class="nav-link active"><span class="nav-icon">▥</span>Reports</a>
+        <a href="index.php" class="discount-nav-link"><span class="nav-icon">▦</span>Dashboard</a>
+        <a href="transactions.php" class="discount-nav-link"><span class="nav-icon">▤</span>Transactions</a>
+        <a href="comparison.php" class="discount-nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
+        <a href="discrepancies.php" class="discount-nav-link"><span class="nav-icon">⚑</span>Discrepancies</a>
+        <a href="notifications.php" class="discount-nav-link"><span class="nav-icon">✉</span>Email Notifications</a>
+        <a href="reports.php" class="discount-nav-link active"><span class="nav-icon">▥</span>Reports</a>
     </nav>
 
     <div class="sidebar-note">
@@ -128,8 +155,7 @@ td:first-child {color:var(--blue);font-weight:750;}
         Review Member-wise, ASP-wise and date-wise reports.
     </div>
 </aside>
-
-<main class="main">
+<div class="main">
 
 <header class="topbar">
     <div>
@@ -146,8 +172,7 @@ td:first-child {color:var(--blue);font-weight:750;}
 </section>
 
 <div class="notice">
-    <strong>Demo Mode:</strong> These reports use illustrative sample data.
-    Live database reporting will be connected after integration with Member 3 and Team G.
+    <strong>Live Database:</strong> Reports are generated from actual discount submissions in the central database.
 </div>
 
 <section class="stats">
@@ -179,6 +204,7 @@ td:first-child {color:var(--blue);font-weight:750;}
             <option value="all">All Statuses</option>
             <option value="verified">Verified</option>
             <option value="pending">Pending</option>
+            <option value="rejected">Rejected</option>
         </select>
 
         <button type="button" id="exportCsv">Export CSV</button>
@@ -220,7 +246,7 @@ td:first-child {color:var(--blue);font-weight:750;}
 
 <p class="footer">Aapla Sarthi · Discount Management System · Team D</p>
 
-</main>
+</div>
 </div>
 
 <script>
@@ -343,7 +369,7 @@ document.getElementById('exportCsv').addEventListener('click', function () {
 
 filterReports();
 
+
 </script>
 
-</body>
-</html>
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

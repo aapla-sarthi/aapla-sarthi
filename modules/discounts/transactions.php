@@ -1,16 +1,48 @@
 <?php
 declare(strict_types=1);
 
-// Temporary sample data. Not connected to MySQL yet.
-$transactions = [
-    ['ref'=>'PUR-001','person'=>'Rahul Patil','type'=>'Member','bill'=>2500,'discount'=>250,'status'=>'Verified'],
-    ['ref'=>'PUR-001','person'=>'City Care Clinic','type'=>'ASP','bill'=>2500,'discount'=>250,'status'=>'Verified'],
-    ['ref'=>'PUR-002','person'=>'Sneha Joshi','type'=>'Member','bill'=>1800,'discount'=>180,'status'=>'Pending'],
-    ['ref'=>'PUR-003','person'=>'Amit Desai','type'=>'Member','bill'=>5000,'discount'=>500,'status'=>'Pending'],
-    ['ref'=>'PUR-004','person'=>'Sunrise Diagnostics','type'=>'ASP','bill'=>3000,'discount'=>300,'status'=>'Pending'],
-    ['ref'=>'PUR-005','person'=>'Neha Kulkarni','type'=>'Member','bill'=>2200,'discount'=>220,'status'=>'Verified'],
-    ['ref'=>'PUR-005','person'=>'Wellness Centre','type'=>'ASP','bill'=>2200,'discount'=>220,'status'=>'Verified'],
-];
+// Load the central Admin database connection and access control.
+require_once __DIR__ . '/../admin/includes/bootstrap.php';
+require_once __DIR__ . '/../admin/includes/discounts_lib.php';
+
+// Only authenticated administrators can view these records.
+$me = require_admin();
+
+// Load actual discount purchase records.
+$transactions = [];
+
+$sql = 'SELECT d.*
+        FROM ' . DISCOUNT_PURCHASES_SQL . '
+        ORDER BY d.created_at DESC, d.purchase_id DESC';
+
+$stmt = $pdo->query($sql);
+
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $purchase) {
+
+    // Member submission
+    if (!empty($purchase['me_id'])) {
+        $transactions[] = [
+            'ref'      => $purchase['purchase_reference'],
+            'person'   => $purchase['full_name'] ?: 'Member',
+            'type'     => 'Member',
+            'bill'     => (float) $purchase['me_bill'],
+            'discount' => (float) $purchase['me_disc'],
+            'status'   => ucfirst((string)($purchase['me_status'] ?? 'pending')),
+        ];
+    }
+
+    // ASP submission
+    if (!empty($purchase['ae_id'])) {
+        $transactions[] = [
+            'ref'      => $purchase['purchase_reference'],
+            'person'   => $purchase['business_name'] ?: 'ASP',
+            'type'     => 'ASP',
+            'bill'     => (float) $purchase['ae_bill'],
+            'discount' => (float) $purchase['ae_disc'],
+            'status'   => ucfirst((string)($purchase['ae_status'] ?? 'pending')),
+        ];
+    }
+}
 
 function h(string|int|float|null $value): string {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
@@ -19,34 +51,44 @@ function h(string|int|float|null $value): string {
 function money(float|int $amount): string {
     return '₹' . number_format((float)$amount, 2);
 }
+
+$basePath = '../../';
+$pageTitle = 'Discount Transactions | Aapla Sarthi';
+$activeNav = '';
+
+require_once __DIR__ . '/../../includes/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Transactions | Aapla Sarthi</title>
+
 <style>
-:root{
+.layout{
  --blue:#0A3D8F;--blue-dark:#082f70;--blue-soft:#eaf1fc;
  --green:#0E9F6E;--mint:#7DE0B5;--mint-soft:#e8f8f1;
  --ink:#172b4d;--muted:#718096;--line:#e6edf5;
  --surface:#fff;--page:#f4f8fc;
 }
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:Inter,"Segoe UI",Arial,sans-serif;background:var(--page);color:var(--ink);line-height:1.5}
-.layout{display:flex;min-height:100vh}
+.layout,
+.layout * {
+    box-sizing: border-box;
+}
+.layout{
+    display:flex;
+    min-height:100vh;
+    font-family:Inter,"Segoe UI",Arial,sans-serif;
+    background:var(--page);
+    color:var(--ink);
+    line-height:1.5;
+}
 .sidebar{width:258px;flex:0 0 258px;min-height:100vh;padding:28px 18px;color:#fff;background:linear-gradient(180deg,var(--blue) 0%,var(--blue-dark) 100%);position:relative;overflow:hidden}
 .sidebar:after{content:"";position:absolute;width:220px;height:220px;border:1px solid rgba(125,224,181,.16);border-radius:50%;right:-130px;bottom:30px;box-shadow:0 0 0 28px rgba(125,224,181,.035),0 0 0 58px rgba(125,224,181,.025);pointer-events:none}
-.brand{padding:3px 12px 27px;border-bottom:1px solid rgba(255,255,255,.18)}
-.brand h2{font-size:21px;font-weight:850;letter-spacing:.7px}
-.brand h2 span{color:var(--mint)}
-.brand p{margin-top:7px;color:#d4e2f6;font-size:11px;letter-spacing:.25px}
+.discount-brand{padding:3px 12px 27px;border-bottom:1px solid rgba(255,255,255,.18)}
+	.discount-brand h2{font-size:21px;font-weight:850;letter-spacing:.7px}
+	.discount-brand h2 span{color:var(--mint)}
+	.discount-brand p{margin-top:7px;color:#d4e2f6;font-size:11px;letter-spacing:.25px}
 .menu-label{margin:29px 12px 12px;color:#a9c1e5;font-size:10px;font-weight:800;letter-spacing:1.5px}
 .sidebar nav{display:grid;gap:7px}
-.nav-link{display:flex;align-items:center;gap:12px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;font-weight:550;border:1px solid transparent;border-radius:10px;transition:background .2s,border-color .2s,transform .2s}
-.nav-link:hover{background:rgba(255,255,255,.10);transform:translateX(2px)}
-.nav-link.active{color:#fff;background:rgba(255,255,255,.15);border-color:rgba(125,224,181,.34);box-shadow:inset 3px 0 0 var(--mint)}
+	.discount-nav-link{display:flex;align-items:center;gap:12px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;font-weight:550;border:1px solid transparent;border-radius:10px;transition:background .2s,border-color .2s,transform .2s}
+	.discount-nav-link:hover{background:rgba(255,255,255,.10);transform:translateX(2px)}
+.discount-nav-link.active{color:#fff;background:rgba(255,255,255,.15);border-color:rgba(125,224,181,.34);box-shadow:inset 3px 0 0 var(--mint)}
 .nav-icon{width:21px;text-align:center;color:var(--mint);font-size:17px}
 .sidebar-note{position:relative;z-index:1;margin:42px 3px 0;padding:15px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.13);border-radius:12px;color:#dce9fa;font-size:11px;line-height:1.75}
 .sidebar-note strong{color:var(--mint);font-size:12px}
@@ -104,42 +146,40 @@ tbody tr:hover{background:#f8fbff}
 .detail-row strong{text-align:right;color:var(--ink)}
 .modal-note{background:var(--mint-soft);padding:12px 13px;border-radius:8px;margin-top:17px;font-size:11px;color:#187653;line-height:1.6}
 @media(max-width:850px){.sidebar{width:225px;flex-basis:225px}.main{padding:26px 22px}}
-@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:18px}.brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.nav-link{flex:0 0 auto;padding:10px 12px}.sidebar-note{display:none}.main{padding:22px 14px}.topbar{align-items:flex-start}.topbar h1{font-size:23px}.panel-header{padding:18px}.filters{padding:15px}.search-wrap{flex-basis:100%}.filters select{flex:1;min-width:0}.notice{font-size:11px}}
+@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:18px}.discount-brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.discount-nav-link{flex:0 0 auto;padding:10px 12px}.sidebar-note{display:none}.main{padding:22px 14px}.topbar{align-items:flex-start}.topbar h1{font-size:23px}.panel-header{padding:18px}.filters{padding:15px}.search-wrap{flex-basis:100%}.filters select{flex:1;min-width:0}.notice{font-size:11px}}
 </style>
-</head>
-<body>
+
+
 <div class="layout">
 <aside class="sidebar">
- <div class="brand"><h2>AAPLA <span>SARTHI</span></h2><p>Discount Management System</p></div>
+ <div class="discount-brand"><h2>AAPLA <span>SARTHI</span></h2><p>Discount Management System</p></div>
  <p class="menu-label">MAIN MENU</p>
  <nav>
-  <a href="index.php" class="nav-link"><span class="nav-icon">▦</span>Dashboard</a>
-  <a href="transactions.php" class="nav-link active"><span class="nav-icon">▤</span>Transactions</a>
-  <a href="comparison.php" class="nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
-  <a href="discrepancies.php" class="nav-link"><span class="nav-icon">⚑</span>Discrepancies</a>
-<a href="notifications.php" class="nav-link">
+  <a href="index.php" class="discount-nav-link"><span class="nav-icon">▦</span>Dashboard</a>
+  <a href="transactions.php" class="discount-nav-link active"><span class="nav-icon">▤</span>Transactions</a>
+  <a href="comparison.php" class="discount-nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
+  <a href="discrepancies.php" class="discount-nav-link"><span class="nav-icon">⚑</span>Discrepancies</a>
+<a href="notifications.php" class="discount-nav-link">
     <span class="nav-icon">✉</span> Email Notifications
 </a>
 
-<a href="reports.php" class="nav-link">
+<a href="reports.php" class="discount-nav-link">
     <span class="nav-icon">▥</span> Reports
 </a>
 
 </nav>
- <div class="sidebar-note"><strong>TRANSACTION MONITORING</strong><br>Review submitted discount records and compare their status. Verification actions will be connected after the central workflow is ready.</div>
+ <div class="sidebar-note"><strong>TRANSACTION MONITORING</strong><br>Review submitted discount records and compare Member and ASP entries.</div>
 </aside>
-<main class="main">
+<div class="main">
  <header class="topbar">
   <div><div class="eyebrow">DISCOUNT MANAGEMENT / RECORDS</div><h1>Transactions</h1><p>Monitor, search and review discount submissions.</p></div>
   <a href="index.php" class="back-link">← <span>Dashboard</span></a>
  </header>
- <div class="notice"><span class="notice-icon">i</span><div><strong>Demo Mode — Sample Data</strong>These illustrative transactions are displayed locally. Database integration will be added after the schema and central workflow are finalized.</div></div>
+
  <div class="notice">
     <div>
         <strong>Submission Tracking</strong>
-        Both-party submissions: 2 purchases.
-        Awaiting counterpart submission: 3 purchases.
-        These are illustrative sample records.
+        Purchase and submission details are loaded from the central database.
     </div>
 </div>
  <section class="panel">
@@ -173,7 +213,7 @@ tbody tr:hover{background:#f8fbff}
   </div>
  </section>
  <p class="footer">Aapla Sarthi · Discount Management System · Team D</p>
-</main>
+</div>
 </div>
 <div class="modal" id="detailsModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
  <div class="modal-box">
@@ -236,5 +276,5 @@ closeButton.addEventListener('click', closeModal);
 modal.addEventListener('click', event => {if(event.target === modal) closeModal();});
 document.addEventListener('keydown', event => {if(event.key === 'Escape') closeModal();});
 </script>
-</body>
-</html>
+
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>
