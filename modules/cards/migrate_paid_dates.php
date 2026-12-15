@@ -14,7 +14,7 @@ function paid_backfill(PDO $db, bool $apply, callable $report): array
     $totals = ['checked'=>0, 'changed'=>0, 'review'=>0];
     $db->beginTransaction();
     try {
-        $cards = cards_query($db, "SELECT c.*, r.registration_date AS registered,
+        $cards = cards_query($db, "SELECT c.*, r.registration_date AS registered, r.amount AS registration_amount,
             r.activation_date AS activated, r.expiry_date AS expires, CURDATE() AS today
             FROM member_cards c JOIN member_registrations r
             ON r.id=c.registration_id AND r.member_id=c.member_id AND r.card_type=c.card_type
@@ -23,19 +23,22 @@ function paid_backfill(PDO $db, bool $apply, callable $report): array
         foreach ($cards as $c) {
             ++$totals['checked'];
             $id = $c['id'];
-            $payments = cards_query($db, "SELECT payment_date FROM payments WHERE registration_id=?
+            $payments = cards_query($db, "SELECT payment_date, amount FROM payments WHERE registration_id=?
                 AND (member_id=? OR member_id IS NULL) AND status='successful' AND amount>0
                 AND verification_status='verified' AND refund_status='none' AND refunded_amount=0
                 AND (gateway IS NULL OR gateway<>'Razorpay-renewal')",
-                [$c['registration_id'], $c['member_id']])->fetchAll(PDO::FETCH_COLUMN);
+                [$c['registration_id'], $c['member_id']])->fetchAll(PDO::FETCH_ASSOC);
             $renewals = cards_query($db, "SELECT renewed_at,old_expiry_date,new_expiry_date FROM card_renewals WHERE card_id=?
                 AND renewal_status='successful' ORDER BY renewed_at,id", [$id])->fetchAll(PDO::FETCH_ASSOC);
             try {
-                if (count($payments)!==1 || !$payments[0] ||
-                    ($c['payment_date'] && $c['payment_date']!==$payments[0])) {
+                if (count($payments)!==1 || !$payments[0]['payment_date'] ||
+                    ($c['payment_date'] && $c['payment_date']!==$payments[0]['payment_date'])) {
                     throw new DomainException('Check initial verified payment');
                 }
-                $registered = $payments[0];
+                if ($payments[0]['amount'] !== $c['registration_amount']) {
+                    throw new DomainException('Initial payment amount differs from registration');
+                }
+                $registered = $payments[0]['payment_date'];
                 foreach ($renewals as $index => $entry) {
                     if ($index && $entry['old_expiry_date'] !== $renewals[$index-1]['new_expiry_date']) {
                         throw new DomainException('Conflicting renewal history');

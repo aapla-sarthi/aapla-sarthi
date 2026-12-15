@@ -229,3 +229,12 @@ check(paid_schedule('2026-12-15',['2027-12-25'])['expiry']==='2029-01-13','early
 cards_query($db,"UPDATE payments SET verification_status='unverified' WHERE registration_id=3");
 check(paid_backfill($db,false,$log)['review']===1,'missing verified source flagged for review');
 cards_query($db,"UPDATE payments SET verification_status='verified' WHERE registration_id=3");
+
+// A verified payment must cover the registration being migrated.
+cards_query($db, "UPDATE member_registrations SET amount=200 WHERE id=3");
+cards_query($db, "UPDATE member_cards SET expiry_date=DATE_SUB(expiry_date, INTERVAL 1 DAY) WHERE id=3");
+$beforeMismatch = $get("SELECT expiry_date FROM member_cards WHERE id=3");
+check(paid_backfill($db,false,$log)['review']===1, 'preview flags a mismatched initial payment amount');
+$mismatch = paid_backfill($db,true,$log);
+check($mismatch['review']===1 && $mismatch['changed']===0 &&
+    $get("SELECT expiry_date FROM member_cards WHERE id=3")===$beforeMismatch, 'mismatched payment cannot change card dates');
