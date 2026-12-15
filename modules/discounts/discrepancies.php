@@ -2,18 +2,51 @@
 declare(strict_types=1);
 
 // Illustrative sample discrepancy records. No real database records are changed.
+
 $discrepancies = [
     [
-        'ref' => 'CMP-002', 'member' => 'Sneha Joshi', 'asp' => 'Shree Medical',
-        'reason' => 'Discount amount mismatch', 'member_amount' => 180,
-        'asp_amount' => 150, 'difference' => 30, 'status' => 'Pending Review',
+        'ref' => 'PUR-002',
+        'member' => 'Sneha Joshi',
+        'asp' => 'Shree Medical',
+        'reason' => 'Discount amount mismatch',
+        'member_amount' => 180,
+        'asp_amount' => 150,
+        'difference' => 30,
+        'status' => 'Pending Review',
     ],
     [
-        'ref' => 'CMP-003', 'member' => 'Amit Desai', 'asp' => 'Green Life Hospital',
-        'reason' => 'Bill, discount and payable mismatch', 'member_amount' => 5000,
-        'asp_amount' => 4800, 'difference' => 200, 'status' => 'Pending Review',
+        'ref' => 'PUR-003',
+        'member' => 'Amit Desai',
+        'asp' => 'Green Life Hospital',
+        'reason' => 'Bill amount mismatch',
+        'member_amount' => 5000,
+        'asp_amount' => 4800,
+        'difference' => 200,
+        'status' => 'Pending Review',
+    ],
+    [
+        'ref' => 'PUR-006',
+        'member' => 'Riya Sharma',
+        'asp' => 'Health Plus Clinic',
+        'reason' => 'Discount amount mismatch',
+        'member_amount' => 400,
+        'asp_amount' => 350,
+        'difference' => 50,
+        'status' => 'Under Review',
+    ],
+    [
+        'ref' => 'PUR-007',
+        'member' => 'Karan Mehta',
+        'asp' => 'City Medical Centre',
+        'reason' => 'Payable amount mismatch',
+        'member_amount' => 1200,
+        'asp_amount' => 1100,
+        'difference' => 100,
+        'status' => 'Reviewed',
     ],
 ];
+
+
 
 function h(string|int|float|null $value): string
 {
@@ -27,6 +60,15 @@ function money(float|int $amount): string
 
 $total = count($discrepancies);
 $pending = count(array_filter($discrepancies, static fn(array $d): bool => $d['status'] === 'Pending Review'));
+$underReview = count(array_filter(
+    $discrepancies,
+    static fn(array $d): bool => $d['status'] === 'Under Review'
+));
+
+$reviewed = count(array_filter(
+    $discrepancies,
+    static fn(array $d): bool => $d['status'] === 'Reviewed'
+));
 $totalDifference = array_sum(array_column($discrepancies, 'difference'));
 ?>
 <!DOCTYPE html>
@@ -48,13 +90,38 @@ body{font-family:Inter,"Segoe UI",Arial,sans-serif;background:var(--page);color:
 .sidebar-note{position:relative;z-index:1;margin:42px 3px 0;padding:15px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.13);border-radius:12px;color:#dce9fa;font-size:11px;line-height:1.75}.sidebar-note strong{color:var(--mint);font-size:12px}
 .main{flex:1;min-width:0;padding:30px 36px 24px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:23px}.eyebrow{color:var(--green);font-size:10px;font-weight:800;letter-spacing:1.45px;text-transform:uppercase}.topbar h1{margin-top:4px;color:var(--blue-dark);font-size:27px;line-height:1.2;font-weight:800}.subtitle{margin-top:6px;color:var(--muted);font-size:13px}.back{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;background:#fff;border:1px solid var(--line);border-radius:9px;color:var(--blue);text-decoration:none;font-size:12px;font-weight:700;white-space:nowrap}.back:hover{background:var(--blue-soft)}
 .demo-banner{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;margin-bottom:21px;background:linear-gradient(110deg,#eaf1fc,#e8f8f1);border:1px solid #d8e9f5;border-radius:12px;color:#365477;font-size:12px;line-height:1.65}.demo-icon{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border-radius:8px;background:#fff;color:var(--green);font-weight:800}.demo-banner strong{color:var(--blue-dark)}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:22px}.stat{position:relative;overflow:hidden;padding:19px 20px;background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:0 5px 18px rgba(28,65,110,.035)}.stat:after{content:"";position:absolute;width:75px;height:75px;right:-25px;top:-25px;border-radius:50%;background:var(--blue-soft)}.stat.warning:after{background:var(--amber-soft)}.stat.total:after{background:var(--mint-soft)}.stat-label{color:var(--muted);font-size:11px;font-weight:650}.stat-value{margin-top:8px;color:var(--blue-dark);font-size:26px;font-weight:800;letter-spacing:-.5px}.stat.warning .stat-value{color:var(--amber)}.stat.total .stat-value{color:var(--green)}.stat-foot{margin-top:3px;color:#91a0b3;font-size:10px}
+.stats{display:grid;grid-template-columns: repeat(5, minmax(0, 1fr));;gap:16px;margin-bottom:22px}.stat{position:relative;overflow:hidden;padding:19px 20px;background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:0 5px 18px rgba(28,65,110,.035)}.stat:after{content:"";position:absolute;width:75px;height:75px;right:-25px;top:-25px;border-radius:50%;background:var(--blue-soft)}.stat.warning:after{background:var(--amber-soft)}.stat.total:after{background:var(--mint-soft)}.stat-label{color:var(--muted);font-size:11px;font-weight:650}.stat-value{margin-top:8px;color:var(--blue-dark);font-size:26px;font-weight:800;letter-spacing:-.5px}.stat.warning .stat-value{color:var(--amber)}.stat.total .stat-value{color:var(--green)}.stat-foot{margin-top:3px;color:#91a0b3;font-size:10px}
 .panel{overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 18px rgba(28,65,110,.035)}.panel-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 22px;border-bottom:1px solid var(--line)}.panel-header h2{color:var(--blue-dark);font-size:16px;font-weight:800}.panel-header p{margin-top:4px;color:var(--muted);font-size:11px}.record-count{padding:6px 10px;border-radius:20px;background:var(--blue-soft);color:var(--blue);font-size:10px;font-weight:800;white-space:nowrap}
 .filters{display:flex;gap:11px;flex-wrap:wrap;padding:16px 22px}.filters input,.filters select,textarea{padding:11px 13px;border:1px solid #dce5ef;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:12px;outline:none}.filters input{flex:1;min-width:220px}.filters select{min-width:160px}.filters input:focus,.filters select:focus,textarea:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,159,110,.10)}
-.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:900px}th{padding:13px 15px;background:#f6f9fd;color:#71839c;text-align:left;font-size:9px;font-weight:800;letter-spacing:.65px;white-space:nowrap}td{padding:15px;border-top:1px solid #edf2f7;color:#53647b;font-size:11px;vertical-align:middle}tbody tr{transition:background .15s}tbody tr:hover{background:#f8fbff}.ref{color:var(--blue);font-weight:800;white-space:nowrap}.person{color:var(--ink);font-weight:700}.reason{max-width:190px}.amount{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}.difference{color:#b7791f;font-weight:800}.status{display:inline-block;padding:5px 9px;border:1px solid #f5dfb5;border-radius:20px;background:var(--amber-soft);color:#a66a13;font-size:9px;font-weight:800;white-space:nowrap}.empty{text-align:center;padding:28px;color:#8292a8;font-size:12px}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:900px}th{padding:13px 15px;background:#f6f9fd;color:#71839c;text-align:left;font-size:9px;font-weight:800;letter-spacing:.65px;white-space:nowrap}td{padding:15px;border-top:1px solid #edf2f7;color:#53647b;font-size:11px;vertical-align:middle}tbody tr{transition:background .15s}tbody tr:hover{background:#f8fbff}.ref{color:var(--blue);font-weight:800;white-space:nowrap}.person{color:var(--ink);font-weight:700}.reason{max-width:190px}.amount{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}.difference{color:#b7791f;font-weight:800}.status{display:inline-block;padding:5px 9px;border:1px solid #f5dfb5;border-radius:20px;background:var(--amber-soft);color:#a66a13;font-size:9px;font-weight:800;white-space:nowrap}.status.pending {
+    background: #fff3cd;
+    color: #856404;
+}
+
+.status.under-review {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.status.reviewed {
+    background: #d1fae5;
+    color: #065f46;
+}.empty{text-align:center;padding:28px;color:#8292a8;font-size:12px}
 .report-section{padding:21px 22px 23px;border-top:1px solid var(--line);background:linear-gradient(180deg,#fff,#fbfdff)}.report-heading{display:flex;align-items:center;gap:10px;margin-bottom:6px}.report-heading h3{color:var(--blue-dark);font-size:14px;font-weight:800}.report-heading span{display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--mint-soft);color:var(--green)}.report-section p{margin-bottom:13px;color:var(--muted);font-size:11px;line-height:1.65}.report-section textarea{display:block;width:100%;min-height:92px;resize:vertical}.report-actions{display:flex;align-items:center;gap:13px;flex-wrap:wrap;margin-top:12px}.download-btn{display:inline-flex;align-items:center;gap:8px;padding:11px 16px;border:0;border-radius:9px;background:var(--blue);color:#fff;font-size:11px;font-weight:750;cursor:pointer;transition:background .2s,transform .2s}.download-btn:hover{background:var(--blue-dark);transform:translateY(-1px)}.download-btn:focus-visible{outline:3px solid var(--mint);outline-offset:3px}.feedback{color:var(--green);font-size:11px;font-weight:650}.footer{text-align:center;margin-top:20px;color:#96a5b8;font-size:10px}
 @media(max-width:900px){.sidebar{width:230px;flex-basis:230px}.main{padding:25px 22px}.stats{gap:11px}.stat{padding:16px}}
 @media(max-width:700px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:17px 16px}.brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:13px}.nav-link{flex:0 0 auto;padding:10px 12px;margin-right:4px}.sidebar-note{display:none}.main{padding:22px 14px}.topbar{align-items:flex-start}.topbar h1{font-size:22px}.stats{grid-template-columns:1fr}.stat{padding:15px 17px}.panel-header,.filters,.report-section{padding-left:15px;padding-right:15px}}
+@media (max-width: 1100px) {
+    .stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 650px) {
+    .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 </style>
 </head>
 <body>
@@ -67,6 +134,14 @@ body{font-family:Inter,"Segoe UI",Arial,sans-serif;background:var(--page);color:
         <a href="transactions.php" class="nav-link"><span class="nav-icon">▤</span>Transactions</a>
         <a href="comparison.php" class="nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
         <a href="discrepancies.php" class="nav-link active" aria-current="page"><span class="nav-icon">⚑</span>Discrepancies</a>
+   <a href="notifications.php" class="nav-link">
+    <span class="nav-icon">✉</span> Email Notifications
+</a>
+
+<a href="reports.php" class="nav-link">
+    <span class="nav-icon">▥</span> Reports
+</a>
+
     </nav>
     <div class="sidebar-note"><strong>Review workspace</strong><br>Identify differences between Member and ASP submissions and prepare a report for Admin review.</div>
 </aside>
@@ -80,16 +155,42 @@ body{font-family:Inter,"Segoe UI",Arial,sans-serif;background:var(--page);color:
 <div class="demo-banner"><span class="demo-icon">i</span><div><strong>Demo Mode:</strong> These are illustrative records. The report is generated in your browser for demonstration only; it is not submitted to Admin, and no real transaction records are changed.</div></div>
 
 <section class="stats" aria-label="Discrepancy summary">
-    <div class="stat total"><div class="stat-label">Total Discrepancies</div><div class="stat-value"><?= $total ?></div><div class="stat-foot">Illustrative records identified</div></div>
-    <div class="stat warning"><div class="stat-label">Pending Review</div><div class="stat-value"><?= $pending ?></div><div class="stat-foot">Awaiting Admin review</div></div>
-    <div class="stat"><div class="stat-label">Total Difference Amount</div><div class="stat-value"><?= h(money($totalDifference)) ?></div><div class="stat-foot">Combined sample difference</div></div>
+   <div class="stat-card">
+    <span>Total Discrepancies</span>
+    <strong><?= $total ?></strong>
+</div>
+
+<div class="stat-card">
+    <span>Pending Review</span>
+    <strong><?= $pending ?></strong>
+</div>
+
+<div class="stat-card">
+    <span>Under Review</span>
+    <strong><?= $underReview ?></strong>
+</div>
+
+<div class="stat-card">
+    <span>Reviewed</span>
+    <strong><?= $reviewed ?></strong>
+</div>
+
+<div class="stat-card">
+    <span>Total Difference</span>
+    <strong><?= money($totalDifference) ?></strong>
+</div>
 </section>
 
 <section class="panel">
     <div class="panel-header"><div><h2>Identified Discrepancies</h2><p>Financial differences found during the sample comparison.</p></div><span class="record-count"><?= $total ?> records</span></div>
     <div class="filters">
         <input type="search" id="search" placeholder="Search reference, Member or ASP..." aria-label="Search discrepancies">
-        <select id="statusFilter" aria-label="Filter by status"><option value="">All Statuses</option><option value="Pending Review">Pending Review</option></select>
+       <select id="statusFilter" aria-label="Filter by status">
+    <option value="">All Statuses</option>
+    <option value="Pending Review">Pending Review</option>
+    <option value="Under Review">Under Review</option>
+    <option value="Reviewed">Reviewed</option>
+</select>
     </div>
     <div class="table-wrap">
     <table>

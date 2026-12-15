@@ -298,6 +298,14 @@ function money(float|int $amount): string
             <a href="discrepancies.php" class="nav-link">
                 <span class="nav-icon">⚑</span> Discrepancies
             </a>
+
+            <a href="notifications.php" class="nav-link">
+    <span class="nav-icon">✉</span> Email Notifications
+</a>
+
+<a href="reports.php" class="nav-link">
+    <span class="nav-icon">▥</span> Reports
+</a>
         </nav>
 
         <div class="sidebar-note">

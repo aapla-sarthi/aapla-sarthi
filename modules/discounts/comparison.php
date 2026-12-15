@@ -1,53 +1,70 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/workflow/status.php';
+
 // Illustrative comparison data only.
 // These pairs are not connected to real database transactions.
 
 $comparisons = [
     [
-        'ref' => 'CMP-001',
+        'ref' => 'PUR-001',
         'member' => 'Rahul Patil',
         'asp' => 'City Care Clinic',
-        'member_bill' => 2500,
-        'asp_bill' => 2500,
-        'member_discount' => 250,
-        'asp_discount' => 250,
-        'member_payable' => 2250,
-        'asp_payable' => 2250,
+        'member_entry' => [
+            'bill' => 2500,
+            'discount' => 250,
+            'payable' => 2250,
+        ],
+        'asp_entry' => [
+            'bill' => 2500,
+            'discount' => 250,
+            'payable' => 2250,
+        ],
     ],
     [
-        'ref' => 'CMP-002',
+        'ref' => 'PUR-002',
         'member' => 'Sneha Joshi',
         'asp' => 'Shree Medical',
-        'member_bill' => 1800,
-        'asp_bill' => 1800,
-        'member_discount' => 180,
-        'asp_discount' => 150,
-        'member_payable' => 1620,
-        'asp_payable' => 1650,
+        'member_entry' => [
+            'bill' => 1800,
+            'discount' => 180,
+            'payable' => 1620,
+        ],
+        'asp_entry' => [
+            'bill' => 1800,
+            'discount' => 150,
+            'payable' => 1650,
+        ],
     ],
     [
-        'ref' => 'CMP-003',
+        'ref' => 'PUR-003',
         'member' => 'Amit Desai',
         'asp' => 'Green Life Hospital',
-        'member_bill' => 5000,
-        'asp_bill' => 4800,
-        'member_discount' => 500,
-        'asp_discount' => 480,
-        'member_payable' => 4500,
-        'asp_payable' => 4320,
+        'member_entry' => [
+            'bill' => 5000,
+            'discount' => 500,
+            'payable' => 4500,
+        ],
+        'asp_entry' => null,
     ],
     [
-        'ref' => 'CMP-004',
+        'ref' => 'PUR-004',
         'member' => 'Priya Shah',
         'asp' => 'Sunrise Diagnostics',
-        'member_bill' => 3000,
-        'asp_bill' => 3000,
-        'member_discount' => 300,
-        'asp_discount' => 300,
-        'member_payable' => 2700,
-        'asp_payable' => 2700,
+        'member_entry' => null,
+        'asp_entry' => [
+            'bill' => 3000,
+            'discount' => 300,
+            'payable' => 2700,
+        ],
+    ],
+    [
+        'ref' => 'PUR-005',
+        'member' => 'Neha Kulkarni',
+        'asp' => 'Wellness Centre',
+        'member_entry' => null,
+        'asp_entry' => null,
     ],
 ];
 
@@ -59,16 +76,44 @@ function money(float|int $amount): string {
     return '₹' . number_format((float)$amount, 2);
 }
 
+function getSubmissionStatus(array $record): string {
+    return determine_submission_status(
+        $record['member_entry'] !== null,
+        $record['asp_entry'] !== null
+    );
+}
+
 function hasMismatch(array $record): bool {
+    if (
+        $record['member_entry'] === null ||
+        $record['asp_entry'] === null
+    ) {
+        return false;
+    }
+
     return
-        $record['member_bill'] !== $record['asp_bill'] ||
-        $record['member_discount'] !== $record['asp_discount'] ||
-        $record['member_payable'] !== $record['asp_payable'];
+        $record['member_entry']['bill'] !== $record['asp_entry']['bill'] ||
+        $record['member_entry']['discount'] !== $record['asp_entry']['discount'] ||
+        $record['member_entry']['payable'] !== $record['asp_entry']['payable'];
 }
 
 $total = count($comparisons);
-$mismatches = count(array_filter($comparisons, 'hasMismatch'));
-$matched = $total - $mismatches;
+
+$matched = 0;
+$mismatches = 0;
+$pending = 0;
+
+foreach ($comparisons as $record) {
+    $submissionStatus = getSubmissionStatus($record);
+
+    if ($submissionStatus !== 'both_submitted') {
+        $pending++;
+    } elseif (hasMismatch($record)) {
+        $mismatches++;
+    } else {
+        $matched++;
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -106,7 +151,7 @@ h1{margin-top:4px;color:var(--blue-dark);font-size:27px;line-height:1.2;font-wei
 .back:hover{border-color:var(--mint);background:var(--mint-soft);transform:translateY(-1px)}
 .notice{position:relative;overflow:hidden;margin-bottom:22px;padding:15px 18px 15px 20px;border:1px solid #cfe8fb;border-left:4px solid var(--green);border-radius:12px;background:linear-gradient(105deg,#edf5ff 0%,#effbf6 100%);color:#315777;font-size:12px;line-height:1.7}
 .notice strong{color:var(--blue-dark)}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px;margin-bottom:24px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:17px;margin-bottom:24px}
 .stat{position:relative;overflow:hidden;min-height:112px;padding:20px 21px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 18px rgba(22,54,94,.045);transition:transform .2s,box-shadow .2s}
 .stat:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(22,54,94,.08)}
 .stat:after{content:"";position:absolute;width:85px;height:85px;right:-27px;top:-28px;border-radius:50%;background:var(--blue-soft)}
@@ -127,7 +172,11 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 .compare-title{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}
 .compare-title h3{color:var(--blue-dark);font-size:14px;font-weight:800;letter-spacing:.2px}
 .result{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:30px;font-size:10px;font-weight:800;letter-spacing:.35px}
-.match{background:var(--mint-soft);color:#08794f;border:1px solid #c9efdd}.mismatch{background:#fff0ef;color:#c44950;border:1px solid #f8d7d6}
+.match{background:var(--mint-soft);color:#08794f;border:1px solid #c9efdd}
+.mismatch{background:#fff0ef;color:#c44950;border:1px solid #f8d7d6}
+.pending{background:#fff8e8;color:#9a6815;border:1px solid #f3dfad}
+.awaiting{color:#b07818!important;font-weight:700!important}
+.pending-note{margin-top:15px;padding:13px 15px;border:1px solid #f3dfad;border-left:3px solid #e6a23c;border-radius:9px;background:#fff9ed;color:#8e621d;font-size:12px;line-height:1.8}
 .columns{display:grid;grid-template-columns:1fr 1fr;gap:15px}
 .entry{padding:17px;border:1px solid var(--line);border-radius:11px;background:#fbfdff}
 .entry:first-child{border-top:3px solid var(--blue)}.entry:last-child{border-top:3px solid var(--green)}
@@ -139,7 +188,7 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 .no-difference{margin-top:15px;padding:13px 15px;border:1px solid #cceedd;border-left:3px solid var(--green);border-radius:9px;background:#effaf4;color:#14784f;font-size:12px}
 .empty{text-align:center;padding:28px;color:var(--muted);font-size:13px}
 @media(max-width:900px){.main{padding:24px 20px}.stats{gap:12px}.stat{padding:17px}}
-@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:17px}.brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.nav-link{flex-shrink:0;white-space:nowrap}.main{padding:22px 14px}.stats{grid-template-columns:1fr}.topbar{align-items:flex-start}.topbar h1{font-size:22px}.columns{grid-template-columns:1fr}.compare-card{padding:18px 15px}.filters{padding:15px}.filters input,.filters select{width:100%;min-width:0}}
+@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:17px}.brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.nav-link{flex-shrink:0;white-space:nowrap}.main{padding:22px 14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{align-items:flex-start}.topbar h1{font-size:22px}.columns{grid-template-columns:1fr}.compare-card{padding:18px 15px}.filters{padding:15px}.filters input,.filters select{width:100%;min-width:0}}
 </style>
 </head>
 
@@ -158,6 +207,12 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
         <a href="transactions.php" class="nav-link">▤ Transactions</a>
         <a href="comparison.php" class="nav-link active">⇄ Member vs ASP</a>
         <a href="discrepancies.php" class="nav-link">⚑ Discrepancies</a>
+        <a href="notifications.php" class="nav-link">
+            <span class="nav-icon">✉</span> Email Notifications
+        </a>
+        <a href="reports.php" class="nav-link">
+            <span class="nav-icon">▥</span> Reports
+        </a>
     </nav>
 </aside>
 
@@ -180,16 +235,23 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 
 <section class="stats">
     <div class="stat">
-        <p>Total Comparison Records</p>
+        <p>Total Purchase Records</p>
         <h2><?= $total ?></h2>
     </div>
+
     <div class="stat good">
         <p>Matching Records</p>
         <h2><?= $matched ?></h2>
     </div>
+
     <div class="stat bad">
         <p>Records with Differences</p>
         <h2><?= $mismatches ?></h2>
+    </div>
+
+    <div class="stat">
+        <p>Awaiting Submission</p>
+        <h2><?= $pending ?></h2>
     </div>
 </section>
 
@@ -205,15 +267,36 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
             <option value="">All Records</option>
             <option value="match">Matching</option>
             <option value="mismatch">Discrepancies</option>
+            <option value="pending">Pending Submissions</option>
         </select>
     </div>
 
     <div id="comparisonList">
     <?php foreach ($comparisons as $record): ?>
         <?php
-        $different = hasMismatch($record);
-        $status = $different ? 'mismatch' : 'match';
+        $submissionStatus = getSubmissionStatus($record);
+
+        // Determine the missing party separately for each purchase.
+        $missingParty = missing_submission(
+            $record['member_entry'] !== null,
+            $record['asp_entry'] !== null
+        );
+
+        $bothSubmitted = $submissionStatus === 'both_submitted';
+        $different = $bothSubmitted && hasMismatch($record);
+
+        if (!$bothSubmitted) {
+            $status = 'pending';
+            $statusLabel = 'SUBMISSION PENDING';
+        } elseif ($different) {
+            $status = 'mismatch';
+            $statusLabel = 'DIFFERENCE FOUND';
+        } else {
+            $status = 'match';
+            $statusLabel = 'VALUES MATCH';
+        }
         ?>
+
         <article class="compare-card"
             data-status="<?= h($status) ?>"
             data-search="<?= h(strtolower($record['ref'].' '.$record['member'].' '.$record['asp'])) ?>">
@@ -221,46 +304,75 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
             <div class="compare-title">
                 <h3><?= h($record['ref']) ?></h3>
                 <span class="result <?= h($status) ?>">
-                    <?= $different ? 'DIFFERENCE FOUND' : 'VALUES MATCH' ?>
+                    <?= h($statusLabel) ?>
                 </span>
             </div>
 
             <div class="columns">
+
                 <div class="entry">
                     <h4>Member Entry</h4>
                     <p>Name <strong><?= h($record['member']) ?></strong></p>
-                    <p>Bill Amount <strong><?= h(money($record['member_bill'])) ?></strong></p>
-                    <p>Discount <strong><?= h(money($record['member_discount'])) ?></strong></p>
-                    <p>Payable <strong><?= h(money($record['member_payable'])) ?></strong></p>
+
+                    <?php if ($record['member_entry'] !== null): ?>
+                        <p>Bill Amount <strong><?= h(money($record['member_entry']['bill'])) ?></strong></p>
+                        <p>Discount <strong><?= h(money($record['member_entry']['discount'])) ?></strong></p>
+                        <p>Payable <strong><?= h(money($record['member_entry']['payable'])) ?></strong></p>
+                        <p>Submission Status <strong>Submitted</strong></p>
+                    <?php else: ?>
+                        <p class="awaiting">Awaiting Member submission</p>
+                    <?php endif; ?>
                 </div>
 
                 <div class="entry">
                     <h4>ASP Entry</h4>
                     <p>Name <strong><?= h($record['asp']) ?></strong></p>
-                    <p>Bill Amount <strong><?= h(money($record['asp_bill'])) ?></strong></p>
-                    <p>Discount <strong><?= h(money($record['asp_discount'])) ?></strong></p>
-                    <p>Payable <strong><?= h(money($record['asp_payable'])) ?></strong></p>
+
+                    <?php if ($record['asp_entry'] !== null): ?>
+                        <p>Bill Amount <strong><?= h(money($record['asp_entry']['bill'])) ?></strong></p>
+                        <p>Discount <strong><?= h(money($record['asp_entry']['discount'])) ?></strong></p>
+                        <p>Payable <strong><?= h(money($record['asp_entry']['payable'])) ?></strong></p>
+                        <p>Submission Status <strong>Submitted</strong></p>
+                    <?php else: ?>
+                        <p class="awaiting">Awaiting ASP submission</p>
+                    <?php endif; ?>
                 </div>
+
             </div>
 
-            <?php if ($different): ?>
-                <div class="difference">
-                    <strong>Discrepancy details:</strong>
-                    <?php if ($record['member_bill'] !== $record['asp_bill']): ?>
-                        <br>• Bill amount difference:
-                        <?= h(money(abs($record['member_bill'] - $record['asp_bill']))) ?>
-                    <?php endif; ?>
+            <?php if (!$bothSubmitted): ?>
+                <div class="pending-note">
+                    <strong>Pending:</strong>
 
-                    <?php if ($record['member_discount'] !== $record['asp_discount']): ?>
-                        <br>• Discount difference:
-                        <?= h(money(abs($record['member_discount'] - $record['asp_discount']))) ?>
-                    <?php endif; ?>
-
-                    <?php if ($record['member_payable'] !== $record['asp_payable']): ?>
-                        <br>• Payable amount difference:
-                        <?= h(money(abs($record['member_payable'] - $record['asp_payable']))) ?>
+                    <?php if ($missingParty === 'ASP'): ?>
+                        Waiting for the ASP to submit its purchase details.
+                    <?php elseif ($missingParty === 'member'): ?>
+                        Waiting for the Member to submit their purchase details.
+                    <?php else: ?>
+                        Neither party has submitted their purchase details.
                     <?php endif; ?>
                 </div>
+
+            <?php elseif ($different): ?>
+                <div class="difference">
+                    <strong>Discrepancy details:</strong>
+
+                    <?php if ($record['member_entry']['bill'] !== $record['asp_entry']['bill']): ?>
+                        <br>• Bill amount difference:
+                        <?= h(money(abs($record['member_entry']['bill'] - $record['asp_entry']['bill']))) ?>
+                    <?php endif; ?>
+
+                    <?php if ($record['member_entry']['discount'] !== $record['asp_entry']['discount']): ?>
+                        <br>• Discount difference:
+                        <?= h(money(abs($record['member_entry']['discount'] - $record['asp_entry']['discount']))) ?>
+                    <?php endif; ?>
+
+                    <?php if ($record['member_entry']['payable'] !== $record['asp_entry']['payable']): ?>
+                        <br>• Payable amount difference:
+                        <?= h(money(abs($record['member_entry']['payable'] - $record['asp_entry']['payable']))) ?>
+                    <?php endif; ?>
+                </div>
+
             <?php else: ?>
                 <div class="no-difference">
                     ✓ All three financial values match in this sample pair.

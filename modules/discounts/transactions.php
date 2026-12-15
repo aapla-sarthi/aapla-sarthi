@@ -3,13 +3,13 @@ declare(strict_types=1);
 
 // Temporary sample data. Not connected to MySQL yet.
 $transactions = [
-    ['ref'=>'DSC-2026-001','person'=>'Rahul Patil','type'=>'Member','bill'=>2500,'discount'=>250,'status'=>'Pending'],
-    ['ref'=>'DSC-2026-002','person'=>'City Care Clinic','type'=>'ASP','bill'=>4000,'discount'=>400,'status'=>'Verified'],
-    ['ref'=>'DSC-2026-003','person'=>'Sneha Joshi','type'=>'Member','bill'=>1800,'discount'=>180,'status'=>'Pending'],
-    ['ref'=>'DSC-2026-004','person'=>'Shree Medical','type'=>'ASP','bill'=>3200,'discount'=>320,'status'=>'Rejected'],
-    ['ref'=>'DSC-2026-005','person'=>'Amit Desai','type'=>'Member','bill'=>5000,'discount'=>500,'status'=>'Verified'],
-    ['ref'=>'DSC-2026-006','person'=>'Green Life Hospital','type'=>'ASP','bill'=>6500,'discount'=>650,'status'=>'Pending'],
-    ['ref'=>'DSC-2026-007','person'=>'Priya Shah','type'=>'Member','bill'=>3000,'discount'=>300,'status'=>'Verified'],
+    ['ref'=>'PUR-001','person'=>'Rahul Patil','type'=>'Member','bill'=>2500,'discount'=>250,'status'=>'Verified'],
+    ['ref'=>'PUR-001','person'=>'City Care Clinic','type'=>'ASP','bill'=>2500,'discount'=>250,'status'=>'Verified'],
+    ['ref'=>'PUR-002','person'=>'Sneha Joshi','type'=>'Member','bill'=>1800,'discount'=>180,'status'=>'Pending'],
+    ['ref'=>'PUR-003','person'=>'Amit Desai','type'=>'Member','bill'=>5000,'discount'=>500,'status'=>'Pending'],
+    ['ref'=>'PUR-004','person'=>'Sunrise Diagnostics','type'=>'ASP','bill'=>3000,'discount'=>300,'status'=>'Pending'],
+    ['ref'=>'PUR-005','person'=>'Neha Kulkarni','type'=>'Member','bill'=>2200,'discount'=>220,'status'=>'Verified'],
+    ['ref'=>'PUR-005','person'=>'Wellness Centre','type'=>'ASP','bill'=>2200,'discount'=>220,'status'=>'Verified'],
 ];
 
 function h(string|int|float|null $value): string {
@@ -117,7 +117,15 @@ tbody tr:hover{background:#f8fbff}
   <a href="transactions.php" class="nav-link active"><span class="nav-icon">▤</span>Transactions</a>
   <a href="comparison.php" class="nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
   <a href="discrepancies.php" class="nav-link"><span class="nav-icon">⚑</span>Discrepancies</a>
- </nav>
+<a href="notifications.php" class="nav-link">
+    <span class="nav-icon">✉</span> Email Notifications
+</a>
+
+<a href="reports.php" class="nav-link">
+    <span class="nav-icon">▥</span> Reports
+</a>
+
+</nav>
  <div class="sidebar-note"><strong>TRANSACTION MONITORING</strong><br>Review submitted discount records and compare their status. Verification actions will be connected after the central workflow is ready.</div>
 </aside>
 <main class="main">
@@ -126,11 +134,24 @@ tbody tr:hover{background:#f8fbff}
   <a href="index.php" class="back-link">← <span>Dashboard</span></a>
  </header>
  <div class="notice"><span class="notice-icon">i</span><div><strong>Demo Mode — Sample Data</strong>These illustrative transactions are displayed locally. Database integration will be added after the schema and central workflow are finalized.</div></div>
+ <div class="notice">
+    <div>
+        <strong>Submission Tracking</strong>
+        Both-party submissions: 2 purchases.
+        Awaiting counterpart submission: 3 purchases.
+        These are illustrative sample records.
+    </div>
+</div>
  <section class="panel">
   <div class="panel-header"><div><h2>All Discount Transactions</h2><p>Search by reference or name, then narrow the list by status or entry type.</p></div><span class="record-count" id="recordCount"><?= count($transactions) ?> RECORDS</span></div>
   <div class="filters">
    <div class="search-wrap"><span>⌕</span><input type="search" id="search" placeholder="Search reference ID or Member / ASP name..." aria-label="Search transactions"></div>
-   <select id="statusFilter" aria-label="Filter by status"><option value="">All Statuses</option><option value="Pending">Pending</option><option value="Verified">Verified</option><option value="Rejected">Rejected</option></select>
+   <select id="statusFilter" aria-label="Filter by status">
+<option value="">All Statuses</option>
+<option value="Pending">Pending</option>
+<option value="Verified">Verified</option>
+<option value="Rejected">Rejected</option>
+</select>
    <select id="typeFilter" aria-label="Filter by entry type"><option value="">All Entry Types</option><option value="Member">Member</option><option value="ASP">ASP</option></select>
   </div>
   <div class="table-wrap">
