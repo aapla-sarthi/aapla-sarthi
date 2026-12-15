@@ -1,0 +1,110 @@
+/**
+ * Shared Frontend Scripts (Team A)
+ * 1. Mobile navigation toggle
+ * 2. Sliders: hero banner + central advertisement slider ([data-ad-slider])
+ * 3. Footer link groups collapse on mobile
+ *
+ * Language switching is done on the server (?lang=en|mr|hi), so no JS is needed for it.
+ */
+document.addEventListener('DOMContentLoaded', function () {
+    // 1. Mobile navigation
+    var navToggle = document.getElementById('navToggle');
+    var mainNav = document.getElementById('mainNav');
+    if (navToggle && mainNav) {
+        var setOpen = function (open) {
+            mainNav.classList.toggle('is-open', open);
+            navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+        navToggle.addEventListener('click', function () {
+            setOpen(!mainNav.classList.contains('is-open'));
+        });
+        mainNav.addEventListener('click', function (e) {
+            if (e.target.closest('a')) { setOpen(false); }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { setOpen(false); }
+        });
+    }
+
+    // 2. Sliders
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    document.querySelectorAll('[data-ad-slider]').forEach(function (slider) {
+        var slides = slider.querySelectorAll('.ad-slide');
+        if (!slides.length) { return; }
+
+        var prevBtn = slider.querySelector('[data-slider-prev]');
+        var nextBtn = slider.querySelector('[data-slider-next]');
+        var dotsBox = slider.querySelector('[data-slider-dots]');
+        var interval = parseInt(slider.getAttribute('data-interval'), 10) || 5000;
+        var current = 0;
+        var timer = null;
+        var dots = [];
+
+        function show(index) {
+            current = (index + slides.length) % slides.length;
+            slides.forEach(function (s, i) {
+                var on = i === current;
+                s.classList.toggle('is-active', on);
+                s.setAttribute('aria-hidden', on ? 'false' : 'true');
+                if (s.tagName === 'A') { s.tabIndex = on ? 0 : -1; }
+            });
+            dots.forEach(function (d, i) {
+                d.classList.toggle('is-active', i === current);
+                d.setAttribute('aria-current', i === current ? 'true' : 'false');
+            });
+        }
+        function stop() { if (timer) { clearInterval(timer); timer = null; } }
+        function start() {
+            stop();
+            if (!reduceMotion && slides.length > 1) {
+                timer = setInterval(function () { show(current + 1); }, interval);
+            }
+        }
+
+        if (dotsBox) {
+            slides.forEach(function (_, i) {
+                var dot = document.createElement('button');
+                dot.type = 'button';
+                dot.className = 'slider-dot';
+                dot.setAttribute('aria-label', 'Slide ' + (i + 1));
+                dot.addEventListener('click', function () { show(i); start(); });
+                dotsBox.appendChild(dot);
+                dots.push(dot);
+            });
+        }
+        if (prevBtn) { prevBtn.addEventListener('click', function () { show(current - 1); start(); }); }
+        if (nextBtn) { nextBtn.addEventListener('click', function () { show(current + 1); start(); }); }
+
+        // Swipe on touch screens
+        var startX = null;
+        slider.addEventListener('touchstart', function (e) { startX = e.touches[0].clientX; }, { passive: true });
+        slider.addEventListener('touchend', function (e) {
+            if (startX === null) { return; }
+            var dx = e.changedTouches[0].clientX - startX;
+            if (Math.abs(dx) > 40) { show(current + (dx < 0 ? 1 : -1)); start(); }
+            startX = null;
+        });
+
+        // Pause while hovered / focused, and when the tab is hidden
+        slider.addEventListener('mouseenter', stop);
+        slider.addEventListener('mouseleave', start);
+        slider.addEventListener('focusin', stop);
+        slider.addEventListener('focusout', start);
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) { stop(); } else { start(); }
+        });
+
+        show(0);
+        start();
+    });
+
+    // 3. Footer groups: open on desktop, collapsed on phones
+    var groups = document.querySelectorAll('.footer-group');
+    if (groups.length && window.matchMedia) {
+        var mq = window.matchMedia('(max-width: 640px)');
+        var apply = function () { groups.forEach(function (g) { g.open = !mq.matches; }); };
+        apply();
+        if (mq.addEventListener) { mq.addEventListener('change', apply); }
+    }
+});
