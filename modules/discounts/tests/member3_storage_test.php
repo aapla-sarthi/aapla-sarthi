@@ -27,6 +27,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
 
     require_once __DIR__ . '/../storage/transaction_store.php';
     require_once __DIR__ . '/../storage/review.php';
+    require_once __DIR__ . '/../storage/history.php';
     require_once __DIR__ . '/../storage/reminders.php';
     require_once __DIR__ . '/../workflow/member2_adapter.php';
     require_once __DIR__ . '/integration/doubles.php';
@@ -73,6 +74,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
     {
         public array $steps = [];
         public array $events = [];
+        public string $lastSql = '';
         public array $insertIds = [];
         public array $evidence = [];
         public bool $loseCommit = false;
@@ -142,6 +144,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
 
         public function run(string $sql, array $params): array
         {
+            $this->lastSql = $sql;
             [$fragment, $expected, $response] = array_shift($this->steps)
                 ?? throw new \LogicException('Unexpected statement.');
             same(true, str_contains($sql, $fragment), 'query order: ' . $fragment);
@@ -331,10 +334,113 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         });
     }
 
+    function listedEntry(string $alias, ?array $entry): array
+    {
+        $columns = [];
+        foreach (['reference_id', 'status', 'created_at', 'verified_at', ...array_keys(AMOUNTS)] as $field) {
+            $columns[$alias . '_' . $field] = $entry[$field] ?? null;
+        }
+        return $columns;
+    }
+
+    function checkPurchaseLists(): void
+    {
+        $pdo = new ScriptedPdo();
+        $member = new D\DiscountParticipant(101, 'member', 11);
+        $asp = new D\DiscountParticipant(202, 'asp', 22);
+        $purchase = [
+            'purchase_reference' => PURCHASE_REFERENCE, 'purchase_created_at' => '1760000000',
+            'member_submission_status' => 'submitted', 'asp_submission_status' => 'submitted',
+        ];
+        $memberRow = dbEntry(submission('member'), '90');
+        $aspRow = [
+            'status' => 'verified', 'verified_at' => '1760000100', 'discount_amount' => '8.00',
+            'payable_amount' => '92.00', 'discount_percent' => '8.00',
+        ] + dbEntry(submission('ASP'), '91');
+        foreach ([[$member, 'members', 'member_id', $memberRow], [$asp, 'service_providers', 'asp_id', $aspRow]]
+            as [$actor, $table, $profile, $ownRow]) {
+            $pdo->expect("JOIN {$table} profile", [
+                'profile_id' => $actor->profileId, 'account_id' => $actor->userId, 'own_mode' => $actor->entryMode,
+                'from_date' => '2025-10-01 00:00:00', 'to_date' => '2025-10-31 23:59:59',
+                'verification_status' => $ownRow['status'],
+            ], [$purchase + listedEntry('own_entry', $ownRow)]);
+            $page = D\list_discount_history($pdo, $actor, filters: [
+                'from_date' => '2025-10-01', 'to_date' => '2025-10-31', 'verification_status' => $ownRow['status'],
+            ]);
+            same([
+                'items' => [[
+                    'purchase_reference' => PURCHASE_REFERENCE, 'purchase_created_at' => 1760000000,
+                    'submission_status' => 'both_submitted', 'missing_party' => null,
+                    'entry_mode' => $actor->entryMode, 'comparison' => 'unresolved',
+                    'reference_id' => $ownRow['reference_id'], 'status' => $ownRow['status'], 'created_at' => 1760000000,
+                    'verified_at' => $actor->entryMode === 'ASP' ? 1760000100 : null,
+                ] + array_replace(AMOUNTS, array_intersect_key($ownRow, AMOUNTS))],
+                'has_more' => false,
+            ], $page, 'history exposes only the caller submission and purchase progress');
+            same(true, str_contains($pdo->lastSql, "profile.id = dp.{$profile} AND profile.user_id = CAST(:account_id AS UNSIGNED)"),
+                'history rechecks ownership from the trusted account');
+            same(true, str_contains($pdo->lastSql, 'own_entry.status = :verification_status'), 'history filters the caller entry');
+            same(false, str_contains($pdo->lastSql, 'form_token'), 'history SQL excludes private form tokens');
+        }
+
+        $pdo->expect('own_entry.entry_mode = :own_mode', ['profile_id' => '11', 'account_id' => '101', 'own_mode' => 'member'], [
+            ['member_submission_status' => 'pending'] + $purchase + listedEntry('own_entry', null),
+        ]);
+        $missing = D\list_discount_history($pdo, $member)['items'][0];
+        same('member_pending', $missing['submission_status'], 'history includes a purchase awaiting the caller');
+        same('member', $missing['missing_party'], 'missing party from submission presence');
+        same(null, $missing['reference_id'], 'missing submission has no receipt');
+        same(array_fill_keys(array_keys(AMOUNTS), null), array_intersect_key($missing, AMOUNTS), 'missing submission has no amounts');
+
+        same(['items' => [], 'has_more' => false], D\list_admin_discount_purchases($pdo), 'Admin purchase list checks role before SQL');
+        Fixtures::$admin = true;
+        $adminRow = ['purchase_id' => PURCHASE_ID, 'member_id' => 11, 'asp_id' => '22']
+            + $purchase + listedEntry('member_entry', $memberRow) + listedEntry('asp_entry', $aspRow);
+        $pdo->expect('ORDER BY dp.created_at DESC, dp.purchase_id DESC LIMIT 2 OFFSET 3', [
+            'member_id' => '11', 'asp_id' => '22', 'submission_status' => 'both_submitted',
+            'member_status' => 'verified', 'asp_status' => 'verified',
+        ], [$adminRow, ['purchase_id' => '42', 'purchase_reference' => 'PUR-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'] + $adminRow]);
+        $list = D\list_admin_discount_purchases($pdo, 1, 3, [
+            'member_id' => 11, 'asp_id' => '22', 'submission_status' => 'both_submitted', 'verification_status' => 'verified',
+        ]);
+        same(true, $list['has_more'], 'Admin pagination detects a next purchase');
+        same(1, count($list['items']), 'two role entries occupy one item');
+        same(PURCHASE_ID, $list['items'][0]['purchase_id'], 'large Admin purchase ID remains exact');
+        same($memberRow['reference_id'], $list['items'][0]['member_entry']['reference_id'], 'Admin sees Member receipt');
+        same($aspRow['reference_id'], $list['items'][0]['asp_entry']['reference_id'], 'Admin sees ASP receipt');
+        same('100.00', $list['items'][0]['member_entry']['bill_amount'], 'Admin sees Member financial detail');
+        same('92.00', $list['items'][0]['asp_entry']['payable_amount'], 'Admin sees independent ASP financial detail');
+        same(true, str_contains($pdo->lastSql, 'member_entry.status = :member_status OR asp_entry.status = :asp_status'),
+            'Admin verification filter considers either entry');
+
+        $pdo->expect('CAST(dp.purchase_reference AS BINARY) = CAST(:exact_reference AS BINARY)', [
+            'purchase_reference' => PURCHASE_REFERENCE, 'exact_reference' => PURCHASE_REFERENCE,
+        ]);
+        same(['items' => [], 'has_more' => false], D\list_admin_discount_purchases($pdo, filters: [
+            'purchase_reference' => PURCHASE_REFERENCE,
+        ]), 'exact reference filter can return an empty page');
+        $pdo->expect('FROM discount_purchases dp', [], mysqlError(2006));
+        raises(PDOException::class, static fn() => D\list_admin_discount_purchases($pdo));
+        Fixtures::$admin = false;
+
+        foreach ([
+            ['asp_id' => '22'],
+            ['from_date' => '2025-02-29'],
+            ['from_date' => '2025-11-01', 'to_date' => '2025-10-31'],
+            ['submission_status' => 'verified'],
+            ['verification_status' => 'both_submitted'],
+        ] as $filters) {
+            raises(\InvalidArgumentException::class, static fn() => D\list_discount_history($pdo, $member, filters: $filters));
+        }
+        raises(\InvalidArgumentException::class, static fn() => D\list_discount_history($pdo, $member, limit: 101));
+        same([], $pdo->steps, 'purchase list queries completed');
+    }
+
     set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
         throw new \ErrorException($message, 0, $severity, $file, $line);
     });
     try {
+        checkPurchaseLists();
         foreach ([['member', 'ASP'], ['ASP', 'member']] as [$first, $second]) {
             [$pdo, , $store] = fixture();
             $firstEntry = submission($first);
