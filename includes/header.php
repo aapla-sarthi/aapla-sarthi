@@ -44,6 +44,13 @@ $asLinks = [
     'partner'     => $basePath . 'modules/home/index.php#partner',
     'help'        => $basePath . 'modules/home/index.php#help',
     'contact'     => $basePath . 'modules/home/index.php#contact',
+    /*
+     * Request New Tie-up: opens an email to support with the request fields filled in.
+     * Switch this to the tie-up request form page once Team G adds the
+     * tie-up requests table and the form exists.
+     */
+    'tie_up'      => 'mailto:support.aaplasarthi@gmail.com?subject=' . rawurlencode('New Tie-up Request')
+                   . '&body=' . rawurlencode("Name:\nMobile number:\nArea / PIN code:\nBusiness category needed:\nBusiness name (optional):\nSuggestions:\n"),
     'login'       => $basePath . 'modules/admin/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
 ];

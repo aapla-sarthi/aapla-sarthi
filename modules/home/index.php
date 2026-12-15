@@ -67,6 +67,7 @@ $tutorialGroups = [
                 <span class="hero-badge"><?php echo as_e(t('hero_badge')); ?></span>
                 <h1 class="hero-title"><?php echo as_e(t('hero_title')); ?></h1>
                 <p class="hero-tagline"><?php echo as_e(t('tagline_2')); ?></p>
+                <p class="hero-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
                 <p class="hero-text"><?php echo as_e(t('hero_text')); ?></p>
                 <div class="hero-actions">
                     <a href="#cards" class="btn btn-accent btn-lg"><?php echo as_e(t('hero_cta_1')); ?></a>
@@ -100,6 +101,10 @@ $tutorialGroups = [
                 <button type="submit" class="btn btn-primary"><?php echo as_e(t('search_btn')); ?></button>
             </div>
         </form>
+        <p class="tieup-line">
+            <?php echo as_e(t('tieup_ask')); ?>
+            <a href="<?php echo as_e($asLinks['tie_up']); ?>"><?php echo as_e(t('tieup_link')); ?> →</a>
+        </p>
     </div>
 </section>
 

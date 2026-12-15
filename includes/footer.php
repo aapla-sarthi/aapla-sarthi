@@ -57,6 +57,7 @@ $footerGroups = [
         ['Find Authorised Service Providers', 'providers'], ['Search by Business Category', 'providers'],
         ['Search by Pincode', 'providers'], ['Become an Authorised Service Provider (ASP)', 'asp_apply'],
         ['Authorised Vendor Registration', 'vendor_reg'], ['Become a Distributor', 'dist_reg'],
+        ['Request New Tie-up', 'tie_up'],
     ],
     'User Login & Dashboards' => [
         ['Member Login', 'login'], ['Authorised Vendor Login', 'login'],
@@ -136,6 +137,7 @@ $footerGroups = [
         <div class="container">
             <p>&copy; <?php echo date('Y'); ?> Aapla Sarthi. All Rights Reserved.</p>
             <p><?php echo as_e(t('tagline_1')); ?> | <?php echo as_e(t('tagline_2')); ?></p>
+            <p class="footer-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
         </div>
     </div>
 </footer>
