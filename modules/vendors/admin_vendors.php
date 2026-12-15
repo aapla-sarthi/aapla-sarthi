@@ -899,6 +899,23 @@ if ($hasCentralHeader) {
     --av-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
   }
 
+  /* Keep Team A's header logo proportioned properly on nested module routes */
+  .site-header .brand-logo {
+    width: 238px;
+    height: auto;
+    max-height: 68px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 420px) {
+    .site-header .brand-logo {
+      width: 205px;
+      max-height: 58px;
+      height: auto;
+    }
+  }
+
   .av-body {
     margin: 0;
     background-color: var(--av-bg);
@@ -930,7 +947,7 @@ if ($hasCentralHeader) {
   .av-main {
     background-color: var(--av-bg);
     color: var(--av-text);
-    padding: <?php echo $hasCentralHeader ? '88px' : '24px'; ?> 16px 48px;
+    padding: <?php echo $hasCentralHeader ? '36px' : '24px'; ?> 16px 48px;
     box-sizing: border-box;
   }
 
