@@ -79,18 +79,52 @@ function dist_render_ads(PDO $pdo, SchemaAdapter $schema, string $locationCode):
     <?php
 }
 
+function dist_render_nav_items(string $active, ?array $loggedInDist): void
+{
+    if ($loggedInDist): ?>
+      <a href="index.php" class="<?= $active === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
+      <a href="vendor_register.php" class="<?= $active === 'vendor_register' ? 'active' : '' ?>">Register Vendor</a>
+      <a href="tutorials.php" class="<?= $active === 'tutorials' ? 'active' : '' ?>">Help &amp; Tutorials</a>
+      <a href="change_password.php" class="<?= $active === 'password' ? 'active' : '' ?>">Change Password</a>
+      <span class="dist-user-chip"><?= e($loggedInDist['distributor_code'] ?: 'Distributor') ?></span>
+      <form method="post" action="logout.php" class="inline">
+        <?= dist_csrf_field() ?>
+        <button type="submit" class="btn btn-ghost btn-sm">Logout</button>
+      </form>
+    <?php else: ?>
+      <a href="register.php" class="<?= $active === 'register' ? 'active' : '' ?>">Become a Distributor</a>
+      <a href="login.php" class="<?= $active === 'login' ? 'active' : '' ?>">Distributor Login</a>
+      <a href="tutorials.php" class="<?= $active === 'tutorials' ? 'active' : '' ?>">Help &amp; Tutorials</a>
+    <?php endif;
+}
+
+function dist_render_section_ads(string $active, ?PDO $pdo, ?SchemaAdapter $schema): void
+{
+    if (!$pdo || !$schema) {
+        return;
+    }
+    if ($active === 'register') {
+        dist_render_ads($pdo, $schema, 'distributor_registration');
+    } elseif ($active === 'dashboard') {
+        dist_render_ads($pdo, $schema, 'distributor_dashboard');
+    }
+}
+
 function dist_render_public_top(string $pageTitle, string $active = 'register', ?PDO $pdo = null, ?SchemaAdapter $schema = null, ?array $loggedInDist = null): void
 {
     $sharedHeader = DIST_PROJECT_ROOT . '/includes/header.php';
     if (is_file($sharedHeader) && filesize($sharedHeader) > 0) {
         $title = $pageTitle . ' · Aapla Sarthi';
+        $pageTitle = $title;
+        $basePath = '../../';
         require $sharedHeader;
         echo '<link rel="stylesheet" href="assets/distributors.css">';
         echo '<div class="dist-wrap">';
+        echo '<nav class="dist-subnav" aria-label="Distributor Navigation"><div class="dist-subnav-links">';
+        dist_render_nav_items($active, $loggedInDist);
+        echo '</div></nav>';
         dist_render_flashes();
-        if ($pdo && $schema && $active === 'register') {
-            dist_render_ads($pdo, $schema, 'distributor_registration');
-        }
+        dist_render_section_ads($active, $pdo, $schema);
         return;
     }
     ?><!doctype html>
@@ -114,18 +148,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
     </a>
     <button type="button" class="dist-nav-toggle" data-nav-toggle aria-label="Toggle navigation">☰</button>
     <nav class="dist-nav" id="distNav" aria-label="Distributor Navigation">
-      <?php if ($loggedInDist): ?>
-        <a href="index.php" class="<?= $active === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
-        <a href="change_password.php" class="<?= $active === 'password' ? 'active' : '' ?>">Change Password</a>
-        <span class="dist-user-chip"><?= e($loggedInDist['distributor_code'] ?: 'Distributor') ?></span>
-        <form method="post" action="logout.php" class="inline">
-          <?= dist_csrf_field() ?>
-          <button type="submit" class="btn btn-ghost btn-sm">Logout</button>
-        </form>
-      <?php else: ?>
-        <a href="register.php" class="<?= $active === 'register' ? 'active' : '' ?>">Become a Distributor</a>
-        <a href="login.php" class="<?= $active === 'login' ? 'active' : '' ?>">Distributor Login</a>
-      <?php endif; ?>
+      <?php dist_render_nav_items($active, $loggedInDist); ?>
       <span class="dist-marathi-brand" lang="mr">आपला सारथी</span>
     </nav>
   </div>
@@ -133,13 +156,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
 <main class="dist-wrap">
 <?php
     dist_render_flashes();
-    if ($pdo && $schema) {
-        if ($active === 'register') {
-            dist_render_ads($pdo, $schema, 'distributor_registration');
-        } elseif ($active === 'dashboard') {
-            dist_render_ads($pdo, $schema, 'distributor_dashboard');
-        }
-    }
+    dist_render_section_ads($active, $pdo, $schema);
 }
 
 function dist_render_public_bottom(): void
@@ -159,6 +176,7 @@ function dist_render_public_bottom(): void
     <p class="dist-footer-links">
       <a href="register.php">Distributor Registration</a> ·
       <a href="login.php">Distributor Login</a> ·
+      <a href="tutorials.php">Help &amp; Tutorials</a> ·
       <a href="admin/approvals.php">Admin Approvals</a>
     </p>
   </div>

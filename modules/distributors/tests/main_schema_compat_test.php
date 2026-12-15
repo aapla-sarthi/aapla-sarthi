@@ -229,6 +229,227 @@ mt_assert(
 mt_assert(count($ledger['rows']) === 1 && $ledger['rows'][0]['member_id'] === 'MEM-C1', '16-column ledger joins member_registrations -> members on central schema');
 mt_assert(count($members) === 1 && count($payouts) === 1 && $auditCount >= 6, 'Linked members, payout history, and audit_logs verified on central schema');
 
+// 7. Distinct payment_id != registration_id idempotency & trigger-aligned key format
+$pdo->prepare(
+    "INSERT INTO members (member_code, distributor_id, full_name, mobile, address, pincode, registration_type, status, terms_accepted, registered_at)
+     VALUES ('MEM-C2', ?, 'Second Central Member', '9800011224', 'Karve Nagar, Pune', '411052', 'self', 'active', 1, NOW())"
+)->execute([(int) $reg1['id']]);
+$mem2Id = (int) $pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO member_registrations (member_id, distributor_id, registration_type, card_type, status, amount, registration_date, terms_accepted)
+     VALUES (?, ?, 'self', 'gold', 'successful', 500.00, NOW(), 1)"
+)->execute([$mem2Id, (int) $reg1['id']]);
+$mr2Id = (int) $pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO payments (registration_id, member_id, gateway, gateway_transaction_id, amount, status, verification_status, payment_date)
+     VALUES (?, ?, 'razorpay', 'RZP-CENTRAL-FAIL', 500.00, 'failed', 'unverified', NOW())"
+)->execute([$mr2Id, $mem2Id]);
+$unverifiedPayId = (int) $pdo->lastInsertId();
+
+$unverifiedThrew = false;
+try {
+    dist_admin_record_commission_for_payment($pdo, $unverifiedPayId, $adminId, $distSchema, dist_config());
+} catch (RuntimeException $e) {
+    $unverifiedThrew = true;
+}
+mt_assert($unverifiedThrew, 'Blocks commission on failed/unverified payment');
+
+$pdo->prepare(
+    "INSERT INTO payments (registration_id, member_id, gateway, gateway_transaction_id, amount, status, verification_status, payment_date)
+     VALUES (?, ?, 'razorpay', 'RZP-CENTRAL-200', 500.00, 'successful', 'verified', NOW())"
+)->execute([$mr2Id, $mem2Id]);
+$pay2Id = (int) $pdo->lastInsertId();
+mt_assert($pay2Id !== $mr2Id, 'Test payment ID differs from member_registrations ID');
+
+$comm2 = dist_admin_record_commission_for_payment($pdo, $pay2Id, $adminId, $distSchema, dist_config());
+$storedKey2 = (string) $pdo->query('SELECT commission_key FROM commission_ledger WHERE id = ' . (int) $comm2['ledger_id'])->fetchColumn();
+$replay2 = dist_admin_record_commission_for_payment($pdo, $pay2Id, $adminId, $distSchema, dist_config());
+mt_assert(
+    $comm2['created'] === true
+    && $storedKey2 === 'distributor:' . (int) $reg1['id'] . ':member_registration:' . $mr2Id
+    && $replay2['created'] === false
+    && (int) $replay2['ledger_id'] === (int) $comm2['ledger_id'],
+    'Aligns commission_key with central trigger (source_registration_id) and skips replay cleanly'
+);
+
+// 8. Card renewal exclusion (card_renewals must never earn Distributor commission or revenue)
+$pdo->prepare(
+    "INSERT INTO member_cards (registration_id, member_id, card_type, card_number, verification_token, status, registration_date)
+     VALUES (?, ?, 'health', 'H000001', 'tok-card-0001', 'active', NOW())"
+)->execute([$mrId, $memId]);
+$cardId = (int) $pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO member_registrations (member_id, distributor_id, registration_type, card_type, status, amount, registration_date, terms_accepted)
+     VALUES (?, ?, 'self', 'health', 'successful', 1000.00, NOW(), 1)"
+)->execute([$memId, (int) $reg1['id']]);
+$mrRenId = (int) $pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO card_renewals (card_id, registration_id, renewal_status, renewed_at)
+     VALUES (?, ?, 'successful', NOW())"
+)->execute([$cardId, $mrRenId]);
+$pdo->prepare(
+    "INSERT INTO payments (registration_id, member_id, gateway, gateway_transaction_id, amount, status, verification_status, payment_date)
+     VALUES (?, ?, 'razorpay', 'RZP-CENTRAL-REN1', 1000.00, 'successful', 'verified', NOW())"
+)->execute([$mrRenId, $memId]);
+$renPayId = (int) $pdo->lastInsertId();
+
+$pendingAfterRen = array_map(static fn (array $r): int => (int) $r['id'], dist_fetch_pending_distributor_payments($pdo, $distSchema, 50));
+$renThrew = false;
+try {
+    dist_admin_record_commission_for_payment($pdo, $renPayId, $adminId, $distSchema, dist_config());
+} catch (RuntimeException $e) {
+    $renThrew = str_contains(strtolower($e->getMessage()), 'renewal');
+}
+mt_assert(
+    !in_array($renPayId, $pendingAfterRen, true) && !in_array($unverifiedPayId, $pendingAfterRen, true) && $renThrew,
+    'Excludes card_renewals and unverified payments from pending list and commission engine'
+);
+
+// 9. Direct Vendor registration by Distributor + exclusion of Vendor-registered Member commissions
+$venRes = dist_register_vendor_by_distributor($pdo, (int) $reg1['id'], (int) $distUser['id'], [
+    'business_name'     => 'Sahyadri Medical Mart',
+    'business_category' => 'Pharmacy',
+    'contact_person'    => 'Ramesh Joshi',
+    'contact_number'    => '9822011223',
+    'alternate_number'  => '',
+    'email'             => 'vendor.sahyadri@example.com',
+    'address'           => 'Shop 4, Tilak Road, Pune',
+    'pincode'           => '411030',
+], $distSchema);
+$dupBizRes = dist_register_vendor_by_distributor($pdo, (int) $reg1['id'], (int) $distUser['id'], [
+    'business_name'     => '  sahyadri medical mart ',
+    'business_category' => 'Pharmacy',
+    'contact_person'    => 'Other Person',
+    'contact_number'    => '9822011229',
+    'alternate_number'  => '',
+    'email'             => '',
+    'address'           => 'Shop 5, Tilak Road, Pune',
+    'pincode'           => '411030',
+], $distSchema);
+$roleConflictRes = dist_register_vendor_by_distributor($pdo, (int) $reg1['id'], (int) $distUser['id'], [
+    'business_name'     => 'Conflict Role Store',
+    'business_category' => 'General',
+    'contact_person'    => 'Dist Conflict',
+    'contact_number'    => '9899988877',
+    'alternate_number'  => '',
+    'email'             => 'dist1.main@example.com',
+    'address'           => 'Shop 9, FC Road, Pune',
+    'pincode'           => '411004',
+], $distSchema);
+mt_assert(
+    $venRes['success'] === true && $dupBizRes['success'] === false && $roleConflictRes['success'] === false,
+    'Direct Vendor registration enforces Team F business_name duplicates and non-vendor user role conflicts'
+);
+
+$vendorId = (int) $venRes['id'];
+$pdo->prepare("UPDATE vendors SET vendor_code = 'VEN0001', approval_status = 'approved', activation_status = 'active', approved_at = NOW(), approved_by = ? WHERE id = ?")
+    ->execute([$adminId, $vendorId]);
+$pdo->prepare(
+    "INSERT INTO members (member_code, vendor_id, distributor_id, full_name, mobile, address, pincode, registration_type, status, terms_accepted, registered_at)
+     VALUES ('MEM-V1', ?, ?, 'Vendor Referred Member', '9800011299', 'Swargate, Pune', '411042', 'vendor', 'active', 1, NOW())"
+)->execute([$vendorId, (int) $reg1['id']]);
+$venMemId = (int) $pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO member_registrations (member_id, vendor_id, distributor_id, registration_type, card_type, status, amount, registration_date, terms_accepted)
+     VALUES (?, ?, ?, 'vendor', 'health', 'successful', 1000.00, NOW(), 1)"
+)->execute([$venMemId, $vendorId, (int) $reg1['id']]);
+$venMrId = (int) $pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO payments (registration_id, member_id, gateway, gateway_transaction_id, amount, status, verification_status, payment_date)
+     VALUES (?, ?, 'razorpay', 'RZP-CENTRAL-VENMEM', 1000.00, 'successful', 'verified', NOW())"
+)->execute([$venMrId, $venMemId]);
+$venMemPayId = (int) $pdo->lastInsertId();
+
+$pendingAfterVen = array_map(static fn (array $r): int => (int) $r['id'], dist_fetch_pending_distributor_payments($pdo, $distSchema, 50));
+$venMemThrew = false;
+try {
+    dist_admin_record_commission_for_payment($pdo, $venMemPayId, $adminId, $distSchema, dist_config());
+} catch (RuntimeException $e) {
+    $venMemThrew = str_contains($e->getMessage(), 'Vendor');
+}
+$metricsFinal = dist_dashboard_metrics($pdo, (int) $reg1['id'], $range, $distSchema);
+$membersFinal = dist_linked_members($pdo, (int) $reg1['id'], $range, $distSchema, 10);
+mt_assert(
+    !in_array($venMemPayId, $pendingAfterVen, true)
+    && $venMemThrew
+    && $metricsFinal['total_vendors'] === 1
+    && $metricsFinal['total_members'] === 3
+    && $metricsFinal['member_revenue_paise'] === 150000
+    && count($membersFinal) === 3,
+    'Excludes Vendor-registered Member payments and renewals from Distributor revenue & commission while showing network members'
+);
+
+// 10. Cross-distributor IDOR isolation on central schema
+$reg3 = dist_register_application($pdo, [
+    'full_name'      => 'Main Compat Dist Three',
+    'contact_number' => '9876501003',
+    'alt_contact'    => '',
+    'email'          => 'dist3.main@example.com',
+    'address'        => '303 MG Road, Nashik',
+    'pincode'        => '422001',
+    'terms_accepted' => 1,
+], $distSchema);
+$app3 = dist_admin_approve($pdo, (int) $reg3['id'], $adminId, 'Approved dist 3', $distSchema);
+$d3Metrics = dist_dashboard_metrics($pdo, (int) $reg3['id'], $range, $distSchema);
+$d3Ledger  = dist_ledger_rows($pdo, (int) $reg3['id'], $range, $distSchema, 20, 0, '');
+$d3Members = dist_linked_members($pdo, (int) $reg3['id'], $range, $distSchema, 10);
+mt_assert(
+    $app3['success'] === true
+    && $app3['code'] === 'DIS0003'
+    && $d3Metrics['total_vendors'] === 0
+    && $d3Metrics['total_members'] === 0
+    && $d3Metrics['member_revenue_paise'] === 0
+    && count($d3Ledger['rows']) === 0
+    && count($d3Members) === 0,
+    'Cross-distributor IDOR isolation keeps DIS0003 completely isolated from DIS0001 data'
+);
+
+// 11. Aadhaar KYC MIME sniffing rejection & private storage .htaccess creation
+$spoofTmp = tempnam(sys_get_temp_dir(), 'kyc_spoof_');
+$realPdfTmp = tempnam(sys_get_temp_dir(), 'kyc_pdf_');
+file_put_contents($spoofTmp, "<?php echo 'hack';");
+file_put_contents($realPdfTmp, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+mt_assert(
+    DistributorValidation::verifiedKycMime('jpg', $spoofTmp) === null
+    && DistributorValidation::verifiedKycMime('pdf', $realPdfTmp) === 'application/pdf',
+    'Kyc MIME verifier rejects spoofed PHP bytes and accepts genuine PDF bytes'
+);
+@unlink($spoofTmp);
+
+dist_store_kyc_record($pdo, (int) $reg1['id'], [
+    'aadhaar_number'      => '234567890123',
+    'bank_account_name'   => 'Main Compat Dist One',
+    'bank_account_number' => '123456789012',
+    'bank_ifsc'           => 'SBIN0001234',
+    'upi_id'              => 'dist1@upi',
+], [
+    'name'     => 'aadhaar.pdf',
+    'tmp_name' => $realPdfTmp,
+    'error'    => UPLOAD_ERR_OK,
+    'size'     => filesize($realPdfTmp),
+], $distSchema);
+$kycSummary = dist_read_kyc_summary((int) $reg1['id']);
+$privateDir = dist_kyc_private_dir();
+$savedDocAbs = is_array($kycSummary) && !empty($kycSummary['aadhaar_doc_path'])
+    ? DIST_PROJECT_ROOT . '/' . $kycSummary['aadhaar_doc_path']
+    : '';
+mt_assert(
+    is_file($privateDir . '/.htaccess')
+    && str_contains((string) file_get_contents($privateDir . '/.htaccess'), 'Require all denied')
+    && is_array($kycSummary)
+    && $kycSummary['aadhaar_masked'] === 'XXXX-XXXX-0123'
+    && $kycSummary['pan_required'] === false
+    && $savedDocAbs !== ''
+    && is_file($savedDocAbs),
+    'Private KYC storage enforces .htaccess denial and stores masked summary + Aadhaar PDF'
+);
+if ($savedDocAbs !== '' && is_file($savedDocAbs)) {
+    @unlink($savedDocAbs);
+}
+if (is_file($privateDir . '/kyc_' . (int) $reg1['id'] . '.json')) {
+    @unlink($privateDir . '/kyc_' . (int) $reg1['id'] . '.json');
+}
+
 ob_end_flush();
 echo "\nCentral Main Schema Compatibility Results: {$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);
