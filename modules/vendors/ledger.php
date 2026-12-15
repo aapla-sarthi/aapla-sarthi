@@ -100,12 +100,6 @@ $totalPages = max(1, (int) $ledger['total_pages']);
 $currentPage = min((int) $ledger['page'], $totalPages);
 $rows = $ledger['rows'];
 
-$pageTitle = 'Vendor Commission Ledger - Aapla Sarthi';
-$centralHeader = __DIR__ . '/../../includes/header.php';
-$centralFooter = __DIR__ . '/../../includes/footer.php';
-$hasCentralHeader = is_file($centralHeader);
-$hasCentralFooter = is_file($centralFooter);
-
 $filterQuery = [
     'period' => $period,
     'from_date' => $period === 'custom' ? $fromDate : '',
@@ -118,187 +112,498 @@ $paginationUrl = static function (int $targetPage) use ($filterQuery): string {
 
 $statusClass = static function (string $status): string {
     return match (strtolower($status)) {
-        'paid' => 'status-paid',
-        'partially_paid' => 'status-partial',
-        'pending' => 'status-pending',
-        'cancelled' => 'status-cancelled',
-        default => 'status-neutral',
+        'paid' => 'vp-st-paid',
+        'partially_paid' => 'vp-st-partial',
+        'pending' => 'vp-st-pending',
+        'cancelled' => 'vp-st-cancelled',
+        default => 'vp-st-neutral',
     };
 };
 
-if ($hasCentralHeader) {
-    require_once $centralHeader;
-} else {
-    ?>
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title><?php echo e($pageTitle); ?></title>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
-    </head>
-    <body class="bg-light">
-    <header class="bg-white border-bottom shadow-sm">
-      <div class="container-fluid px-3 px-lg-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
-        <a class="text-decoration-none fw-bold fs-4" href="dashboard.php"><span class="text-primary">Aapla</span> <span class="text-success">Sarthi</span></a>
-        <nav class="d-flex flex-wrap gap-3 align-items-center" aria-label="Vendor navigation">
-          <a href="dashboard.php">Dashboard</a><a href="members.php">Members</a><a class="fw-bold" href="ledger.php">Ledger</a><a href="reports.php">Reports</a><a href="profile.php">Profile</a>
-          <form method="post" action="logout.php" class="m-0"><?php echo csrf_input(); ?><button class="btn btn-outline-danger btn-sm" type="submit">Logout</button></form>
-        </nav>
-      </div>
-    </header>
-    <?php
-}
+$basePath = '../../';
+$pageTitle = 'Vendor Commission Ledger';
+require_once __DIR__ . '/../../includes/header.php';
 ?>
 
 <style>
-  :root{--as-blue:#0A3D8F;--as-green:#0A9B4A;--as-bg:#EDF1F8;--as-border:#DDE4F0;--as-muted:#68748C;--as-text:#1A2540}
-  body{background:var(--as-bg);color:var(--as-text);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
-  .as-container{max-width:1440px;margin:auto}
-  .as-card{background:#fff;border:1px solid var(--as-border);border-radius:16px;box-shadow:0 8px 24px rgba(11,61,145,.07)}
-  .as-heading{color:var(--as-blue);font-weight:800;letter-spacing:-.025em}
-  .as-muted{color:var(--as-muted)}
-  .as-label{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#475569}
-  .as-input{width:100%;border:1px solid var(--as-border);border-radius:10px;padding:9px 11px;background:#fff;color:var(--as-text)}
-  .as-btn{border:0;border-radius:10px;padding:10px 16px;background:var(--as-blue);color:#fff;font-weight:700}
-  .as-btn:hover{background:#082f70;color:#fff}
-  .as-reset{display:inline-block;border:1px solid var(--as-border);border-radius:10px;padding:9px 14px;color:var(--as-text);text-decoration:none;font-weight:700;background:#fff}
-  .table-wrap{overflow-x:auto;border-radius:12px}
-  .ledger-table{min-width:1500px;font-size:12px;vertical-align:middle}
-  .ledger-table thead th{background:#F0F5FF;color:#183B78;white-space:nowrap;font-size:10px;letter-spacing:.035em;text-transform:uppercase;padding:13px 10px}
-  .ledger-table tbody td{padding:12px 10px;white-space:nowrap;border-color:#edf0f5}
-  .status-pill{display:inline-block;border-radius:999px;padding:5px 9px;font-size:10px;font-weight:800;text-transform:capitalize}
-  .status-paid{background:#DCFCE7;color:#166534}.status-partial{background:#FEF3C7;color:#92400E}.status-pending{background:#DBEAFE;color:#1E40AF}.status-cancelled{background:#FEE2E2;color:#991B1B}.status-neutral{background:#E5E7EB;color:#374151}
-  .amount{font-variant-numeric:tabular-nums;font-weight:700}
-  .pagination a,.pagination span{display:inline-block;padding:7px 11px;border:1px solid var(--as-border);border-radius:8px;text-decoration:none;color:var(--as-blue);background:#fff;font-size:12px;font-weight:700}
-  .pagination .current{background:var(--as-blue);border-color:var(--as-blue);color:#fff}
-  @media(max-width:767px){.page-title{font-size:22px}.filter-grid{row-gap:12px}}
+  :root {
+    --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
+    --ref-green: #0E9F6E;
+    --ref-green-deep: #0A9B4A;
+    --ref-bg: #EDF1F8;
+    --ref-card: #FFFFFF;
+    --ref-text: #1A2540;
+    --ref-muted: #68748C;
+    --ref-border: #DDE4F0;
+    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+  }
+  .vd-workspace {
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    min-height: 70vh;
+    padding-bottom: 48px;
+  }
+  .vd-workspace * {
+    box-sizing: border-box;
+  }
+  .vd-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .vd-subbar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E5E7EB;
+    box-shadow: 0 1px 3px rgba(11, 61, 145, 0.04);
+  }
+  .vd-subbar-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .vd-vendor-id-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .vd-vendor-name {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ref-text);
+    overflow-wrap: anywhere;
+  }
+  .vd-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .vd-badge-blue {
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid var(--ref-border);
+  }
+  .vd-portal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .vd-nav-link {
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .vd-nav-link:hover {
+    color: var(--ref-blue);
+  }
+  .vd-nav-link.is-active {
+    color: var(--ref-blue);
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    text-decoration-thickness: 2px;
+  }
+  .vd-logout-form {
+    display: inline;
+    margin: 0;
+  }
+  .vd-logout-btn {
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .vd-logout-btn:hover {
+    background-color: #FEF2F2;
+    color: #B91C1C;
+  }
+  .vp-shell {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 24px 20px 0;
+  }
+  .vp-box {
+    background: #ffffff;
+    border: 1px solid #dce3f0;
+    border-radius: 14px;
+    padding: 22px 24px;
+    box-shadow: 0 6px 20px rgba(15, 42, 107, 0.06);
+    margin-bottom: 20px;
+  }
+  .vp-top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+  }
+  .vp-tag {
+    display: inline-block;
+    background: #eef4ff;
+    color: #173a8a;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .vp-pill-ok {
+    display: inline-block;
+    background: #dcfce7;
+    color: #166534;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .vp-heading {
+    margin: 6px 0 4px;
+    font-size: 22px;
+    font-weight: 800;
+    color: #173a8a;
+  }
+  .vp-sec-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    color: #173a8a;
+  }
+  .vp-sub {
+    margin: 0;
+    font-size: 13.5px;
+    color: #5a6478;
+  }
+  .vp-filter-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr 1fr 1.2fr auto;
+    gap: 14px;
+    align-items: end;
+    margin-top: 14px;
+  }
+  .vp-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #475569;
+    margin-bottom: 6px;
+  }
+  .vp-control {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 11px;
+    font-size: 13.5px;
+    color: #13213f;
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+  }
+  .vp-control:focus {
+    outline: none;
+    border-color: #173a8a;
+    box-shadow: 0 0 0 3px rgba(23, 58, 138, 0.14);
+  }
+  .vp-filter-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .vp-btn-primary {
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: #173a8a;
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .vp-btn-primary:hover {
+    background: #0f2a6b;
+  }
+  .vp-btn-sec {
+    padding: 9px 14px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #13213f;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .vp-alert-warn {
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    background: #fef3c7;
+    color: #78350f;
+    border: 1px solid #fcd34d;
+    margin-top: 12px;
+  }
+  .vp-table-wrap {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    margin-top: 14px;
+  }
+  .vp-ledger-table {
+    width: 100%;
+    min-width: 1420px;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    color: #13213f;
+  }
+  .vp-ledger-table thead th {
+    background: #f0f5ff;
+    color: #173a8a;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 12px 10px;
+    text-align: left;
+    border-bottom: 1px solid #dce3f0;
+  }
+  .vp-ledger-table tbody td {
+    padding: 11px 10px;
+    white-space: nowrap;
+    border-bottom: 1px solid #edf0f5;
+  }
+  .vp-ledger-table tbody tr:hover {
+    background: #f8fafd;
+  }
+  .vp-amount {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .vp-st-pill {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: capitalize;
+  }
+  .vp-st-paid { background: #dcfce7; color: #166534; }
+  .vp-st-partial { background: #fef3c7; color: #92400e; }
+  .vp-st-pending { background: #dbeafe; color: #1e40af; }
+  .vp-st-cancelled { background: #fee2e2; color: #991b1b; }
+  .vp-st-neutral { background: #e5e7eb; color: #374151; }
+  .vp-pag-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .vp-pag-links {
+    display: flex;
+    gap: 8px;
+  }
+  .vp-pag-links a,
+  .vp-pag-links span {
+    display: inline-block;
+    padding: 7px 12px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 8px;
+    text-decoration: none;
+    color: #173a8a;
+    background: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .vp-pag-links .is-current {
+    background: #173a8a;
+    border-color: #173a8a;
+    color: #ffffff;
+  }
+  @media (max-width: 960px) {
+    .vp-filter-grid { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 600px) {
+    .vp-filter-grid { grid-template-columns: 1fr; }
+  }
 </style>
 
-<?php if ($hasCentralHeader): ?>
-<div class="bg-white border-bottom py-2">
-  <div class="container-fluid px-3 px-lg-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <div><span class="badge text-bg-primary">Vendor Code: <?php echo e((string) $vendor['vendor_code']); ?></span> <strong class="ms-2"><?php echo e((string) $vendor['business_name']); ?></strong></div>
-    <nav class="d-flex flex-wrap gap-3 align-items-center" aria-label="Vendor portal navigation">
-      <a href="dashboard.php">Dashboard</a><a href="members.php">Members</a><a class="fw-bold" href="ledger.php">Ledger</a><a href="reports.php">Reports</a><a href="profile.php">Profile</a>
-      <form method="post" action="logout.php" class="m-0"><?php echo csrf_input(); ?><button type="submit" class="btn btn-outline-danger btn-sm">Logout</button></form>
-    </nav>
+<div class="vd-workspace">
+  <div class="vd-subbar">
+    <div class="vd-container vd-subbar-inner">
+      <div class="vd-vendor-id-group">
+        <span class="vd-badge vd-badge-blue">Vendor Code: <?php echo as_e((string) $vendor['vendor_code']); ?></span>
+        <span class="vd-vendor-name"><?php echo as_e((string) $vendor['business_name']); ?></span>
+      </div>
+      <nav class="vd-portal-nav" aria-label="Vendor Portal Navigation">
+        <a href="dashboard.php" class="vd-nav-link">Dashboard</a>
+        <a href="members.php" class="vd-nav-link">Members</a>
+        <a href="ledger.php" class="vd-nav-link is-active">Ledger</a>
+        <a href="reports.php" class="vd-nav-link">Reports</a>
+        <a href="profile.php" class="vd-nav-link">Profile</a>
+        <form method="post" action="logout.php" class="vd-logout-form">
+          <?php echo csrf_input(); ?>
+          <button type="submit" class="vd-logout-btn">Logout</button>
+        </form>
+      </nav>
+    </div>
+  </div>
+
+  <div class="vp-shell">
+    <section class="vp-box">
+      <div class="vp-top-bar">
+        <div>
+          <div class="vp-tag" style="margin-bottom:6px;">AUTHORISED VENDOR PORTAL</div>
+          <h1 class="vp-heading">Commission Ledger</h1>
+          <p class="vp-sub">Transaction-wise record of commissions credited to your vendor account.</p>
+        </div>
+        <div style="text-align:right;">
+          <span class="vp-pill-ok">Read-only</span>
+          <div class="vp-sub" style="margin-top:6px;">Vendor: <?php echo as_e((string) $vendor['vendor_code']); ?></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="vp-box">
+      <div class="vp-top-bar">
+        <h2 class="vp-sec-title">Filter Transactions</h2>
+        <span class="vp-sub">Records are restricted to your authenticated vendor account.</span>
+      </div>
+
+      <?php if ($dateError !== null): ?>
+        <div class="vp-alert-warn"><?php echo as_e($dateError); ?></div>
+      <?php endif; ?>
+
+      <form method="get" action="ledger.php" class="vp-filter-grid">
+        <div class="vp-field">
+          <label for="period">Date Range</label>
+          <select class="vp-control" id="period" name="period">
+            <?php foreach (['all' => 'All Time', 'daily' => 'Today', 'weekly' => 'This Week', 'monthly' => 'This Month', 'yearly' => 'This Year', 'custom' => 'Custom Range'] as $value => $label): ?>
+              <option value="<?php echo as_e($value); ?>" <?php echo $period === $value ? 'selected' : ''; ?>><?php echo as_e($label); ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+
+        <div class="vp-field">
+          <label for="from_date">From Date</label>
+          <input class="vp-control" type="date" id="from_date" name="from_date" value="<?php echo as_e($fromDate); ?>">
+        </div>
+
+        <div class="vp-field">
+          <label for="to_date">To Date</label>
+          <input class="vp-control" type="date" id="to_date" name="to_date" value="<?php echo as_e($toDate); ?>">
+        </div>
+
+        <div class="vp-field">
+          <label for="payment_status">Payment Status</label>
+          <select class="vp-control" id="payment_status" name="payment_status">
+            <option value="">All statuses</option>
+            <?php foreach (['pending' => 'Pending', 'paid' => 'Paid', 'partially_paid' => 'Partially Paid', 'cancelled' => 'Cancelled'] as $value => $label): ?>
+              <option value="<?php echo as_e($value); ?>" <?php echo $paymentStatus === $value ? 'selected' : ''; ?>><?php echo as_e($label); ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+
+        <div class="vp-filter-actions">
+          <button class="vp-btn-primary" type="submit">Apply</button>
+          <a class="vp-btn-sec" href="ledger.php">Reset</a>
+        </div>
+      </form>
+    </section>
+
+    <section class="vp-box">
+      <div class="vp-top-bar">
+        <div>
+          <h2 class="vp-sec-title">Transaction Details</h2>
+          <p class="vp-sub" style="margin-top:3px;">12-column commission ledger</p>
+        </div>
+        <div class="vp-sub">
+          Total records: <strong><?php echo as_e((string) $totalRows); ?></strong> &middot;
+          Page <?php echo as_e((string) $currentPage); ?> of <?php echo as_e((string) $totalPages); ?>
+        </div>
+      </div>
+
+      <?php if ($rows === []): ?>
+        <div style="text-align:center; padding:42px 16px;">
+          <div style="font-weight:800; color:#13213f; margin-bottom:4px;">No ledger transactions found</div>
+          <p class="vp-sub">No commission records match the selected filters.</p>
+        </div>
+      <?php else: ?>
+        <div class="vp-table-wrap">
+          <table class="vp-ledger-table">
+            <thead>
+              <tr>
+                <th>Ledger Date</th>
+                <th>Transaction ID</th>
+                <th>Member Name</th>
+                <th>Member ID</th>
+                <th>Card Type</th>
+                <th>Registration Amount</th>
+                <th>Member Revenue</th>
+                <th>Commission %</th>
+                <th>Total Commission</th>
+                <th>Commission Paid</th>
+                <th>Commission Pending</th>
+                <th>Payment Status</th>
+              </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($rows as $row): ?>
+              <?php $status = (string) ($row['payment_status'] ?? 'unknown'); ?>
+              <tr>
+                <td><?php echo as_e(!empty($row['ledger_date']) ? date('d M Y', strtotime((string) $row['ledger_date'])) : '—'); ?></td>
+                <td style="font-weight:700;"><?php echo as_e((string) ($row['transaction_id'] ?? '—')); ?></td>
+                <td><?php echo as_e((string) ($row['member_name'] ?? '—')); ?></td>
+                <td><?php echo as_e((string) ($row['member_id'] ?? '—')); ?></td>
+                <td><?php echo as_e(ucfirst((string) ($row['card_type'] ?? '—'))); ?></td>
+                <td class="vp-amount">₹<?php echo as_e(number_format((float) ($row['registration_amount'] ?? 0), 2)); ?></td>
+                <td class="vp-amount">₹<?php echo as_e(number_format((float) ($row['member_revenue'] ?? 0), 2)); ?></td>
+                <td><?php echo as_e(number_format((float) ($row['commission_percentage'] ?? 0), 2)); ?>%</td>
+                <td class="vp-amount">₹<?php echo as_e(number_format((float) ($row['total_commission'] ?? 0), 2)); ?></td>
+                <td class="vp-amount">₹<?php echo as_e(number_format((float) ($row['commission_paid'] ?? 0), 2)); ?></td>
+                <td class="vp-amount">₹<?php echo as_e(number_format((float) ($row['commission_pending'] ?? 0), 2)); ?></td>
+                <td><span class="vp-st-pill <?php echo as_e($statusClass($status)); ?>"><?php echo as_e(str_replace('_', ' ', $status)); ?></span></td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+
+        <?php if ($totalPages > 1): ?>
+          <div class="vp-pag-row">
+            <div class="vp-sub">Showing page <?php echo as_e((string) $currentPage); ?> of <?php echo as_e((string) $totalPages); ?></div>
+            <nav class="vp-pag-links" aria-label="Ledger pagination">
+              <?php if ($currentPage > 1): ?><a href="<?php echo as_e($paginationUrl($currentPage - 1)); ?>">Previous</a><?php endif; ?>
+              <span class="is-current"><?php echo as_e((string) $currentPage); ?></span>
+              <?php if ($currentPage < $totalPages): ?><a href="<?php echo as_e($paginationUrl($currentPage + 1)); ?>">Next</a><?php endif; ?>
+            </nav>
+          </div>
+        <?php endif; ?>
+      <?php endif; ?>
+    </section>
   </div>
 </div>
-<?php endif; ?>
 
-<main class="as-container container-fluid px-3 px-lg-4 py-4">
-  <section class="as-card p-3 p-md-4 mb-4">
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
-      <div>
-        <div class="as-label mb-2">Authorised Vendor Portal</div>
-        <h1 class="as-heading page-title mb-1">Commission Ledger</h1>
-        <p class="as-muted mb-0 small">Transaction-wise record of commissions credited to your vendor account.</p>
-      </div>
-      <div class="text-md-end"><span class="badge rounded-pill text-bg-success">Read-only</span><div class="small as-muted mt-2">Vendor: <?php echo e((string) $vendor['vendor_code']); ?></div></div>
-    </div>
-  </section>
-
-  <section class="as-card p-3 p-md-4 mb-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-      <h2 class="as-heading h5 mb-0">Filter Transactions</h2>
-      <span class="small as-muted">Records are restricted to your authenticated vendor account.</span>
-    </div>
-    <?php if ($dateError !== null): ?><div class="alert alert-warning py-2 small"><?php echo e($dateError); ?></div><?php endif; ?>
-    <form method="get" action="ledger.php" class="row g-3 align-items-end filter-grid">
-      <div class="col-12 col-sm-6 col-lg-3">
-        <label class="as-label mb-1" for="period">Date Range</label>
-        <select class="as-input" id="period" name="period">
-          <?php foreach (['all'=>'All Time','daily'=>'Today','weekly'=>'This Week','monthly'=>'This Month','yearly'=>'This Year','custom'=>'Custom Range'] as $value=>$label): ?>
-            <option value="<?php echo e($value); ?>" <?php echo $period === $value ? 'selected' : ''; ?>><?php echo e($label); ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div class="col-6 col-lg-2">
-        <label class="as-label mb-1" for="from_date">From Date</label>
-        <input class="as-input" type="date" id="from_date" name="from_date" value="<?php echo e($fromDate); ?>">
-      </div>
-      <div class="col-6 col-lg-2">
-        <label class="as-label mb-1" for="to_date">To Date</label>
-        <input class="as-input" type="date" id="to_date" name="to_date" value="<?php echo e($toDate); ?>">
-      </div>
-      <div class="col-12 col-sm-6 col-lg-3">
-        <label class="as-label mb-1" for="payment_status">Payment Status</label>
-        <select class="as-input" id="payment_status" name="payment_status">
-          <option value="">All statuses</option>
-          <?php foreach (['pending'=>'Pending','paid'=>'Paid','partially_paid'=>'Partially Paid','cancelled'=>'Cancelled'] as $value=>$label): ?>
-            <option value="<?php echo e($value); ?>" <?php echo $paymentStatus === $value ? 'selected' : ''; ?>><?php echo e($label); ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div class="col-12 col-sm-6 col-lg-2 d-flex gap-2">
-        <button class="as-btn flex-grow-1" type="submit">Apply</button>
-        <a class="as-reset" href="ledger.php">Reset</a>
-      </div>
-    </form>
-  </section>
-
-  <section class="as-card p-3 p-md-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-      <div><h2 class="as-heading h5 mb-1">Transaction Details</h2><p class="small as-muted mb-0">12-column commission ledger</p></div>
-      <div class="small as-muted">Total records: <strong><?php echo e((string) $totalRows); ?></strong> · Page <?php echo e((string) $currentPage); ?> of <?php echo e((string) $totalPages); ?></div>
-    </div>
-
-    <?php if ($rows === []): ?>
-      <div class="text-center py-5">
-        <div class="fw-bold mb-1">No ledger transactions found</div>
-        <p class="as-muted small mb-0">No commission records match the selected filters.</p>
-      </div>
-    <?php else: ?>
-      <div class="table-wrap">
-        <table class="table table-hover ledger-table mb-0">
-          <thead><tr>
-            <th>Ledger Date</th><th>Transaction ID</th><th>Member Name</th><th>Member ID</th><th>Card Type</th><th>Registration Amount</th><th>Member Revenue</th><th>Commission %</th><th>Total Commission</th><th>Commission Paid</th><th>Commission Pending</th><th>Payment Status</th>
-          </tr></thead>
-          <tbody>
-          <?php foreach ($rows as $row): ?>
-            <?php $status = (string) ($row['payment_status'] ?? 'unknown'); ?>
-            <tr>
-              <td><?php echo e(!empty($row['ledger_date']) ? date('d M Y', strtotime((string) $row['ledger_date'])) : '—'); ?></td>
-              <td class="fw-semibold"><?php echo e((string) ($row['transaction_id'] ?? '—')); ?></td>
-              <td><?php echo e((string) ($row['member_name'] ?? '—')); ?></td>
-              <td><?php echo e((string) ($row['member_id'] ?? '—')); ?></td>
-              <td><?php echo e(ucfirst((string) ($row['card_type'] ?? '—'))); ?></td>
-              <td class="amount">₹<?php echo e(number_format((float) ($row['registration_amount'] ?? 0), 2)); ?></td>
-              <td class="amount">₹<?php echo e(number_format((float) ($row['member_revenue'] ?? 0), 2)); ?></td>
-              <td><?php echo e(number_format((float) ($row['commission_percentage'] ?? 0), 2)); ?>%</td>
-              <td class="amount">₹<?php echo e(number_format((float) ($row['total_commission'] ?? 0), 2)); ?></td>
-              <td class="amount">₹<?php echo e(number_format((float) ($row['commission_paid'] ?? 0), 2)); ?></td>
-              <td class="amount">₹<?php echo e(number_format((float) ($row['commission_pending'] ?? 0), 2)); ?></td>
-              <td><span class="status-pill <?php echo e($statusClass($status)); ?>"><?php echo e(str_replace('_', ' ', $status)); ?></span></td>
-            </tr>
-          <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-      <?php if ($totalPages > 1): ?>
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4">
-          <div class="small as-muted">Showing page <?php echo e((string) $currentPage); ?> of <?php echo e((string) $totalPages); ?></div>
-          <nav class="pagination d-flex gap-2" aria-label="Ledger pagination">
-            <?php if ($currentPage > 1): ?><a href="<?php echo e($paginationUrl($currentPage - 1)); ?>">Previous</a><?php endif; ?>
-            <span class="current"><?php echo e((string) $currentPage); ?></span>
-            <?php if ($currentPage < $totalPages): ?><a href="<?php echo e($paginationUrl($currentPage + 1)); ?>">Next</a><?php endif; ?>
-          </nav>
-        </div>
-      <?php endif; ?>
-    <?php endif; ?>
-  </section>
-</main>
-
-<?php
-if ($hasCentralFooter) {
-    require_once $centralFooter;
-} else {
-    ?>
-    <footer class="bg-white border-top mt-4 py-3"><div class="container text-center small text-secondary">© 2026 Aapla Sarthi · Authorised Vendor Portal</div></footer>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
-    </body></html>
-    <?php
-}
-?>
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

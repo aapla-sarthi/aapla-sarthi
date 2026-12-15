@@ -389,17 +389,130 @@ require_once __DIR__ . '/../../includes/header.php';
 ?>
 
 <style>
+  :root {
+    --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
+    --ref-green: #0E9F6E;
+    --ref-green-deep: #0A9B4A;
+    --ref-bg: #EDF1F8;
+    --ref-card: #FFFFFF;
+    --ref-text: #1A2540;
+    --ref-muted: #68748C;
+    --ref-border: #DDE4F0;
+    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+  }
+  .vd-workspace {
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    min-height: 70vh;
+    padding-bottom: 48px;
+  }
+  .vd-workspace * {
+    box-sizing: border-box;
+  }
+  .vd-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .vd-subbar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E5E7EB;
+    box-shadow: 0 1px 3px rgba(11, 61, 145, 0.04);
+  }
+  .vd-subbar-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .vd-vendor-id-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .vd-vendor-name {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ref-text);
+    overflow-wrap: anywhere;
+  }
+  .vd-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .vd-badge-blue {
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid var(--ref-border);
+  }
+  .vd-portal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .vd-nav-link {
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .vd-nav-link:hover {
+    color: var(--ref-blue);
+  }
+  .vd-nav-link.is-active {
+    color: var(--ref-blue);
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    text-decoration-thickness: 2px;
+  }
+  .vd-logout-form {
+    display: inline;
+    margin: 0;
+  }
+  .vd-logout-btn {
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .vd-logout-btn:hover {
+    background-color: #FEF2F2;
+    color: #B91C1C;
+  }
   .vp-shell {
-    max-width: 1120px;
-    margin: 28px auto 44px;
-    padding: 0 16px;
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 24px 20px 0;
   }
   .vp-box {
     background: #ffffff;
-    border: 1px solid #dce3f0;
-    border-radius: 14px;
+    border: 1px solid var(--ref-border);
+    border-radius: 16px;
     padding: 22px 24px;
-    box-shadow: 0 6px 20px rgba(15, 42, 107, 0.06);
+    box-shadow: var(--ref-shadow);
     margin-bottom: 20px;
   }
   .vp-top-bar {
@@ -560,218 +673,240 @@ require_once __DIR__ . '/../../includes/header.php';
   }
 </style>
 
-<div class="vp-shell">
-  <div class="vp-box">
-    <div class="vp-top-bar">
-      <div>
-        <span class="vp-tag">AUTHORISED VENDOR</span>
-        <span class="vp-pill-ok">Approved &amp; Active</span>
-        <h1 class="vp-heading">Vendor Profile &amp; Contact Settings</h1>
-        <p class="vp-sub">Review your registered business identity and keep your contact details up to date.</p>
+<div class="vd-workspace">
+  <div class="vd-subbar">
+    <div class="vd-container vd-subbar-inner">
+      <div class="vd-vendor-id-group">
+        <span class="vd-badge vd-badge-blue">Vendor Code: <?php echo as_e((string) $vendor['vendor_code']); ?></span>
+        <span class="vd-vendor-name"><?php echo as_e((string) $vendor['business_name']); ?></span>
       </div>
-      <div style="display:flex; gap:10px; flex-wrap:wrap;">
-        <a href="change_password.php" class="vp-btn-primary">Change Password</a>
-        <a href="dashboard.php" class="vp-btn-sec">&larr; Dashboard</a>
-      </div>
+      <nav class="vd-portal-nav" aria-label="Vendor Portal Navigation">
+        <a href="dashboard.php" class="vd-nav-link">Dashboard</a>
+        <a href="members.php" class="vd-nav-link">Members</a>
+        <a href="ledger.php" class="vd-nav-link">Ledger</a>
+        <a href="reports.php" class="vd-nav-link">Reports</a>
+        <a href="profile.php" class="vd-nav-link is-active">Profile</a>
+        <form method="post" action="logout.php" class="vd-logout-form">
+          <?php echo csrf_input(); ?>
+          <button type="submit" class="vd-logout-btn">Logout</button>
+        </form>
+      </nav>
     </div>
   </div>
 
-  <?php if (is_array($flash) && !empty($flash['message'])): ?>
-    <?php $fType = in_array((string) ($flash['type'] ?? ''), ['danger', 'warning', 'success', 'info'], true) ? (string) $flash['type'] : 'info'; ?>
-    <div class="vp-alert vp-alert-<?php echo as_e($fType); ?>" role="alert">
-      <div style="font-weight:700;"><?php echo as_e((string) $flash['message']); ?></div>
-      <?php if ($fieldErrors !== []): ?>
-        <ul style="margin:6px 0 0; padding-left:18px;">
-          <?php foreach ($fieldErrors as $errMsg): ?>
-            <li><?php echo as_e((string) $errMsg); ?></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
+  <div class="vp-shell">
+    <div class="vp-box">
+      <div class="vp-top-bar">
+        <div>
+          <span class="vp-tag">AUTHORISED VENDOR</span>
+          <span class="vp-pill-ok">Approved &amp; Active</span>
+          <h1 class="vp-heading">Vendor Profile &amp; Contact Settings</h1>
+          <p class="vp-sub">Review your registered business identity and keep your contact details up to date.</p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <a href="change_password.php" class="vp-btn-primary">Change Password</a>
+          <a href="dashboard.php" class="vp-btn-sec">&larr; Dashboard</a>
+        </div>
+      </div>
     </div>
-  <?php endif; ?>
 
-  <div class="vp-cols">
-    <div>
-      <section class="vp-box">
-        <h2 class="vp-sec-title">Business &amp; Assignment Details</h2>
+    <?php if (is_array($flash) && !empty($flash['message'])): ?>
+      <?php $fType = in_array((string) ($flash['type'] ?? ''), ['danger', 'warning', 'success', 'info'], true) ? (string) $flash['type'] : 'info'; ?>
+      <div class="vp-alert vp-alert-<?php echo as_e($fType); ?>" role="alert">
+        <div style="font-weight:700;"><?php echo as_e((string) $flash['message']); ?></div>
+        <?php if ($fieldErrors !== []): ?>
+          <ul style="margin:6px 0 0; padding-left:18px;">
+            <?php foreach ($fieldErrors as $errMsg): ?>
+              <li><?php echo as_e((string) $errMsg); ?></li>
+            <?php endforeach; ?>
+          </ul>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
 
-        <div class="vp-info-card">
-          <div class="vp-info-label">Unique Vendor ID</div>
-          <div class="vp-info-val" style="color:#173a8a;"><?php echo as_e((string) $vendor['vendor_code']); ?></div>
-        </div>
+    <div class="vp-cols">
+      <div>
+        <section class="vp-box">
+          <h2 class="vp-sec-title">Business &amp; Assignment Details</h2>
 
-        <div class="vp-info-card">
-          <div class="vp-info-label">Registered Business Name</div>
-          <div class="vp-info-val"><?php echo as_e((string) $vendor['business_name']); ?></div>
-        </div>
-
-        <div class="vp-info-card">
-          <div class="vp-info-label">Business Category / Subject</div>
-          <div class="vp-info-val"><?php echo as_e((string) ($vendor['business_category'] ?: 'Not specified')); ?></div>
-        </div>
-
-        <div class="vp-two-col">
           <div class="vp-info-card">
-            <div class="vp-info-label">Approval Status</div>
-            <div class="vp-info-val"><?php echo as_e(ucfirst((string) $vendor['approval_status'])); ?></div>
+            <div class="vp-info-label">Unique Vendor ID</div>
+            <div class="vp-info-val" style="color:#173a8a;"><?php echo as_e((string) $vendor['vendor_code']); ?></div>
           </div>
-          <div class="vp-info-card">
-            <div class="vp-info-label">Account Status</div>
-            <div class="vp-info-val"><?php echo as_e(ucfirst((string) $vendor['activation_status'])); ?></div>
-          </div>
-        </div>
 
-        <div class="vp-two-col">
           <div class="vp-info-card">
-            <div class="vp-info-label">Applied On</div>
-            <div class="vp-info-val"><?php echo as_e(date('d M Y', strtotime((string) $vendor['application_date']))); ?></div>
+            <div class="vp-info-label">Registered Business Name</div>
+            <div class="vp-info-val"><?php echo as_e((string) $vendor['business_name']); ?></div>
           </div>
+
           <div class="vp-info-card">
-            <div class="vp-info-label">Approved On</div>
-            <div class="vp-info-val">
-              <?php echo !empty($vendor['approved_at']) ? as_e(date('d M Y', strtotime((string) $vendor['approved_at']))) : 'N/A'; ?>
+            <div class="vp-info-label">Business Category / Subject</div>
+            <div class="vp-info-val"><?php echo as_e((string) ($vendor['business_category'] ?: 'Not specified')); ?></div>
+          </div>
+
+          <div class="vp-two-col">
+            <div class="vp-info-card">
+              <div class="vp-info-label">Approval Status</div>
+              <div class="vp-info-val"><?php echo as_e(ucfirst((string) $vendor['approval_status'])); ?></div>
+            </div>
+            <div class="vp-info-card">
+              <div class="vp-info-label">Account Status</div>
+              <div class="vp-info-val"><?php echo as_e(ucfirst((string) $vendor['activation_status'])); ?></div>
             </div>
           </div>
-        </div>
 
-        <div class="vp-info-card" style="margin-bottom:0;">
-          <div class="vp-info-label">Assigned Distributor</div>
-          <div class="vp-info-val">
-            <?php if (!empty($vendor['distributor_code'])): ?>
-              <?php echo as_e((string) $vendor['distributor_code']); ?>
-              <?php if (!empty($vendor['distributor_name'])): ?>
-                &mdash; <?php echo as_e((string) $vendor['distributor_name']); ?>
-              <?php endif; ?>
-            <?php else: ?>
-              Direct / Unassigned
-            <?php endif; ?>
+          <div class="vp-two-col">
+            <div class="vp-info-card">
+              <div class="vp-info-label">Applied On</div>
+              <div class="vp-info-val"><?php echo as_e(date('d M Y', strtotime((string) $vendor['application_date']))); ?></div>
+            </div>
+            <div class="vp-info-card">
+              <div class="vp-info-label">Approved On</div>
+              <div class="vp-info-val">
+                <?php echo !empty($vendor['approved_at']) ? as_e(date('d M Y', strtotime((string) $vendor['approved_at']))) : 'N/A'; ?>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
+
+          <div class="vp-info-card" style="margin-bottom:0;">
+            <div class="vp-info-label">Assigned Distributor</div>
+            <div class="vp-info-val">
+              <?php if (!empty($vendor['distributor_code'])): ?>
+                <?php echo as_e((string) $vendor['distributor_code']); ?>
+                <?php if (!empty($vendor['distributor_name'])): ?>
+                  &mdash; <?php echo as_e((string) $vendor['distributor_name']); ?>
+                <?php endif; ?>
+              <?php else: ?>
+                Direct / Unassigned
+              <?php endif; ?>
+            </div>
+          </div>
+        </section>
+
+        <section class="vp-box">
+          <h2 class="vp-sec-title">Password Management</h2>
+          <p class="vp-sub" style="margin-bottom:14px;">Update your Vendor Portal password anytime to keep your account secure.</p>
+          <a href="change_password.php" class="vp-btn-sec" style="display:block; text-align:center;">Update Portal Password &rarr;</a>
+        </section>
+      </div>
 
       <section class="vp-box">
-        <h2 class="vp-sec-title">Password Management</h2>
-        <p class="vp-sub" style="margin-bottom:14px;">Update your Vendor Portal password anytime to keep your account secure.</p>
-        <a href="change_password.php" class="vp-btn-sec" style="display:block; text-align:center;">Update Portal Password &rarr;</a>
+        <h2 class="vp-sec-title" style="margin-bottom:4px;">Contact &amp; Address Information</h2>
+        <p class="vp-sub" style="margin-bottom:18px;">Updating your primary contact number or email also updates your login identifier.</p>
+
+        <form method="post" action="profile.php" novalidate>
+          <?php echo csrf_input(); ?>
+
+          <div class="vp-form-grid">
+            <div class="vp-field">
+              <label for="contact_person">Contact Person Name *</label>
+              <input
+                type="text"
+                class="vp-control"
+                id="contact_person"
+                name="contact_person"
+                maxlength="150"
+                required
+                value="<?php echo as_e($formValues['contact_person']); ?>"
+              >
+              <?php if (isset($fieldErrors['contact_person'])): ?>
+                <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['contact_person']); ?></div>
+              <?php endif; ?>
+            </div>
+
+            <div class="vp-field">
+              <label for="contact_number">Contact Number (10 Digits) *</label>
+              <input
+                type="tel"
+                class="vp-control"
+                id="contact_number"
+                name="contact_number"
+                inputmode="numeric"
+                pattern="[0-9]{10}"
+                maxlength="10"
+                required
+                value="<?php echo as_e($formValues['contact_number']); ?>"
+              >
+              <?php if (isset($fieldErrors['contact_number'])): ?>
+                <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['contact_number']); ?></div>
+              <?php endif; ?>
+            </div>
+
+            <div class="vp-field">
+              <label for="alternate_number">Alternate Contact Number (Optional)</label>
+              <input
+                type="tel"
+                class="vp-control"
+                id="alternate_number"
+                name="alternate_number"
+                inputmode="numeric"
+                pattern="[0-9]{10}"
+                maxlength="10"
+                placeholder="10-digit alternate number"
+                value="<?php echo as_e($formValues['alternate_number']); ?>"
+              >
+              <?php if (isset($fieldErrors['alternate_number'])): ?>
+                <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['alternate_number']); ?></div>
+              <?php endif; ?>
+            </div>
+
+            <div class="vp-field">
+              <label for="email">Email Address (Optional)</label>
+              <input
+                type="email"
+                class="vp-control"
+                id="email"
+                name="email"
+                maxlength="190"
+                placeholder="vendor@example.com"
+                value="<?php echo as_e($formValues['email']); ?>"
+              >
+              <?php if (isset($fieldErrors['email'])): ?>
+                <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['email']); ?></div>
+              <?php endif; ?>
+            </div>
+
+            <div class="vp-field vp-span-2">
+              <label for="address">Complete Business Address *</label>
+              <textarea
+                class="vp-control"
+                id="address"
+                name="address"
+                rows="3"
+                maxlength="1000"
+                required
+              ><?php echo as_e($formValues['address']); ?></textarea>
+              <?php if (isset($fieldErrors['address'])): ?>
+                <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['address']); ?></div>
+              <?php endif; ?>
+            </div>
+
+            <div class="vp-field">
+              <label for="pincode">Pincode (6 Digits) *</label>
+              <input
+                type="text"
+                class="vp-control"
+                id="pincode"
+                name="pincode"
+                inputmode="numeric"
+                pattern="[1-9][0-9]{5}"
+                maxlength="6"
+                required
+                value="<?php echo as_e($formValues['pincode']); ?>"
+              >
+              <?php if (isset($fieldErrors['pincode'])): ?>
+                <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['pincode']); ?></div>
+              <?php endif; ?>
+            </div>
+          </div>
+
+          <div class="vp-actions">
+            <button type="submit" class="vp-btn-primary">Save Profile Changes</button>
+            <a href="profile.php" class="vp-btn-sec">Reset</a>
+          </div>
+        </form>
       </section>
     </div>
-
-    <section class="vp-box">
-      <h2 class="vp-sec-title" style="margin-bottom:4px;">Contact &amp; Address Information</h2>
-      <p class="vp-sub" style="margin-bottom:18px;">Updating your primary contact number or email also updates your login identifier.</p>
-
-      <form method="post" action="profile.php" novalidate>
-        <?php echo csrf_input(); ?>
-
-        <div class="vp-form-grid">
-          <div class="vp-field">
-            <label for="contact_person">Contact Person Name *</label>
-            <input
-              type="text"
-              class="vp-control"
-              id="contact_person"
-              name="contact_person"
-              maxlength="150"
-              required
-              value="<?php echo as_e($formValues['contact_person']); ?>"
-            >
-            <?php if (isset($fieldErrors['contact_person'])): ?>
-              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['contact_person']); ?></div>
-            <?php endif; ?>
-          </div>
-
-          <div class="vp-field">
-            <label for="contact_number">Contact Number (10 Digits) *</label>
-            <input
-              type="tel"
-              class="vp-control"
-              id="contact_number"
-              name="contact_number"
-              inputmode="numeric"
-              pattern="[0-9]{10}"
-              maxlength="10"
-              required
-              value="<?php echo as_e($formValues['contact_number']); ?>"
-            >
-            <?php if (isset($fieldErrors['contact_number'])): ?>
-              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['contact_number']); ?></div>
-            <?php endif; ?>
-          </div>
-
-          <div class="vp-field">
-            <label for="alternate_number">Alternate Contact Number (Optional)</label>
-            <input
-              type="tel"
-              class="vp-control"
-              id="alternate_number"
-              name="alternate_number"
-              inputmode="numeric"
-              pattern="[0-9]{10}"
-              maxlength="10"
-              placeholder="10-digit alternate number"
-              value="<?php echo as_e($formValues['alternate_number']); ?>"
-            >
-            <?php if (isset($fieldErrors['alternate_number'])): ?>
-              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['alternate_number']); ?></div>
-            <?php endif; ?>
-          </div>
-
-          <div class="vp-field">
-            <label for="email">Email Address (Optional)</label>
-            <input
-              type="email"
-              class="vp-control"
-              id="email"
-              name="email"
-              maxlength="190"
-              placeholder="vendor@example.com"
-              value="<?php echo as_e($formValues['email']); ?>"
-            >
-            <?php if (isset($fieldErrors['email'])): ?>
-              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['email']); ?></div>
-            <?php endif; ?>
-          </div>
-
-          <div class="vp-field vp-span-2">
-            <label for="address">Complete Business Address *</label>
-            <textarea
-              class="vp-control"
-              id="address"
-              name="address"
-              rows="3"
-              maxlength="1000"
-              required
-            ><?php echo as_e($formValues['address']); ?></textarea>
-            <?php if (isset($fieldErrors['address'])): ?>
-              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['address']); ?></div>
-            <?php endif; ?>
-          </div>
-
-          <div class="vp-field">
-            <label for="pincode">Pincode (6 Digits) *</label>
-            <input
-              type="text"
-              class="vp-control"
-              id="pincode"
-              name="pincode"
-              inputmode="numeric"
-              pattern="[1-9][0-9]{5}"
-              maxlength="6"
-              required
-              value="<?php echo as_e($formValues['pincode']); ?>"
-            >
-            <?php if (isset($fieldErrors['pincode'])): ?>
-              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['pincode']); ?></div>
-            <?php endif; ?>
-          </div>
-        </div>
-
-        <div class="vp-actions">
-          <button type="submit" class="vp-btn-primary">Save Profile Changes</button>
-          <a href="profile.php" class="vp-btn-sec">Reset</a>
-        </div>
-      </form>
-    </section>
   </div>
 </div>
 

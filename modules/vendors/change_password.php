@@ -215,17 +215,130 @@ require_once __DIR__ . '/../../includes/header.php';
 ?>
 
 <style>
+  :root {
+    --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
+    --ref-green: #0E9F6E;
+    --ref-green-deep: #0A9B4A;
+    --ref-bg: #EDF1F8;
+    --ref-card: #FFFFFF;
+    --ref-text: #1A2540;
+    --ref-muted: #68748C;
+    --ref-border: #DDE4F0;
+    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+  }
+  .vd-workspace {
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    min-height: 70vh;
+    padding-bottom: 48px;
+  }
+  .vd-workspace * {
+    box-sizing: border-box;
+  }
+  .vd-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .vd-subbar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E5E7EB;
+    box-shadow: 0 1px 3px rgba(11, 61, 145, 0.04);
+  }
+  .vd-subbar-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .vd-vendor-id-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .vd-vendor-name {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ref-text);
+    overflow-wrap: anywhere;
+  }
+  .vd-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .vd-badge-blue {
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid var(--ref-border);
+  }
+  .vd-portal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .vd-nav-link {
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .vd-nav-link:hover {
+    color: var(--ref-blue);
+  }
+  .vd-nav-link.is-active {
+    color: var(--ref-blue);
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    text-decoration-thickness: 2px;
+  }
+  .vd-logout-form {
+    display: inline;
+    margin: 0;
+  }
+  .vd-logout-btn {
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .vd-logout-btn:hover {
+    background-color: #FEF2F2;
+    color: #B91C1C;
+  }
   .vp-shell {
-    max-width: 540px;
-    margin: 32px auto 48px;
-    padding: 0 16px;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 28px 20px 0;
   }
   .vp-box {
     background: #ffffff;
-    border: 1px solid #dce3f0;
-    border-radius: 14px;
+    border: 1px solid var(--ref-border);
+    border-radius: 16px;
     padding: 26px;
-    box-shadow: 0 8px 24px rgba(15, 42, 107, 0.07);
+    box-shadow: var(--ref-shadow);
   }
   .vp-top {
     display: flex;
@@ -353,103 +466,125 @@ require_once __DIR__ . '/../../includes/header.php';
   .vp-alert-info { background: #e0f2fe; color: #0c4a6e; border: 1px solid #7dd3fc; }
 </style>
 
-<div class="vp-shell">
-  <section class="vp-box">
-    <div class="vp-top">
-      <div>
-        <span class="vp-tag">AUTHORISED VENDOR</span>
-        <h1 class="vp-heading">Change Portal Password</h1>
-        <p class="vp-sub">
-          Account: <strong><?php echo as_e((string) $vendor['vendor_code']); ?></strong> &bull;
-          <?php echo as_e((string) $vendor['business_name']); ?>
-        </p>
+<div class="vd-workspace">
+  <div class="vd-subbar">
+    <div class="vd-container vd-subbar-inner">
+      <div class="vd-vendor-id-group">
+        <span class="vd-badge vd-badge-blue">Vendor Code: <?php echo as_e((string) $vendor['vendor_code']); ?></span>
+        <span class="vd-vendor-name"><?php echo as_e((string) $vendor['business_name']); ?></span>
       </div>
-      <a href="profile.php" class="vp-btn-sec">&larr; Profile</a>
+      <nav class="vd-portal-nav" aria-label="Vendor Portal Navigation">
+        <a href="dashboard.php" class="vd-nav-link">Dashboard</a>
+        <a href="members.php" class="vd-nav-link">Members</a>
+        <a href="ledger.php" class="vd-nav-link">Ledger</a>
+        <a href="reports.php" class="vd-nav-link">Reports</a>
+        <a href="profile.php" class="vd-nav-link">Profile</a>
+        <form method="post" action="logout.php" class="vd-logout-form">
+          <?php echo csrf_input(); ?>
+          <button type="submit" class="vd-logout-btn">Logout</button>
+        </form>
+      </nav>
     </div>
+  </div>
 
-    <?php if (is_array($flash) && !empty($flash['message'])): ?>
-      <?php $fType = in_array((string) ($flash['type'] ?? ''), ['danger', 'warning', 'success', 'info'], true) ? (string) $flash['type'] : 'info'; ?>
-      <div class="vp-alert vp-alert-<?php echo as_e($fType); ?>" role="alert">
-        <div style="font-weight:700;"><?php echo as_e((string) $flash['message']); ?></div>
-        <?php if ($fieldErrors !== []): ?>
-          <ul style="margin:6px 0 0; padding-left:18px;">
-            <?php foreach ($fieldErrors as $errMsg): ?>
-              <li><?php echo as_e((string) $errMsg); ?></li>
-            <?php endforeach; ?>
-          </ul>
-        <?php endif; ?>
-      </div>
-    <?php endif; ?>
-
-    <form method="post" action="change_password.php" novalidate autocomplete="off">
-      <?php echo csrf_input(); ?>
-
-      <div class="vp-field">
-        <label for="current_password">Current Password *</label>
-        <div class="vp-pw-wrap">
-          <input
-            type="password"
-            class="vp-control"
-            id="current_password"
-            name="current_password"
-            maxlength="256"
-            required
-            autocomplete="current-password"
-          >
-          <button type="button" class="vp-toggle-btn" data-toggle-pw="current_password">Show</button>
+  <div class="vp-shell">
+    <section class="vp-box">
+      <div class="vp-top">
+        <div>
+          <span class="vp-tag">AUTHORISED VENDOR</span>
+          <h1 class="vp-heading">Change Portal Password</h1>
+          <p class="vp-sub">
+            Account: <strong><?php echo as_e((string) $vendor['vendor_code']); ?></strong> &bull;
+            <?php echo as_e((string) $vendor['business_name']); ?>
+          </p>
         </div>
-        <?php if (isset($fieldErrors['current_password'])): ?>
-          <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['current_password']); ?></div>
-        <?php endif; ?>
+        <a href="profile.php" class="vp-btn-sec">&larr; Profile</a>
       </div>
 
-      <div class="vp-field">
-        <label for="new_password">New Password *</label>
-        <div class="vp-pw-wrap">
-          <input
-            type="password"
-            class="vp-control"
-            id="new_password"
-            name="new_password"
-            minlength="8"
-            maxlength="128"
-            required
-            autocomplete="new-password"
-          >
-          <button type="button" class="vp-toggle-btn" data-toggle-pw="new_password">Show</button>
+      <?php if (is_array($flash) && !empty($flash['message'])): ?>
+        <?php $fType = in_array((string) ($flash['type'] ?? ''), ['danger', 'warning', 'success', 'info'], true) ? (string) $flash['type'] : 'info'; ?>
+        <div class="vp-alert vp-alert-<?php echo as_e($fType); ?>" role="alert">
+          <div style="font-weight:700;"><?php echo as_e((string) $flash['message']); ?></div>
+          <?php if ($fieldErrors !== []): ?>
+            <ul style="margin:6px 0 0; padding-left:18px;">
+              <?php foreach ($fieldErrors as $errMsg): ?>
+                <li><?php echo as_e((string) $errMsg); ?></li>
+              <?php endforeach; ?>
+            </ul>
+          <?php endif; ?>
         </div>
-        <div class="vp-hint">Use 8&ndash;128 characters with at least one letter and one number.</div>
-        <?php if (isset($fieldErrors['new_password'])): ?>
-          <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['new_password']); ?></div>
-        <?php endif; ?>
-      </div>
+      <?php endif; ?>
 
-      <div class="vp-field">
-        <label for="confirm_password">Confirm New Password *</label>
-        <div class="vp-pw-wrap">
-          <input
-            type="password"
-            class="vp-control"
-            id="confirm_password"
-            name="confirm_password"
-            minlength="8"
-            maxlength="128"
-            required
-            autocomplete="new-password"
-          >
-          <button type="button" class="vp-toggle-btn" data-toggle-pw="confirm_password">Show</button>
+      <form method="post" action="change_password.php" novalidate autocomplete="off">
+        <?php echo csrf_input(); ?>
+
+        <div class="vp-field">
+          <label for="current_password">Current Password *</label>
+          <div class="vp-pw-wrap">
+            <input
+              type="password"
+              class="vp-control"
+              id="current_password"
+              name="current_password"
+              maxlength="256"
+              required
+              autocomplete="current-password"
+            >
+            <button type="button" class="vp-toggle-btn" data-toggle-pw="current_password">Show</button>
+          </div>
+          <?php if (isset($fieldErrors['current_password'])): ?>
+            <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['current_password']); ?></div>
+          <?php endif; ?>
         </div>
-        <?php if (isset($fieldErrors['confirm_password'])): ?>
-          <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['confirm_password']); ?></div>
-        <?php endif; ?>
-      </div>
 
-      <div class="vp-actions">
-        <button type="submit" class="vp-btn-primary">Update Password</button>
-        <a href="dashboard.php" class="vp-btn-sec">Cancel</a>
-      </div>
-    </form>
-  </section>
+        <div class="vp-field">
+          <label for="new_password">New Password *</label>
+          <div class="vp-pw-wrap">
+            <input
+              type="password"
+              class="vp-control"
+              id="new_password"
+              name="new_password"
+              minlength="8"
+              maxlength="128"
+              required
+              autocomplete="new-password"
+            >
+            <button type="button" class="vp-toggle-btn" data-toggle-pw="new_password">Show</button>
+          </div>
+          <div class="vp-hint">Use 8&ndash;128 characters with at least one letter and one number.</div>
+          <?php if (isset($fieldErrors['new_password'])): ?>
+            <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['new_password']); ?></div>
+          <?php endif; ?>
+        </div>
+
+        <div class="vp-field">
+          <label for="confirm_password">Confirm New Password *</label>
+          <div class="vp-pw-wrap">
+            <input
+              type="password"
+              class="vp-control"
+              id="confirm_password"
+              name="confirm_password"
+              minlength="8"
+              maxlength="128"
+              required
+              autocomplete="new-password"
+            >
+            <button type="button" class="vp-toggle-btn" data-toggle-pw="confirm_password">Show</button>
+          </div>
+          <?php if (isset($fieldErrors['confirm_password'])): ?>
+            <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['confirm_password']); ?></div>
+          <?php endif; ?>
+        </div>
+
+        <div class="vp-actions">
+          <button type="submit" class="vp-btn-primary">Update Password</button>
+          <a href="dashboard.php" class="vp-btn-sec">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </div>
 </div>
 
 <script>
