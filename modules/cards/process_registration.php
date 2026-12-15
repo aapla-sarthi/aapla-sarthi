@@ -421,4 +421,8 @@ if (function_exists('log_audit')) {
     );
 }
 
+// New accounts cannot sign in until approved. Authorize only this checkout.
+if (!$isLoggedInMember) {
+    $_SESSION["cards_checkout"] = [$cardId, $registrationId, $userId, time() + 1800];
+}
 cards_redirect(getPaymentRedirectUrl($registrationId, $cardId));
