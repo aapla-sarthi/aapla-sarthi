@@ -28,6 +28,15 @@ if (!preg_match('#^(applications|application_view)\.php(\?[\w=&%.+-]*)?$#', $bac
 
 try {
     if ($action === 'save_public_metadata') {
+       if ($id <= 0) {
+    throw new RuntimeException('Invalid application ID.');
+}
+$exists = $pdo->prepare('SELECT 1 FROM service_providers WHERE id = ?');
+$exists->execute([$id]);
+if (!$exists->fetchColumn()) {
+    throw new RuntimeException('ASP application not found.');
+}
+
         $locality = post_str('locality');
         $latText = post_str('latitude');
         $lngText = post_str('longitude');
@@ -35,7 +44,11 @@ try {
         $phoneApproved = post_str('public_contact_approved') === '1' ? 1 : 0;
         $daysInput = strtolower(post_str('open_days'));
         $dayMap = ['mon','tue','wed','thu','fri','sat','sun'];
-        $days = array_values(array_unique(array_filter(array_map('trim', explode(',', $daysInput)), static fn($d) => in_array($d, $dayMap, true))));
+        $rawDays = array_values(array_filter(array_map('trim', explode(',', $daysInput)), static fn($d) => $d !== ''));
+        if ( array_diff($rawDays, $dayMap)) {
+        throw new RuntimeException('Operating days must use: mon,tue,wed,thu,fri,sat,sun.');
+     }
+       $days = array_values(array_unique($rawDays));
         $openTime = post_str('open_time');
         $closeTime = post_str('close_time');
         $hoursVerified = post_str('hours_verified') === '1' ? 1 : 0;
