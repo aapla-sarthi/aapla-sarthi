@@ -19,21 +19,25 @@ $link = static function (string $key) use ($L, $basePath): string {
 };
 
 /*
- * Social links. Real URLs will come from Team G's `social_links` table
- * (Admin → Social Media). Until then, set the URLs here. Links left as ''
- * show the icon but go nowhere until a URL is added.
+ * Social links come from Admin → Social Media (table `social_links`, "Shown in: Footer").
+ * Until Admin adds any, the default icons below are shown; ones without a URL go nowhere.
  */
-$socialLinks = [
-    ['name' => 'YouTube',   'icon' => 'youtube',   'url' => ''],
-    ['name' => 'Instagram', 'icon' => 'instagram', 'url' => ''],
-    ['name' => 'Facebook',  'icon' => 'facebook',  'url' => ''],
-    ['name' => 'LinkedIn',  'icon' => 'linkedin',  'url' => ''],
-    ['name' => 'X',         'icon' => 'x',         'url' => ''],
-    ['name' => 'WhatsApp',  'icon' => 'whatsapp',  'url' => 'https://wa.me/917400491393'],
-    ['name' => 'Telegram',  'icon' => 'telegram',  'url' => ''],
-];
+require_once __DIR__ . '/site_content.php';
+$socialLinks = as_get_social_links('footer');
+if (!$socialLinks) {
+    $socialLinks = [
+        ['name' => 'YouTube',   'icon' => 'youtube',   'url' => ''],
+        ['name' => 'Instagram', 'icon' => 'instagram', 'url' => ''],
+        ['name' => 'Facebook',  'icon' => 'facebook',  'url' => ''],
+        ['name' => 'LinkedIn',  'icon' => 'linkedin',  'url' => ''],
+        ['name' => 'X',         'icon' => 'x',         'url' => ''],
+        ['name' => 'WhatsApp',  'icon' => 'whatsapp',  'url' => 'https://wa.me/917400491393'],
+        ['name' => 'Telegram',  'icon' => 'telegram',  'url' => ''],
+    ];
+}
 
 $socialIcons = [
+    'other'     => '<path d="M10.6 13.4a1 1 0 0 1 0-1.4l3.4-3.4a1 1 0 1 1 1.4 1.4L12 13.4a1 1 0 0 1-1.4 0zM13.5 6.1l1.6-1.6a4.5 4.5 0 0 1 6.4 6.4l-2.5 2.5a4.5 4.5 0 0 1-6.4 0 1 1 0 1 1 1.4-1.4 2.5 2.5 0 0 0 3.6 0l2.5-2.5a2.5 2.5 0 0 0-3.6-3.6l-1.6 1.6a1 1 0 1 1-1.4-1.4zM10.5 17.9l-1.6 1.6a4.5 4.5 0 0 1-6.4-6.4L5 10.6a4.5 4.5 0 0 1 6.4 0 1 1 0 1 1-1.4 1.4 2.5 2.5 0 0 0-3.6 0l-2.5 2.5a2.5 2.5 0 0 0 3.6 3.6l1.6-1.6a1 1 0 1 1 1.4 1.4z"/>',
     'youtube'   => '<path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8zM9.7 15.1V8.9l5.8 3.1-5.8 3.1z"/>',
     'instagram' => '<path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4zM17.3 5.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zM12 2.2c2.7 0 3 0 4 .1 1 0 1.6.2 2 .4.5.2.9.4 1.3.8.4.4.6.8.8 1.3.1.4.3 1 .4 2 0 1 .1 1.3.1 4s0 3-.1 4c0 1-.2 1.6-.4 2-.2.5-.4.9-.8 1.3-.4.4-.8.6-1.3.8-.4.1-1 .3-2 .4-1 0-1.3.1-4 .1s-3 0-4-.1c-1 0-1.6-.2-2-.4a3.6 3.6 0 0 1-1.3-.8 3.6 3.6 0 0 1-.8-1.3c-.1-.4-.3-1-.4-2 0-1-.1-1.3-.1-4s0-3 .1-4c0-1 .2-1.6.4-2 .2-.5.4-.9.8-1.3.4-.4.8-.6 1.3-.8.4-.1 1-.3 2-.4 1 0 1.3-.1 4-.1z"/>',
     'facebook'  => '<path d="M14 8.5V6.6c0-.9.6-1.1 1-1.1h2.6V1.6L14 1.5c-4 0-4.9 3-4.9 4.9v2.1H6.8v4H9.1V22.5H14V12.5h3.3l.4-4H14z"/>',
@@ -124,7 +128,7 @@ $footerGroups = [
                         <?php $hasUrl = $s['url'] !== ''; ?>
                         <li>
                             <a href="<?php echo as_e($hasUrl ? $s['url'] : '#'); ?>" class="social-btn"<?php echo $hasUrl ? ' target="_blank" rel="noopener noreferrer"' : ' data-pending="true"'; ?> aria-label="<?php echo as_e($s['name']); ?>">
-                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><?php echo $socialIcons[$s['icon']]; ?></svg>
+                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><?php echo $socialIcons[$s['icon']] ?? $socialIcons['other']; ?></svg>
                             </a>
                         </li>
                     <?php endforeach; ?>

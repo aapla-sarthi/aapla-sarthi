@@ -86,7 +86,7 @@ h1, h2, h3 { line-height: 1.25; margin: 0 0 .5em; }
 .header-inner { display: flex; align-items: center; gap: 16px; min-height: var(--header-h); max-width: 1360px; }
 
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; flex-shrink: 0; }
-.brand-logo { width: 52px; height: 52px; object-fit: contain; }
+.brand-logo { width: 238px; height: auto; max-height: 68px; object-fit: contain; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.1; }
 .brand-name { font-weight: 800; font-size: 19px; color: var(--blue); letter-spacing: .5px; }
 .brand-tagline { font-size: 12px; color: var(--muted); font-weight: 600; }
@@ -163,7 +163,7 @@ h1, h2, h3 { line-height: 1.25; margin: 0 0 .5em; }
 @media (max-width: 420px) {
     .brand-tagline { display: none; }
     .brand-name { font-size: 17px; }
-    .brand-logo { width: 44px; height: 44px; }
+    .brand-logo { width: 205px; max-height: 58px; height: auto; }
 }
 
 /* ---------- Sections ---------- */
@@ -206,6 +206,12 @@ h1, h2, h3 { line-height: 1.25; margin: 0 0 .5em; }
     padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
     border-left: 4px solid var(--yellow);
 }
+a.hero-slide-label { color: #fff; text-decoration: none; }
+a.hero-slide-label:hover { background: rgba(11, 31, 82, .9); }
+a.hero-slide-label strong { color: var(--yellow); }
+/* The text layer lets clicks through to the slider (arrows, dots, banner links) except on its own content. */
+.hero-overlay { pointer-events: none; }
+.hero-content { pointer-events: auto; }
 .hero-overlay { display: flex; align-items: center; width: 100%; padding: 48px 0 130px; }
 .hero-content { max-width: 620px; }
 .hero-badge {
@@ -279,6 +285,8 @@ h1, h2, h3 { line-height: 1.25; margin: 0 0 .5em; }
 .plan-top img { width: 56px; height: 56px; border-radius: 50%; background: #fff; padding: 3px; flex-shrink: 0; }
 .plan-top h3 { font-size: 21px; margin: 0; }
 .plan-save { margin: 2px 0 0; font-weight: 800; font-size: 16px; }
+.plan-save-label { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.header-logout-form { display: inline-flex; margin: 0; }
 .plan-health { border-top: 6px solid var(--blue); }
 .plan-health h3 { color: var(--blue); }
 .plan-health .plan-save { color: var(--blue-dark); }
