@@ -79,7 +79,7 @@ if (get('format') === 'print') {
 <title><?= e($R['label']) ?> report · Aapla Sarthi</title>
 <link rel="stylesheet" href="assets/admin.css">
 </head>
-<body class="print-report">
+<body class="admin-area print-report">
   <div class="print-actions no-print">
     <button class="btn btn-primary" type="button" data-print>Print / Save as PDF</button>
     <a class="btn btn-light" href="reports.php<?= e(qs(['format' => null])) ?>">← Back to reports</a>

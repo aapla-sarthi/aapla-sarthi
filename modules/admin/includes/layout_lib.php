@@ -1,0 +1,74 @@
+<?php
+/**
+ * Page layout: Team A's shared header and footer around the admin menu and content.
+ *
+ * The shared files set common variable names ($key, $lang, $link, $items ...), so they are
+ * loaded inside functions: nothing in them can overwrite a variable the admin page uses.
+ */
+
+/** Prints includes/header.php and keeps its link map, which the footer also needs. */
+function shared_header(string $pageTitle): void
+{
+    header('X-Robots-Tag: noindex, nofollow');   // admin pages stay out of search engines
+    $basePath = '../../';
+    $activeNav = '';
+    require PROJECT_ROOT . '/includes/header.php';
+    shared_links($asLinks ?? []);
+    echo '<link rel="stylesheet" href="assets/admin.css">' . "\n";
+}
+
+/** Prints includes/footer.php, which also closes the page. */
+function shared_footer(): void
+{
+    $basePath = '../../';
+    $asLinks = shared_links();
+    require PROJECT_ROOT . '/includes/footer.php';
+}
+
+/** Keeps the header's link map for the footer. */
+function shared_links(?array $set = null): array
+{
+    static $links = [];
+    return $set === null ? $links : $links = $set;
+}
+
+/** Opens the admin area: menu, page title and messages. layout_bottom.php closes it. */
+function admin_shell_start(string $pageTitle, string $active): void
+{
+    $nav = [
+        ['index.php',         'dashboard',     'Dashboard'],
+        ['registrations.php', 'registrations', 'Registrations'],
+        ['payments.php',      'payments',      'Payments'],
+        ['cards.php',         'cards',         'Cards'],
+        ['discounts.php',     'discounts',     'Discounts'],
+        ['commissions.php',   'commissions',   'Commissions'],
+        ['reports.php',       'reports',       'Reports & Export'],
+        ['partners.php',      'partners',      'Tie-ups / Partners'],
+        ['categories.php',    'categories',    'Categories'],
+        ['banners.php',       'banners',       'Home Banners'],
+        ['ads.php',           'ads',           'Advertisements'],
+        ['social.php',        'social',        'Social Media'],
+        ['settings.php',      'settings',      'Website Settings'],
+        ['languages.php',     'languages',     'Languages'],
+        ['backup.php',        'backup',        'Database Backup'],
+        ['activity.php',      'activity',      'Activity Log'],
+    ];
+    ?>
+<div class="admin-area" lang="en">
+  <div class="admin-bar">
+    <button class="btn btn-light btn-sm admin-menu-btn" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle>☰ Admin menu</button>
+    <span class="who">Logged in as <?= e(current_admin()['name'] ?? '') ?></span>
+  </div>
+  <div class="shell">
+    <nav class="sidebar" id="sidebar" aria-label="Admin sections">
+      <?php foreach ($nav as [$href, $key, $label]): ?>
+        <a href="<?= e($href) ?>"<?= $active === $key ? ' class="active" aria-current="page"' : '' ?>><?= e($label) ?></a>
+      <?php endforeach; ?>
+    </nav>
+    <div class="content">
+      <h1 class="page-title"><?= e($pageTitle) ?></h1>
+      <?php foreach (take_flashes() as $f): ?>
+        <div class="alert alert-<?= e($f['type']) ?>" role="status"><?= e($f['msg']) ?></div>
+      <?php endforeach; ?>
+<?php
+}

@@ -93,6 +93,6 @@ Pages use the shared `config/auth.php`: `require_role(['admin'])`, shared sessio
 
 Backups are written in plain PHP (no `mysqldump`, which cPanel often blocks) to `storage/backups/`. The folder creates its own `.htaccess` (blocks web access) and `.gitignore` (never committed). Download important backups and keep a copy off the server.
 
-## Waiting on other teams
+## Layout
 
-Shared header/footer from Team A once `includes/header.php` and `includes/footer.php` exist.
+Every admin page and the login page sit inside Team A's shared `includes/header.php` and `includes/footer.php`, with the admin menu and content between them (`includes/layout_lib.php`). The shared files are loaded inside functions, so their variables cannot overwrite a page's own. Every rule in `assets/admin.css` is limited to `.admin-area`, so it never changes the shared header or footer. The report print / PDF view has no header or menu on purpose. Logging out goes to the home page.
