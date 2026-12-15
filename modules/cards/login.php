@@ -43,43 +43,48 @@ $pageTitle = 'Member Login';
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
-<section class="section">
-    <div class="container">
-        <div style="max-width:460px;margin:0 auto;background:#fff;border:1px solid #dbe4f3;border-radius:16px;padding:2rem;box-shadow:0 10px 28px rgba(23,58,138,.09);">
-            <div style="text-align:center;margin-bottom:1.5rem;">
-                <h1 style="margin:0 0 .35rem;color:#173A8A;font-size:1.6rem;">Member Login</h1>
-                <p style="margin:0;color:#64748b;font-size:.95rem;">
-                    Sign in with your registered email, mobile number, or Member ID.
-                </p>
+<link rel="stylesheet" href="assets/css/cards.css">
+
+<section class="as-cards-page">
+    <div class="container as-cards-page-auth">
+        <div class="as-auth-card">
+            <div class="as-auth-header">
+                <span class="as-badge as-badge-blue">Member Portal</span>
+                <h1>Member Login</h1>
+                <p>Sign in with your registered email, mobile number, or Member ID.</p>
             </div>
 
             <?php foreach ($flashes as $flash): ?>
                 <?php
-                $isErr  = $flash['type'] === 'error';
-                $isWarn = $flash['type'] === 'warning';
-                $bg     = $isErr ? '#fef2f2' : ($isWarn ? '#fffbeb' : '#eff6ff');
-                $border = $isErr ? '#fecaca' : ($isWarn ? '#fde68a' : '#bfdbfe');
-                $color  = $isErr ? '#991b1b' : ($isWarn ? '#92400e' : '#1e40af');
+                $fType = (string) ($flash['type'] ?? 'info');
+                $alertClass = match ($fType) {
+                    'error'   => 'as-alert-error',
+                    'success' => 'as-alert-success',
+                    'warning' => 'as-alert-warning',
+                    default   => 'as-alert-info',
+                };
+                $alertIcon = $fType === 'error' ? '!' : ($fType === 'success' ? '&#10003;' : 'i');
                 ?>
-                <div role="status" style="background:<?php echo $bg; ?>;border:1px solid <?php echo $border; ?>;color:<?php echo $color; ?>;padding:.8rem 1rem;border-radius:10px;margin-bottom:1rem;font-size:.92rem;">
-                    <?php echo e($flash['message']); ?>
+                <div class="as-alert <?php echo $alertClass; ?>" role="status">
+                    <span class="as-alert-icon" aria-hidden="true"><?php echo $alertIcon; ?></span>
+                    <div class="as-alert-body"><?php echo e($flash['message']); ?></div>
                 </div>
             <?php endforeach; ?>
 
             <?php if ($error !== ''): ?>
-                <div role="alert" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:.8rem 1rem;border-radius:10px;margin-bottom:1rem;font-size:.92rem;">
-                    <?php echo e($error); ?>
+                <div class="as-alert as-alert-error" role="alert">
+                    <span class="as-alert-icon" aria-hidden="true">!</span>
+                    <div class="as-alert-body"><?php echo e($error); ?></div>
                 </div>
             <?php endif; ?>
 
             <form method="post" action="login.php" novalidate>
                 <?php echo csrf_input(); ?>
 
-                <div style="margin-bottom:1rem;">
-                    <label for="identifier" style="display:block;font-weight:700;color:#1e293b;margin-bottom:.4rem;font-size:.92rem;">
-                        Email, Mobile Number, or Member ID
-                    </label>
+                <div class="as-field">
+                    <label class="as-label" for="identifier">Email, Mobile Number, or Member ID</label>
                     <input
+                        class="as-input"
                         id="identifier"
                         name="identifier"
                         type="text"
@@ -88,42 +93,47 @@ require_once __DIR__ . '/../../includes/header.php';
                         autocomplete="username"
                         value="<?php echo e($identifier); ?>"
                         placeholder="e.g. 9876543210 or member@example.com"
-                        style="width:100%;padding:.75rem .9rem;border:1.5px solid #cbd5e1;border-radius:10px;font-size:1rem;"
                     >
                 </div>
 
-                <div style="margin-bottom:1.25rem;">
-                    <label for="password" style="display:block;font-weight:700;color:#1e293b;margin-bottom:.4rem;font-size:.92rem;">
-                        Password
-                    </label>
-                    <input
-                        id="password"
-                        name="password"
-                        type="password"
-                        required
-                        autocomplete="current-password"
-                        placeholder="Enter your password"
-                        style="width:100%;padding:.75rem .9rem;border:1.5px solid #cbd5e1;border-radius:10px;font-size:1rem;"
-                    >
+                <div class="as-field" style="margin-bottom:20px;">
+                    <label class="as-label" for="password">Password</label>
+                    <div class="as-password-wrap">
+                        <input
+                            class="as-input"
+                            id="password"
+                            name="password"
+                            type="password"
+                            required
+                            autocomplete="current-password"
+                            placeholder="Enter your password"
+                        >
+                        <button type="button" class="as-toggle-pw" data-toggle-password="password" aria-pressed="false">Show</button>
+                    </div>
                 </div>
 
-                <button type="submit" class="btn btn-primary" style="width:100%;padding:.85rem;font-size:1rem;">
-                    Log In
+                <button type="submit" class="btn btn-primary btn-block btn-lg">
+                    Log In to Dashboard
                 </button>
             </form>
 
-            <div style="margin-top:1.5rem;padding-top:1.25rem;border-top:1px solid #e2e8f0;text-align:center;font-size:.92rem;color:#475569;">
-                <p style="margin:0 0 .5rem;">Don&rsquo;t have a card yet?</p>
-                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;">
-                    <a href="index.php?card=health" style="color:#173A8A;font-weight:700;">Health Card</a>
+            <div class="as-auth-footer">
+                <p style="margin:0 0 8px;">Don&rsquo;t have a card yet?</p>
+                <div class="as-auth-links">
+                    <a href="index.php?card=health">Health Card (&#8377;120)</a>
                     <span>&middot;</span>
-                    <a href="index.php?card=gold" style="color:#173A8A;font-weight:700;">Gold Card</a>
+                    <a href="index.php?card=gold">Gold Card (&#8377;200)</a>
                     <span>&middot;</span>
-                    <a href="index.php?card=free" style="color:#173A8A;font-weight:700;">Free Awareness</a>
+                    <a href="index.php?card=free">Free Awareness</a>
+                </div>
+                <div style="margin-top:10px;">
+                    <a href="index.php" style="font-size:13px;font-weight:700;">&larr; View All Card Options</a>
                 </div>
             </div>
         </div>
     </div>
 </section>
+
+<script src="assets/js/cards.js" defer></script>
 <?php
 require_once __DIR__ . '/../../includes/footer.php';

@@ -130,56 +130,137 @@ $pageTitle = 'Aapla Sarthi Cards';
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
-<section class="section">
+<link rel="stylesheet" href="assets/css/cards.css">
+
+<section class="as-cards-hero">
+    <div class="container as-cards-hero-grid">
+        <div>
+            <span class="as-hero-pill">Aapla Sarthi Cards &bull; Healthcare &amp; Everyday Savings</span>
+            <h1>Choose Your Aapla Sarthi Card</h1>
+            <p>
+                Apply for an Aapla Suvidha Health or Gold Discount Card for year-round member discounts,
+                or submit a Free Health Awareness Registration for yourself or someone else.
+            </p>
+            <div class="as-hero-actions">
+                <a href="index.php?card=health" class="btn btn-accent">Apply for Health Card (&#8377;120)</a>
+                <a href="index.php?card=gold" class="btn btn-outline-light">Apply for Gold Card (&#8377;200)</a>
+                <a href="index.php?card=free" class="btn btn-outline-light">Free Awareness Form</a>
+            </div>
+        </div>
+
+        <aside class="as-member-callout" aria-label="Member Portal Access">
+            <h2>Already a Member?</h2>
+            <p>
+                Log in to view your virtual Health or Gold Card, track your 30-day activation countdown,
+                complete pending payments, download your PDF card, or renew.
+            </p>
+            <a href="login.php" class="btn btn-accent btn-block">Already a Member? Login to Dashboard</a>
+        </aside>
+    </div>
+</section>
+
+<section class="as-cards-page">
     <div class="container">
-        <div style="text-align:center;max-width:720px;margin:0 auto 2rem;">
-            <h1 style="margin:0 0 .5rem;color:#173A8A;">Choose Your Aapla Sarthi Card</h1>
-            <p style="margin:0;color:#475569;line-height:1.6;">
-                Select Free Health Awareness Registration or apply for an Aapla Suvidha Health or Gold Discount Card.
-            </p>
-        </div>
-
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.25rem;">
-            <article style="background:#fff;border:1px solid #dbe4f3;border-radius:16px;padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 18px rgba(23,58,138,.06);">
+        <div class="as-tier-grid">
+            <article class="as-tier-card as-tier-card--free">
                 <div>
-                    <span style="display:inline-block;background:#e6f7ee;color:#0a7d3e;font-weight:700;font-size:.8rem;padding:.3rem .7rem;border-radius:999px;margin-bottom:.75rem;">Free &amp; Public</span>
-                    <h2 style="margin:0 0 .5rem;color:#173A8A;font-size:1.25rem;">Free Health Awareness</h2>
-                    <p style="color:#475569;font-size:.95rem;line-height:1.55;">
-                        Register yourself or someone else outside the paid flow and get an instant Health Awareness Card PDF.
+                    <div class="as-tier-head">
+                        <span class="as-badge as-badge-green">Free &amp; Public</span>
+                        <span class="as-badge as-badge-amber">Survey / Awareness</span>
+                    </div>
+                    <h2 class="as-tier-title">Free Health Awareness Registration</h2>
+                    <div class="as-tier-price">&#8377;0 <small>/ Free</small></div>
+                    <p class="as-tier-desc">
+                        Public health survey &amp; awareness registration for yourself or on behalf of someone else.
                     </p>
+                    <div class="as-tier-note-pill">
+                        Not a discount card &bull; Does not provide insurance or treatment discounts
+                    </div>
+                    <ul class="as-feature-list">
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Instant Survey Code (<code>AW-YYYYMMDD-XXXX</code>)</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Self or Someone Else registration support</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Digital Health Awareness Card PDF via email</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>No login or payment required</span></li>
+                    </ul>
                 </div>
-                <a href="index.php?card=free" class="btn btn-outline" style="margin-top:1rem;text-align:center;">Register Free</a>
+                <a href="index.php?card=free" class="btn btn-outline">Register Free Awareness</a>
             </article>
 
-            <article style="background:#fff;border:1.5px solid #173A8A;border-radius:16px;padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 22px rgba(23,58,138,.1);">
+            <article class="as-tier-card as-tier-card--health">
                 <div>
-                    <span style="display:inline-block;background:#E8F0FE;color:#173A8A;font-weight:700;font-size:.8rem;padding:.3rem .7rem;border-radius:999px;margin-bottom:.75rem;">Prefix: H-Series</span>
-                    <h2 style="margin:0 0 .5rem;color:#173A8A;font-size:1.25rem;">Aapla Suvidha Health Card</h2>
-                    <p style="color:#475569;font-size:.95rem;line-height:1.55;">
-                        Member discounts across Authorised Clinics, Medical Stores, Diagnostic Centres, and Hospitals.
+                    <div class="as-tier-head">
+                        <span class="as-badge as-badge-blue">H-Series Card</span>
+                        <span class="as-badge as-badge-blue">1 Year Validity</span>
+                    </div>
+                    <h2 class="as-tier-title">Aapla Suvidha Health Card</h2>
+                    <div class="as-tier-price">&#8377;120 <small>/ year</small></div>
+                    <p class="as-tier-desc">
+                        Focused healthcare savings across authorised medical partners displaying the Aapla Sarthi sticker.
                     </p>
+                    <ul class="as-feature-list">
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Authorised Doctor Clinics &amp; OPD Centres</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Partner Medical Stores &amp; Pharmacies</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Diagnostic Labs, Pathology &amp; Imaging</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Participating Hospitals &amp; QR-verified Digital PDF</span></li>
+                    </ul>
                 </div>
-                <a href="index.php?card=health" class="btn btn-primary" style="margin-top:1rem;text-align:center;">Apply for Health Card</a>
+                <a href="index.php?card=health" class="btn btn-primary">Apply for Health Card (&#8377;120)</a>
             </article>
 
-            <article style="background:#fff;border:1.5px solid #d4a017;border-radius:16px;padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 22px rgba(212,160,23,.12);">
+            <article class="as-tier-card as-tier-card--gold">
+                <span class="as-tier-ribbon">All-In-One Plan</span>
                 <div>
-                    <span style="display:inline-block;background:#FFF7CC;color:#8A6100;font-weight:700;font-size:.8rem;padding:.3rem .7rem;border-radius:999px;margin-bottom:.75rem;">Prefix: G-Series</span>
-                    <h2 style="margin:0 0 .5rem;color:#173A8A;font-size:1.25rem;">Aapla Suvidha Gold Card</h2>
-                    <p style="color:#475569;font-size:.95rem;line-height:1.55;">
-                        All Healthcare benefits plus discounts at Authorised General Business partners (kirana, salon, garage, and more).
+                    <div class="as-tier-head">
+                        <span class="as-badge as-badge-gold">G-Series Card</span>
+                        <span class="as-badge as-badge-gold">1 Year Validity</span>
+                    </div>
+                    <h2 class="as-tier-title">Aapla Suvidha Gold Card</h2>
+                    <div class="as-tier-price">&#8377;200 <small>/ year</small></div>
+                    <p class="as-tier-desc">
+                        Complete healthcare discounts plus everyday savings across authorised general partner businesses.
                     </p>
+                    <ul class="as-feature-list">
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Includes <strong>all Health Card</strong> clinic, pharmacy &amp; hospital benefits</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Kirana, Grocery &amp; Vegetable partner outlets</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Beauty Parlours, Salons, Garages &amp; Car Wash</span></li>
+                        <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Resorts, lifestyle &amp; general businesses + QR Digital PDF</span></li>
+                    </ul>
                 </div>
-                <a href="index.php?card=gold" class="btn btn-accent" style="margin-top:1rem;text-align:center;">Apply for Gold Card</a>
+                <a href="index.php?card=gold" class="btn btn-accent">Apply for Gold Card (&#8377;200)</a>
             </article>
         </div>
 
-        <div style="text-align:center;margin-top:2rem;">
-            <p style="color:#475569;">
-                Already a member?
-                <a href="login.php" style="color:#173A8A;font-weight:700;">Log in to your Member Dashboard</a>
-            </p>
-        </div>
+        <section class="as-rules-section" aria-labelledby="cardRulesHeading">
+            <div class="as-rules-box">
+                <div class="as-rules-head">
+                    <h2 id="cardRulesHeading">Important Card Usage &amp; Activation Rules</h2>
+                    <a href="login.php" class="btn btn-outline">Member Dashboard Login</a>
+                </div>
+                <div class="as-rules-grid">
+                    <div class="as-rule-item">
+                        <h3>Partner Sticker Outlets Only</h3>
+                        <p>
+                            Discounts apply exclusively at authorised partner clinics, pharmacies, hospitals, and
+                            general businesses displaying the official Aapla Sarthi sticker.
+                        </p>
+                    </div>
+                    <div class="as-rule-item">
+                        <h3>Named Cardholder Only</h3>
+                        <p>
+                            Every Health and Gold Card is issued to the named member only, is strictly non-transferable,
+                            and may require valid government photo ID at partner counters.
+                        </p>
+                    </div>
+                    <div class="as-rule-item">
+                        <h3>30-Day Pending Activation</h3>
+                        <p>
+                            Paid cards enter a 30-day pending activation window after verified payment, then remain
+                            active for 1 full year from the activation date.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
     </div>
 </section>
 <?php

@@ -39,75 +39,66 @@ $pageTitle = 'Free Health Awareness Registration';
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
-<style>
-.aw-wrap{max-width:860px;margin:0 auto}
-.aw-notice{background:#fff8e1;border:1.5px solid #f59e0b;border-left:5px solid #d97706;color:#78350f;padding:1rem 1.15rem;border-radius:12px;font-size:.94rem;line-height:1.55;margin-bottom:1.25rem}
-.aw-card{background:#fff;border:1px solid #dbe4f3;border-radius:16px;padding:1.75rem;box-shadow:0 8px 24px rgba(23,58,138,.08)}
-.aw-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
-@media(max-width:640px){.aw-grid{grid-template-columns:1fr}}
-.aw-field{margin-bottom:.95rem}
-.aw-label{display:block;font-weight:700;font-size:.88rem;color:#1e293b;margin-bottom:.35rem}
-.aw-input,.aw-select{width:100%;padding:.72rem .85rem;border:1.5px solid #cbd5e1;border-radius:10px;font-size:.96rem;background:#f8fafc;color:#0f172a}
-.aw-input:focus,.aw-select:focus{outline:none;border-color:#173A8A;background:#fff}
-.aw-pills{display:flex;flex-wrap:wrap;gap:.65rem}
-.aw-pill{display:inline-flex;align-items:center;gap:.4rem;background:#f1f5f9;border:1.5px solid #cbd5e1;padding:.5rem .9rem;border-radius:999px;font-size:.88rem;font-weight:700;cursor:pointer;color:#1e293b}
-.aw-subbox{background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:1rem;margin:.75rem 0 1rem}
-.aw-minor{background:#fffbeb;border-color:#f59e0b}
-.aw-cat{border:1.5px solid #e2e8f0;border-radius:12px;padding:.9rem 1rem;margin-bottom:.75rem;background:#f8fafc}
-.aw-cat.is-open{border-color:#173A8A;background:#fff}
-.aw-cat-head{display:flex;align-items:center;gap:.6rem;font-weight:700;color:#173A8A;cursor:pointer}
-.aw-cat-body{display:none;margin-top:.85rem;padding-top:.85rem;border-top:1px solid #e2e8f0}
-.aw-cat.is-open .aw-cat-body{display:block}
-.aw-doc-row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.55rem 0;border-bottom:1px solid #e2e8f0;font-size:.92rem}
-.aw-doc-row:last-child{border-bottom:none}
-.aw-hidden{display:none!important}
-.aw-confirm{background:#ecfdf5;border:1.5px solid #10b981;border-radius:16px;padding:1.5rem;margin-bottom:1.5rem;color:#065f46}
-</style>
+<link rel="stylesheet" href="assets/css/cards.css">
 
-<section class="section">
-    <div class="container aw-wrap">
-        <div style="text-align:center;margin-bottom:1.25rem;">
-            <span style="display:inline-block;background:#e6f7ee;color:#0a7d3e;font-weight:700;font-size:.8rem;padding:.35rem .85rem;border-radius:999px;margin-bottom:.5rem;">
-                Free Public Health Awareness
-            </span>
-            <h1 style="margin:0 0 .35rem;color:#173A8A;">Aapla Sarthi &ndash; Free Health Awareness Registration</h1>
-            <p style="margin:0;color:#475569;">Register Free | Stay Aware | Stay Healthy</p>
+<section class="as-cards-page">
+    <div class="container as-cards-page-narrow">
+        <div class="as-page-intro">
+            <span class="as-badge as-badge-green">Free Public Health Awareness</span>
+            <h1>Aapla Sarthi &ndash; Free Health Awareness Registration</h1>
+            <p>Register Free &bull; Stay Aware &bull; Stay Healthy (Not a Discount or Insurance Card)</p>
         </div>
 
-        <div class="aw-notice" role="note">
-            <strong>Important Notice:</strong> This registration is only for health awareness purposes. It does not provide health insurance, free treatment, or any guarantee of medical services.
+        <div class="as-disclaimer" role="note">
+            <strong>Important Notice:</strong> This registration is only for health awareness purposes. It is
+            <strong>not a discount card</strong> and does not provide health insurance, free treatment, or any guarantee of medical services.
         </div>
 
         <?php foreach ($flashes as $flash): ?>
             <?php
-            $isErr  = $flash['type'] === 'error';
-            $bg     = $isErr ? '#fef2f2' : '#ecfdf5';
-            $border = $isErr ? '#fecaca' : '#a7f3d0';
-            $color  = $isErr ? '#991b1b' : '#065f46';
+            $fType = (string) ($flash['type'] ?? 'info');
+            $alertClass = match ($fType) {
+                'error'   => 'as-alert-error',
+                'success' => 'as-alert-success',
+                'warning' => 'as-alert-warning',
+                default   => 'as-alert-info',
+            };
+            $alertIcon = $fType === 'error' ? '!' : ($fType === 'success' ? '&#10003;' : 'i');
             ?>
-            <div role="alert" style="background:<?php echo $bg; ?>;border:1px solid <?php echo $border; ?>;color:<?php echo $color; ?>;padding:1rem 1.15rem;border-radius:12px;margin-bottom:1.25rem;">
-                <strong><?php echo e($flash['message']); ?></strong>
-                <?php if (!empty($flash['errors'])): ?>
-                    <ul style="margin:.5rem 0 0 1.25rem;padding:0;">
-                        <?php foreach ($flash['errors'] as $err): ?>
-                            <li><?php echo e($err); ?></li>
-                        <?php endforeach; ?>
-                    </ul>
-                <?php endif; ?>
+            <div class="as-alert <?php echo $alertClass; ?>" role="alert">
+                <span class="as-alert-icon" aria-hidden="true"><?php echo $alertIcon; ?></span>
+                <div class="as-alert-body">
+                    <strong><?php echo e($flash['message']); ?></strong>
+                    <?php if (!empty($flash['errors'])): ?>
+                        <ul>
+                            <?php foreach ($flash['errors'] as $err): ?>
+                                <li><?php echo e($err); ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </div>
             </div>
         <?php endforeach; ?>
 
         <?php if (is_array($lastAwareness) && !empty($lastAwareness['survey_code'])): ?>
-            <div class="aw-confirm" role="status">
-                <h2 style="margin:0 0 .4rem;color:#065f46;font-size:1.25rem;">Registration Submitted Successfully</h2>
-                <p style="margin:0 0 .75rem;">
-                    Your Survey Code: <strong style="font-size:1.1rem;"><?php echo e($lastAwareness['survey_code']); ?></strong>
-                </p>
-                <p style="margin:0 0 1rem;font-size:.94rem;">
+            <div class="as-receipt-card" role="status">
+                <div class="as-receipt-top">
+                    <div>
+                        <span class="as-badge as-badge-green">Confirmation Receipt</span>
+                        <h2 style="margin:6px 0 0;color:#065F46;font-size:1.3rem;">Registration Submitted Successfully</h2>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <span class="as-survey-code"><?php echo e($lastAwareness['survey_code']); ?></span>
+                        <button type="button" id="copySurveyCodeBtn" class="btn btn-outline" style="min-height:36px;padding:6px 14px;font-size:13px;" data-copy-code="<?php echo e($lastAwareness['survey_code']); ?>">
+                            Copy Code
+                        </button>
+                    </div>
+                </div>
+                <p style="margin:0 0 14px;font-size:14.5px;">
                     Applicant: <strong><?php echo e((string) ($lastAwareness['full_name'] ?? '')); ?></strong>
                     &middot; Card PDF email queued for: <strong><?php echo e((string) ($lastAwareness['email'] ?? '')); ?></strong>
                 </p>
-                <div style="display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;">
+                <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
                     <?php if (!empty($lastAwareness['pdf_path'])): ?>
                         <a href="<?php echo e($basePath . ltrim((string) $lastAwareness['pdf_path'], '/')); ?>" class="btn btn-primary" download>
                             Download Health Awareness Card (PDF)
@@ -116,7 +107,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <button type="button" class="btn btn-primary" disabled title="PDF generation will be completed by Team B Member 4">
                             Download Health Awareness Card (PDF Pending)
                         </button>
-                        <span style="font-size:.86rem;color:#047857;">
+                        <span style="font-size:13.5px;color:#047857;font-weight:600;">
                             Your digital PDF card is queued for generation and SMTP email delivery.
                         </span>
                     <?php endif; ?>
@@ -124,352 +115,374 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
-        <div class="aw-card">
+        <div class="as-panel as-panel-accent">
             <form method="post" action="process_free_registration.php" id="freeAwarenessForm" novalidate>
                 <?php echo csrf_input(); ?>
 
-                <h2 style="margin:0 0 .75rem;color:#173A8A;font-size:1.15rem;">1. Who are you registering for?</h2>
-                <div class="aw-field">
-                    <div class="aw-pills" role="radiogroup" aria-label="Registration For">
-                        <label class="aw-pill">
-                            <input type="radio" name="registration_for" value="self" <?php echo $regFor !== 'other' ? 'checked' : ''; ?>>
-                            Self (My own registration)
+                <div class="as-form-section">
+                    <h2 class="as-section-heading"><span class="as-step-num">1</span> Registration Type (Who are you registering for?)</h2>
+                    <div class="as-field">
+                        <div class="as-pills" role="radiogroup" aria-label="Registration For">
+                            <label class="as-pill">
+                                <input type="radio" name="registration_for" value="self" <?php echo $regFor !== 'other' ? 'checked' : ''; ?>>
+                                Self (My own registration)
+                            </label>
+                            <label class="as-pill">
+                                <input type="radio" name="registration_for" value="other" <?php echo $regFor === 'other' ? 'checked' : ''; ?>>
+                                Someone Else (Registering on behalf of another person)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="submitterBox" class="as-subbox <?php echo $regFor === 'other' ? '' : 'as-hidden'; ?>">
+                        <h3>Submitter / Representative Details</h3>
+                        <div class="as-grid-2">
+                            <div class="as-field">
+                                <label class="as-label" for="submitter_name">Your Full Name <span class="as-req">*</span></label>
+                                <input class="as-input" id="submitter_name" name="submitter_name" type="text" maxlength="150"
+                                       placeholder="Enter your full name"
+                                       value="<?php echo e((string) ($old['submitter_name'] ?? '')); ?>">
+                            </div>
+                            <div class="as-field">
+                                <label class="as-label" for="submitter_mobile">Your 10-Digit Mobile <span class="as-req">*</span></label>
+                                <input class="as-input" id="submitter_mobile" name="submitter_mobile" type="tel" maxlength="10" inputmode="numeric" data-digits-only
+                                       placeholder="10-digit mobile number"
+                                       value="<?php echo e((string) ($old['submitter_mobile'] ?? '')); ?>">
+                            </div>
+                        </div>
+                        <div class="as-field" style="margin-bottom:0;">
+                            <label class="as-label" for="submitter_relation">Relationship with Applicant <span class="as-req">*</span></label>
+                            <input class="as-input" id="submitter_relation" name="submitter_relation" type="text" maxlength="80"
+                                   placeholder="e.g. Parent, Spouse, Son, Volunteer"
+                                   value="<?php echo e((string) ($old['submitter_relation'] ?? '')); ?>">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="as-form-section">
+                    <h2 class="as-section-heading"><span class="as-step-num">2</span> Applicant &amp; Address Details</h2>
+                    <div class="as-grid-2">
+                        <div class="as-field">
+                            <label class="as-label" for="full_name">Full Name <span class="as-req">*</span></label>
+                            <input class="as-input" id="full_name" name="full_name" type="text" required maxlength="200"
+                                   placeholder="Applicant full name"
+                                   value="<?php echo e((string) ($old['full_name'] ?? '')); ?>">
+                        </div>
+                        <div class="as-field">
+                            <label class="as-label" for="email">Email Address (for PDF Card) <span class="as-req">*</span></label>
+                            <input class="as-input" id="email" name="email" type="email" required maxlength="190"
+                                   placeholder="applicant@example.com"
+                                   value="<?php echo e((string) ($old['email'] ?? '')); ?>">
+                        </div>
+                    </div>
+
+                    <div class="as-field">
+                        <label class="as-label" for="short_address">Short Address <span class="as-req">*</span></label>
+                        <input class="as-input" id="short_address" name="short_address" type="text" required maxlength="500"
+                               placeholder="Area / Village / Taluka / House No."
+                               value="<?php echo e((string) ($old['short_address'] ?? '')); ?>">
+                    </div>
+
+                    <div class="as-grid-2">
+                        <div class="as-field">
+                            <label class="as-label" for="district">District</label>
+                            <input class="as-input" id="district" name="district" type="text" maxlength="100" placeholder="e.g. Pune"
+                                   value="<?php echo e((string) ($old['district'] ?? '')); ?>">
+                        </div>
+                        <div class="as-field">
+                            <label class="as-label" for="district_code">District Code</label>
+                            <input class="as-input" id="district_code" name="district_code" type="text" maxlength="20" placeholder="e.g. PUN" style="text-transform:uppercase;"
+                                   value="<?php echo e((string) ($old['district_code'] ?? '')); ?>">
+                        </div>
+                    </div>
+
+                    <div class="as-grid-2">
+                        <div class="as-field">
+                            <label class="as-label" for="date_of_birth">Date of Birth <span class="as-req">*</span></label>
+                            <input class="as-input" id="date_of_birth" name="date_of_birth" type="date" required
+                                   value="<?php echo e((string) ($old['date_of_birth'] ?? '')); ?>">
+                        </div>
+                        <div class="as-field">
+                            <label class="as-label" for="age_display">Age (Auto-calculated)</label>
+                            <div class="as-age-row">
+                                <input class="as-input" id="age_display" type="text" readonly placeholder="Select DOB"
+                                       value="<?php echo e((string) ($old['age_display'] ?? '')); ?>">
+                                <span id="ageBadge" class="as-age-badge as-hidden" aria-live="polite"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="as-grid-2">
+                        <div class="as-field">
+                            <label class="as-label" for="mobile">10-Digit Mobile Number <span class="as-req">*</span></label>
+                            <input class="as-input" id="mobile" name="mobile" type="tel" required maxlength="10" inputmode="numeric" data-digits-only
+                                   placeholder="10-digit mobile number"
+                                   value="<?php echo e((string) ($old['mobile'] ?? '')); ?>">
+                        </div>
+                        <div class="as-field">
+                            <label class="as-label" for="alternate_mobile">Alternate Mobile Number</label>
+                            <input class="as-input" id="alternate_mobile" name="alternate_mobile" type="tel" maxlength="10" inputmode="numeric" data-digits-only
+                                   placeholder="Optional 10-digit number"
+                                   value="<?php echo e((string) ($old['alternate_mobile'] ?? '')); ?>">
+                        </div>
+                    </div>
+
+                    <div class="as-field" style="margin-top:4px;">
+                        <label class="as-pill as-pill-amber">
+                            <input type="checkbox" id="is_minor" name="is_minor" value="1" <?php echo $isMinorOld ? 'checked' : ''; ?>>
+                            Infant / Minor Child (Below 18 Years)
                         </label>
-                        <label class="aw-pill">
-                            <input type="radio" name="registration_for" value="other" <?php echo $regFor === 'other' ? 'checked' : ''; ?>>
-                            Someone Else (Registering on behalf of another person)
-                        </label>
                     </div>
-                </div>
 
-                <div id="submitterBox" class="aw-subbox <?php echo $regFor === 'other' ? '' : 'aw-hidden'; ?>">
-                    <h3 style="margin:0 0 .75rem;color:#173A8A;font-size:1rem;">Submitter / Representative Details</h3>
-                    <div class="aw-grid">
-                        <div class="aw-field">
-                            <label class="aw-label" for="submitter_name">Your Full Name *</label>
-                            <input class="aw-input" id="submitter_name" name="submitter_name" type="text" maxlength="150"
-                                   value="<?php echo e((string) ($old['submitter_name'] ?? '')); ?>">
+                    <div id="guardianBox" class="as-subbox as-subbox-minor <?php echo $isMinorOld ? '' : 'as-hidden'; ?>">
+                        <h3>Parent / Guardian Details (Required for Minors)</h3>
+                        <div class="as-grid-2">
+                            <div class="as-field">
+                                <label class="as-label" for="guardian_mother">Mother Name</label>
+                                <input class="as-input" id="guardian_mother" name="guardian_mother" type="text" maxlength="150"
+                                       value="<?php echo e((string) ($old['guardian_mother'] ?? '')); ?>">
+                            </div>
+                            <div class="as-field">
+                                <label class="as-label" for="guardian_father">Father Name</label>
+                                <input class="as-input" id="guardian_father" name="guardian_father" type="text" maxlength="150"
+                                       value="<?php echo e((string) ($old['guardian_father'] ?? '')); ?>">
+                            </div>
                         </div>
-                        <div class="aw-field">
-                            <label class="aw-label" for="submitter_mobile">Your 10-Digit Mobile *</label>
-                            <input class="aw-input" id="submitter_mobile" name="submitter_mobile" type="tel" maxlength="10" inputmode="numeric"
-                                   value="<?php echo e((string) ($old['submitter_mobile'] ?? '')); ?>">
+                        <div class="as-grid-2">
+                            <div class="as-field">
+                                <label class="as-label" for="guardian_name">Guardian Name</label>
+                                <input class="as-input" id="guardian_name" name="guardian_name" type="text" maxlength="150"
+                                       value="<?php echo e((string) ($old['guardian_name'] ?? '')); ?>">
+                            </div>
+                            <div class="as-field">
+                                <label class="as-label" for="guardian_contact">Guardian Contact Number</label>
+                                <input class="as-input" id="guardian_contact" name="guardian_contact" type="tel" maxlength="10" inputmode="numeric" data-digits-only
+                                       value="<?php echo e((string) ($old['guardian_contact'] ?? '')); ?>">
+                            </div>
                         </div>
-                    </div>
-                    <div class="aw-field" style="margin-bottom:0;">
-                        <label class="aw-label" for="submitter_relation">Relationship with Applicant *</label>
-                        <input class="aw-input" id="submitter_relation" name="submitter_relation" type="text" maxlength="80"
-                               placeholder="e.g. Parent, Spouse, Son, Volunteer"
-                               value="<?php echo e((string) ($old['submitter_relation'] ?? '')); ?>">
-                    </div>
-                </div>
-
-                <h2 style="margin:1.25rem 0 .75rem;color:#173A8A;font-size:1.15rem;">2. Applicant Information</h2>
-                <div class="aw-grid">
-                    <div class="aw-field">
-                        <label class="aw-label" for="full_name">Full Name *</label>
-                        <input class="aw-input" id="full_name" name="full_name" type="text" required maxlength="200"
-                               value="<?php echo e((string) ($old['full_name'] ?? '')); ?>">
-                    </div>
-                    <div class="aw-field">
-                        <label class="aw-label" for="email">Email Address (for PDF Card) *</label>
-                        <input class="aw-input" id="email" name="email" type="email" required maxlength="190"
-                               value="<?php echo e((string) ($old['email'] ?? '')); ?>">
-                    </div>
-                </div>
-
-                <div class="aw-field">
-                    <label class="aw-label" for="short_address">Short Address *</label>
-                    <input class="aw-input" id="short_address" name="short_address" type="text" required maxlength="500"
-                           value="<?php echo e((string) ($old['short_address'] ?? '')); ?>">
-                </div>
-
-                <div class="aw-grid">
-                    <div class="aw-field">
-                        <label class="aw-label" for="district">District</label>
-                        <input class="aw-input" id="district" name="district" type="text" maxlength="100" placeholder="e.g. Pune"
-                               value="<?php echo e((string) ($old['district'] ?? '')); ?>">
-                    </div>
-                    <div class="aw-field">
-                        <label class="aw-label" for="district_code">District Code</label>
-                        <input class="aw-input" id="district_code" name="district_code" type="text" maxlength="20" placeholder="e.g. PUN"
-                               value="<?php echo e((string) ($old['district_code'] ?? '')); ?>">
-                    </div>
-                </div>
-
-                <div class="aw-grid">
-                    <div class="aw-field">
-                        <label class="aw-label" for="date_of_birth">Date of Birth *</label>
-                        <input class="aw-input" id="date_of_birth" name="date_of_birth" type="date" required
-                               value="<?php echo e((string) ($old['date_of_birth'] ?? '')); ?>">
-                    </div>
-                    <div class="aw-field">
-                        <label class="aw-label" for="age_display">Age (Auto-calculated)</label>
-                        <input class="aw-input" id="age_display" type="text" readonly
-                               value="<?php echo e((string) ($old['age_display'] ?? '')); ?>">
-                    </div>
-                </div>
-
-                <div class="aw-grid">
-                    <div class="aw-field">
-                        <label class="aw-label" for="mobile">10-Digit Mobile Number *</label>
-                        <input class="aw-input" id="mobile" name="mobile" type="tel" required maxlength="10" inputmode="numeric"
-                               value="<?php echo e((string) ($old['mobile'] ?? '')); ?>">
-                    </div>
-                    <div class="aw-field">
-                        <label class="aw-label" for="alternate_mobile">Alternate Mobile Number</label>
-                        <input class="aw-input" id="alternate_mobile" name="alternate_mobile" type="tel" maxlength="10" inputmode="numeric"
-                               value="<?php echo e((string) ($old['alternate_mobile'] ?? '')); ?>">
-                    </div>
-                </div>
-
-                <div class="aw-field" style="margin-top:.5rem;">
-                    <label class="aw-pill" style="background:#fffbeb;border-color:#f59e0b;">
-                        <input type="checkbox" id="is_minor" name="is_minor" value="1" <?php echo $isMinorOld ? 'checked' : ''; ?>>
-                        Infant / Minor Child (Below 18 Years)
-                    </label>
-                </div>
-
-                <div id="guardianBox" class="aw-subbox aw-minor <?php echo $isMinorOld ? '' : 'aw-hidden'; ?>">
-                    <h3 style="margin:0 0 .75rem;color:#92400e;font-size:1rem;">Parent / Guardian Details (Required for Minors)</h3>
-                    <div class="aw-grid">
-                        <div class="aw-field">
-                            <label class="aw-label" for="guardian_mother">Mother Name</label>
-                            <input class="aw-input" id="guardian_mother" name="guardian_mother" type="text" maxlength="150"
-                                   value="<?php echo e((string) ($old['guardian_mother'] ?? '')); ?>">
-                        </div>
-                        <div class="aw-field">
-                            <label class="aw-label" for="guardian_father">Father Name</label>
-                            <input class="aw-input" id="guardian_father" name="guardian_father" type="text" maxlength="150"
-                                   value="<?php echo e((string) ($old['guardian_father'] ?? '')); ?>">
-                        </div>
-                    </div>
-                    <div class="aw-grid">
-                        <div class="aw-field">
-                            <label class="aw-label" for="guardian_name">Guardian Name</label>
-                            <input class="aw-input" id="guardian_name" name="guardian_name" type="text" maxlength="150"
-                                   value="<?php echo e((string) ($old['guardian_name'] ?? '')); ?>">
-                        </div>
-                        <div class="aw-field">
-                            <label class="aw-label" for="guardian_contact">Guardian Contact Number</label>
-                            <input class="aw-input" id="guardian_contact" name="guardian_contact" type="tel" maxlength="10" inputmode="numeric"
-                                   value="<?php echo e((string) ($old['guardian_contact'] ?? '')); ?>">
-                        </div>
-                    </div>
-                    <div class="aw-field" style="margin-bottom:0;">
-                        <label class="aw-label" for="guardian_relation">Relation</label>
-                        <select class="aw-select" id="guardian_relation" name="guardian_relation">
-                            <option value="">Select Relation</option>
-                            <?php foreach (['MOTHER', 'FATHER', 'GUARDIAN', 'OTHER'] as $rel): ?>
-                                <option value="<?php echo e($rel); ?>" <?php echo ((string) ($old['guardian_relation'] ?? '') === $rel) ? 'selected' : ''; ?>>
-                                    <?php echo e($rel); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                </div>
-
-                <div id="adultFields" class="<?php echo $isMinorOld ? 'aw-hidden' : ''; ?>">
-                    <div class="aw-grid">
-                        <div class="aw-field">
-                            <label class="aw-label" for="qualification">Qualification</label>
-                            <select class="aw-select" id="qualification" name="qualification">
-                                <option value="">Select Qualification</option>
-                                <?php foreach (['BELOW SSC', '10TH PASS', '12TH PASS', 'DIPLOMA', 'ITI', 'GRADUATE', 'POST GRADUATE', 'OTHER'] as $q): ?>
-                                    <option value="<?php echo e($q); ?>" <?php echo ((string) ($old['qualification'] ?? '') === $q) ? 'selected' : ''; ?>>
-                                        <?php echo e($q); ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div class="aw-field">
-                            <label class="aw-label" for="vehicle">Vehicle</label>
-                            <select class="aw-select" id="vehicle" name="vehicle">
-                                <option value="">Select Vehicle</option>
-                                <?php foreach (['NO VEHICLE', 'TWO WHEELER', 'THREE WHEELER', 'FOUR WHEELER', 'TWO + FOUR WHEELER', 'TWO + THREE + FOUR WHEELER'] as $v): ?>
-                                    <option value="<?php echo e($v); ?>" <?php echo ((string) ($old['vehicle'] ?? '') === $v) ? 'selected' : ''; ?>>
-                                        <?php echo e($v); ?>
+                        <div class="as-field" style="margin-bottom:0;">
+                            <label class="as-label" for="guardian_relation">Relation</label>
+                            <select class="as-select" id="guardian_relation" name="guardian_relation">
+                                <option value="">Select Relation</option>
+                                <?php foreach (['MOTHER', 'FATHER', 'GUARDIAN', 'OTHER'] as $rel): ?>
+                                    <option value="<?php echo e($rel); ?>" <?php echo ((string) ($old['guardian_relation'] ?? '') === $rel) ? 'selected' : ''; ?>>
+                                        <?php echo e($rel); ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
                     </div>
 
-                    <div class="aw-field">
-                        <label class="aw-label">Employment Status</label>
-                        <div class="aw-pills">
-                            <label class="aw-pill">
-                                <input type="radio" name="employment_status" value="EMPLOYEE" <?php echo $empStatusOld === 'EMPLOYEE' ? 'checked' : ''; ?>>
-                                Employee
-                            </label>
-                            <label class="aw-pill">
-                                <input type="radio" name="employment_status" value="UNEMPLOYED" <?php echo $empStatusOld === 'UNEMPLOYED' ? 'checked' : ''; ?>>
-                                Unemployed
-                            </label>
-                        </div>
-                    </div>
-
-                    <div id="unemployedBox" class="aw-subbox <?php echo $empStatusOld === 'UNEMPLOYED' ? '' : 'aw-hidden'; ?>">
-                        <label class="aw-label">If Unemployed &ndash; Interested In</label>
-                        <div class="aw-pills">
-                            <label class="aw-pill">
-                                <input type="radio" name="job_interest" value="OFFICE JOB" <?php echo $jobIntOld === 'OFFICE JOB' ? 'checked' : ''; ?>>
-                                Office Job
-                            </label>
-                            <label class="aw-pill">
-                                <input type="radio" name="job_interest" value="FIELD JOB" <?php echo $jobIntOld === 'FIELD JOB' ? 'checked' : ''; ?>>
-                                Field Job
-                            </label>
-                        </div>
-                    </div>
-                </div>
-
-                <h2 style="margin:1.25rem 0 .75rem;color:#173A8A;font-size:1.15rem;">3. Survey Categories &amp; Document Availability</h2>
-
-                <div class="aw-cat <?php echo in_array('PATIENT', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
-                    <label class="aw-cat-head">
-                        <input type="checkbox" name="categories[]" value="PATIENT" <?php echo in_array('PATIENT', $selectedCats, true) ? 'checked' : ''; ?>>
-                        1. Patient Registration
-                    </label>
-                    <div class="aw-cat-body">
-                        <div class="aw-field">
-                            <label class="aw-label" for="patient_disease">Disease / Health Problem</label>
-                            <input class="aw-input" id="patient_disease" name="patient_disease" type="text" maxlength="200"
-                                   value="<?php echo e((string) ($old['patient_disease'] ?? '')); ?>">
-                        </div>
-                        <div class="aw-grid">
-                            <div class="aw-field" style="margin-bottom:0;">
-                                <label class="aw-label" for="patient_since">Since Date</label>
-                                <input class="aw-input" id="patient_since" name="patient_since" type="date"
-                                       value="<?php echo e((string) ($old['patient_since'] ?? '')); ?>">
+                    <div id="adultFields" class="<?php echo $isMinorOld ? 'as-hidden' : ''; ?>">
+                        <div class="as-grid-2">
+                            <div class="as-field">
+                                <label class="as-label" for="qualification">Qualification</label>
+                                <select class="as-select" id="qualification" name="qualification">
+                                    <option value="">Select Qualification</option>
+                                    <?php foreach (['BELOW SSC', '10TH PASS', '12TH PASS', 'DIPLOMA', 'ITI', 'GRADUATE', 'POST GRADUATE', 'OTHER'] as $q): ?>
+                                        <option value="<?php echo e($q); ?>" <?php echo ((string) ($old['qualification'] ?? '') === $q) ? 'selected' : ''; ?>>
+                                            <?php echo e($q); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
                             </div>
-                            <div class="aw-field" style="margin-bottom:0;">
-                                <label class="aw-label" for="patient_months">Month Count</label>
-                                <input class="aw-input" id="patient_months" name="patient_months" type="text" readonly
-                                       value="<?php echo e((string) ($old['patient_months'] ?? '')); ?>">
+                            <div class="as-field">
+                                <label class="as-label" for="vehicle">Vehicle</label>
+                                <select class="as-select" id="vehicle" name="vehicle">
+                                    <option value="">Select Vehicle</option>
+                                    <?php foreach (['NO VEHICLE', 'TWO WHEELER', 'THREE WHEELER', 'FOUR WHEELER', 'TWO + FOUR WHEELER', 'TWO + THREE + FOUR WHEELER'] as $v): ?>
+                                        <option value="<?php echo e($v); ?>" <?php echo ((string) ($old['vehicle'] ?? '') === $v) ? 'selected' : ''; ?>>
+                                            <?php echo e($v); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
                             </div>
                         </div>
-                    </div>
-                </div>
 
-                <div class="aw-cat <?php echo in_array('MONTHLY_MEDICINE', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
-                    <label class="aw-cat-head">
-                        <input type="checkbox" name="categories[]" value="MONTHLY_MEDICINE" <?php echo in_array('MONTHLY_MEDICINE', $selectedCats, true) ? 'checked' : ''; ?>>
-                        2. Monthly Medicine Registration
-                    </label>
-                    <div class="aw-cat-body">
-                        <div class="aw-grid">
-                            <div class="aw-field" style="margin-bottom:0;">
-                                <label class="aw-label" for="medicine_names">Medicine Names</label>
-                                <input class="aw-input" id="medicine_names" name="medicine_names" type="text" maxlength="250"
-                                       value="<?php echo e((string) ($old['medicine_names'] ?? '')); ?>">
+                        <div class="as-field">
+                            <label class="as-label">Employment Status</label>
+                            <div class="as-pills">
+                                <label class="as-pill">
+                                    <input type="radio" name="employment_status" value="EMPLOYEE" <?php echo $empStatusOld === 'EMPLOYEE' ? 'checked' : ''; ?>>
+                                    Employee
+                                </label>
+                                <label class="as-pill">
+                                    <input type="radio" name="employment_status" value="UNEMPLOYED" <?php echo $empStatusOld === 'UNEMPLOYED' ? 'checked' : ''; ?>>
+                                    Unemployed
+                                </label>
                             </div>
-                            <div class="aw-field" style="margin-bottom:0;">
-                                <label class="aw-label" for="medicine_monthly_expense">Monthly Expense (Rs.)</label>
-                                <input class="aw-input" id="medicine_monthly_expense" name="medicine_monthly_expense" type="number" min="0"
-                                       value="<?php echo e((string) ($old['medicine_monthly_expense'] ?? '')); ?>">
+                        </div>
+
+                        <div id="unemployedBox" class="as-subbox <?php echo $empStatusOld === 'UNEMPLOYED' ? '' : 'as-hidden'; ?>">
+                            <label class="as-label">If Unemployed &ndash; Interested In</label>
+                            <div class="as-pills">
+                                <label class="as-pill">
+                                    <input type="radio" name="job_interest" value="OFFICE JOB" <?php echo $jobIntOld === 'OFFICE JOB' ? 'checked' : ''; ?>>
+                                    Office Job
+                                </label>
+                                <label class="as-pill">
+                                    <input type="radio" name="job_interest" value="FIELD JOB" <?php echo $jobIntOld === 'FIELD JOB' ? 'checked' : ''; ?>>
+                                    Field Job
+                                </label>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="aw-cat <?php echo in_array('HEALTH_CHECKUP', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
-                    <label class="aw-cat-head">
-                        <input type="checkbox" name="categories[]" value="HEALTH_CHECKUP" <?php echo in_array('HEALTH_CHECKUP', $selectedCats, true) ? 'checked' : ''; ?>>
-                        3. Health Check-up Registration
-                    </label>
-                    <div class="aw-cat-body">
-                        <div class="aw-field">
-                            <label class="aw-label" for="checkup_test_name">Test Name (Write Directly)</label>
-                            <input class="aw-input" id="checkup_test_name" name="checkup_test_name" type="text" maxlength="200"
-                                   value="<?php echo e((string) ($old['checkup_test_name'] ?? '')); ?>">
-                        </div>
-                        <div class="aw-field">
-                            <label class="aw-label">Select Tests</label>
-                            <div class="aw-pills">
-                                <?php foreach (['BLOOD TEST', 'SONOGRAPHY', 'X-RAY', 'OTHER'] as $test): ?>
-                                    <label class="aw-pill">
-                                        <input type="checkbox" name="checkup_tests[]" value="<?php echo e($test); ?>"
-                                            <?php echo in_array($test, $checkupTests, true) ? 'checked' : ''; ?>>
-                                        <?php echo e($test); ?>
-                                    </label>
-                                <?php endforeach; ?>
-                            </div>
-                        </div>
-                        <div class="aw-field" style="margin-bottom:0;">
-                            <label class="aw-label" for="checkup_other_detail">Other Test Detail</label>
-                            <input class="aw-input" id="checkup_other_detail" name="checkup_other_detail" type="text" maxlength="200"
-                                   value="<?php echo e((string) ($old['checkup_other_detail'] ?? '')); ?>">
-                        </div>
-                    </div>
-                </div>
+                <div class="as-form-section">
+                    <h2 class="as-section-heading"><span class="as-step-num">3</span> Health Survey Categories (All 6 Sections)</h2>
 
-                <div class="aw-cat <?php echo in_array('OPERATION', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
-                    <label class="aw-cat-head">
-                        <input type="checkbox" name="categories[]" value="OPERATION" <?php echo in_array('OPERATION', $selectedCats, true) ? 'checked' : ''; ?>>
-                        4. Operation Registration
-                    </label>
-                    <div class="aw-cat-body">
-                        <div class="aw-grid">
-                            <div class="aw-field" style="margin-bottom:0;">
-                                <label class="aw-label" for="operation_name">Operation Name</label>
-                                <input class="aw-input" id="operation_name" name="operation_name" type="text" maxlength="200"
-                                       value="<?php echo e((string) ($old['operation_name'] ?? '')); ?>">
+                    <div class="as-cat <?php echo in_array('PATIENT', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="PATIENT" <?php echo in_array('PATIENT', $selectedCats, true) ? 'checked' : ''; ?>>
+                            <span>1. Patient Registration</span>
+                        </label>
+                        <div class="as-cat-body">
+                            <div class="as-field">
+                                <label class="as-label" for="patient_disease">Disease / Health Problem</label>
+                                <input class="as-input" id="patient_disease" name="patient_disease" type="text" maxlength="200"
+                                       placeholder="Describe condition or problem"
+                                       value="<?php echo e((string) ($old['patient_disease'] ?? '')); ?>">
                             </div>
-                            <div class="aw-field" style="margin-bottom:0;">
-                                <label class="aw-label" for="operation_hospital_note">Hospital / Doctor Note</label>
-                                <input class="aw-input" id="operation_hospital_note" name="operation_hospital_note" type="text" maxlength="250"
-                                       value="<?php echo e((string) ($old['operation_hospital_note'] ?? '')); ?>">
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="aw-cat <?php echo in_array('GENERAL_PUBLIC', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
-                    <label class="aw-cat-head">
-                        <input type="checkbox" name="categories[]" value="GENERAL_PUBLIC" <?php echo in_array('GENERAL_PUBLIC', $selectedCats, true) ? 'checked' : ''; ?>>
-                        5. General Public Registration
-                    </label>
-                    <div class="aw-cat-body">
-                        <div class="aw-field" style="margin-bottom:0;">
-                            <label class="aw-label" for="general_note">Interest / Note</label>
-                            <input class="aw-input" id="general_note" name="general_note" type="text" maxlength="250"
-                                   value="<?php echo e((string) ($old['general_note'] ?? '')); ?>">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="aw-cat is-open" data-cat>
-                    <label class="aw-cat-head">
-                        <input type="checkbox" name="categories[]" value="DOCUMENT_AVAILABILITY" checked>
-                        6. Document Availability Registration (All 7 Documents) *
-                    </label>
-                    <div class="aw-cat-body">
-                        <?php foreach ($requiredDocs as $docKey => $docLabel): ?>
-                            <?php $docVal = strtoupper((string) ($docsOld[$docKey] ?? 'NO')); ?>
-                            <div class="aw-doc-row">
-                                <span><strong><?php echo e($docLabel); ?></strong></span>
-                                <div class="aw-pills">
-                                    <label class="aw-pill" style="padding:.3rem .75rem;">
-                                        <input type="radio" name="docs[<?php echo e($docKey); ?>]" value="YES" <?php echo $docVal === 'YES' ? 'checked' : ''; ?>>
-                                        YES
-                                    </label>
-                                    <label class="aw-pill" style="padding:.3rem .75rem;">
-                                        <input type="radio" name="docs[<?php echo e($docKey); ?>]" value="NO" <?php echo $docVal !== 'YES' ? 'checked' : ''; ?>>
-                                        NO
-                                    </label>
+                            <div class="as-grid-2">
+                                <div class="as-field" style="margin-bottom:0;">
+                                    <label class="as-label" for="patient_since">Since Date</label>
+                                    <input class="as-input" id="patient_since" name="patient_since" type="date"
+                                           value="<?php echo e((string) ($old['patient_since'] ?? '')); ?>">
+                                </div>
+                                <div class="as-field" style="margin-bottom:0;">
+                                    <label class="as-label" for="patient_months">Month Count</label>
+                                    <input class="as-input" id="patient_months" name="patient_months" type="text" readonly
+                                           value="<?php echo e((string) ($old['patient_months'] ?? '')); ?>">
                                 </div>
                             </div>
-                        <?php endforeach; ?>
+                        </div>
+                    </div>
+
+                    <div class="as-cat <?php echo in_array('MONTHLY_MEDICINE', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="MONTHLY_MEDICINE" <?php echo in_array('MONTHLY_MEDICINE', $selectedCats, true) ? 'checked' : ''; ?>>
+                            <span>2. Monthly Medicine Registration</span>
+                        </label>
+                        <div class="as-cat-body">
+                            <div class="as-grid-2">
+                                <div class="as-field" style="margin-bottom:0;">
+                                    <label class="as-label" for="medicine_names">Medicine Names</label>
+                                    <input class="as-input" id="medicine_names" name="medicine_names" type="text" maxlength="250"
+                                           placeholder="Regular monthly medicines"
+                                           value="<?php echo e((string) ($old['medicine_names'] ?? '')); ?>">
+                                </div>
+                                <div class="as-field" style="margin-bottom:0;">
+                                    <label class="as-label" for="medicine_monthly_expense">Monthly Expense (Rs.)</label>
+                                    <input class="as-input" id="medicine_monthly_expense" name="medicine_monthly_expense" type="number" min="0"
+                                           placeholder="e.g. 1500"
+                                           value="<?php echo e((string) ($old['medicine_monthly_expense'] ?? '')); ?>">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="as-cat <?php echo in_array('HEALTH_CHECKUP', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="HEALTH_CHECKUP" <?php echo in_array('HEALTH_CHECKUP', $selectedCats, true) ? 'checked' : ''; ?>>
+                            <span>3. Health Check-up Registration</span>
+                        </label>
+                        <div class="as-cat-body">
+                            <div class="as-field">
+                                <label class="as-label" for="checkup_test_name">Test Name (Write Directly)</label>
+                                <input class="as-input" id="checkup_test_name" name="checkup_test_name" type="text" maxlength="200"
+                                       placeholder="e.g. CBC, Lipid Profile, Thyroid"
+                                       value="<?php echo e((string) ($old['checkup_test_name'] ?? '')); ?>">
+                            </div>
+                            <div class="as-field">
+                                <label class="as-label">Select Tests</label>
+                                <div class="as-pills">
+                                    <?php foreach (['BLOOD TEST', 'SONOGRAPHY', 'X-RAY', 'OTHER'] as $test): ?>
+                                        <label class="as-pill as-pill-sm">
+                                            <input type="checkbox" name="checkup_tests[]" value="<?php echo e($test); ?>"
+                                                <?php echo in_array($test, $checkupTests, true) ? 'checked' : ''; ?>>
+                                            <?php echo e($test); ?>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                            <div class="as-field" style="margin-bottom:0;">
+                                <label class="as-label" for="checkup_other_detail">Other Test Detail</label>
+                                <input class="as-input" id="checkup_other_detail" name="checkup_other_detail" type="text" maxlength="200"
+                                       value="<?php echo e((string) ($old['checkup_other_detail'] ?? '')); ?>">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="as-cat <?php echo in_array('OPERATION', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="OPERATION" <?php echo in_array('OPERATION', $selectedCats, true) ? 'checked' : ''; ?>>
+                            <span>4. Operation Registration</span>
+                        </label>
+                        <div class="as-cat-body">
+                            <div class="as-grid-2">
+                                <div class="as-field" style="margin-bottom:0;">
+                                    <label class="as-label" for="operation_name">Operation Name</label>
+                                    <input class="as-input" id="operation_name" name="operation_name" type="text" maxlength="200"
+                                           value="<?php echo e((string) ($old['operation_name'] ?? '')); ?>">
+                                </div>
+                                <div class="as-field" style="margin-bottom:0;">
+                                    <label class="as-label" for="operation_hospital_note">Hospital / Doctor Note</label>
+                                    <input class="as-input" id="operation_hospital_note" name="operation_hospital_note" type="text" maxlength="250"
+                                           value="<?php echo e((string) ($old['operation_hospital_note'] ?? '')); ?>">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="as-cat <?php echo in_array('GENERAL_PUBLIC', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="GENERAL_PUBLIC" <?php echo in_array('GENERAL_PUBLIC', $selectedCats, true) ? 'checked' : ''; ?>>
+                            <span>5. General Public Registration</span>
+                        </label>
+                        <div class="as-cat-body">
+                            <div class="as-field" style="margin-bottom:0;">
+                                <label class="as-label" for="general_note">Interest / Note</label>
+                                <input class="as-input" id="general_note" name="general_note" type="text" maxlength="250"
+                                       placeholder="Health awareness topics or community notes"
+                                       value="<?php echo e((string) ($old['general_note'] ?? '')); ?>">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="as-cat is-open" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="DOCUMENT_AVAILABILITY" checked>
+                            <span>6. Document Availability Registration (All 7 Documents) <span class="as-req">*</span></span>
+                        </label>
+                        <div class="as-cat-body">
+                            <?php foreach ($requiredDocs as $docKey => $docLabel): ?>
+                                <?php $docVal = strtoupper((string) ($docsOld[$docKey] ?? 'NO')); ?>
+                                <div class="as-doc-row">
+                                    <span><strong><?php echo e($docLabel); ?></strong></span>
+                                    <div class="as-pills">
+                                        <label class="as-pill as-pill-sm">
+                                            <input type="radio" name="docs[<?php echo e($docKey); ?>]" value="YES" <?php echo $docVal === 'YES' ? 'checked' : ''; ?>>
+                                            YES
+                                        </label>
+                                        <label class="as-pill as-pill-sm">
+                                            <input type="radio" name="docs[<?php echo e($docKey); ?>]" value="NO" <?php echo $docVal !== 'YES' ? 'checked' : ''; ?>>
+                                            NO
+                                        </label>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
                 </div>
 
-                <div class="aw-notice" style="margin-top:1.25rem;" role="note">
-                    <strong>Disclaimer:</strong> This registration is only for health awareness purposes. It does not provide health insurance, free treatment, or any guarantee of medical services.
+                <div class="as-disclaimer" style="margin-top:20px;" role="note">
+                    <strong>Disclaimer:</strong> This registration is only for health awareness purposes. It is
+                    <strong>not a discount card</strong> and does not provide health insurance, free treatment, or any guarantee of medical services.
                 </div>
 
-                <div style="display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1rem;">
-                    <button type="submit" class="btn btn-primary" style="flex:1;min-width:220px;padding:.9rem 1.25rem;font-size:1rem;">
+                <div class="as-form-actions">
+                    <button type="submit" class="btn btn-primary" style="flex:1;min-width:240px;">
                         Submit Free Health Awareness Registration
                     </button>
                     <a href="index.php" class="btn btn-outline">Back to Cards</a>
@@ -479,12 +492,14 @@ require_once __DIR__ . '/../../includes/header.php';
     </div>
 </section>
 
+<script src="assets/js/cards.js" defer></script>
 <script>
 (function () {
     const regRadios = document.querySelectorAll('input[name="registration_for"]');
     const submitterBox = document.getElementById('submitterBox');
     const dobInput = document.getElementById('date_of_birth');
     const ageDisplay = document.getElementById('age_display');
+    const ageBadge = document.getElementById('ageBadge');
     const minorCheckbox = document.getElementById('is_minor');
     const guardianBox = document.getElementById('guardianBox');
     const adultFields = document.getElementById('adultFields');
@@ -495,18 +510,19 @@ require_once __DIR__ . '/../../includes/header.php';
 
     function syncRegFor() {
         const selected = document.querySelector('input[name="registration_for"]:checked');
-        submitterBox.classList.toggle('aw-hidden', !(selected && selected.value === 'other'));
+        submitterBox.classList.toggle('as-hidden', !(selected && selected.value === 'other'));
     }
 
     function syncMinor() {
         const isM = minorCheckbox.checked;
-        guardianBox.classList.toggle('aw-hidden', !isM);
-        adultFields.classList.toggle('aw-hidden', isM);
+        guardianBox.classList.toggle('as-hidden', !isM);
+        adultFields.classList.toggle('as-hidden', isM);
     }
 
     function updateAge() {
         if (!dobInput.value) {
             ageDisplay.value = '';
+            if (ageBadge) ageBadge.classList.add('as-hidden');
             return;
         }
         const d = new Date(dobInput.value + 'T00:00:00');
@@ -518,9 +534,15 @@ require_once __DIR__ . '/../../includes/header.php';
         }
         if (age < 0 || Number.isNaN(age)) {
             ageDisplay.value = '';
+            if (ageBadge) ageBadge.classList.add('as-hidden');
             return;
         }
         ageDisplay.value = age + ' YEARS';
+        if (ageBadge) {
+            ageBadge.textContent = age + ' yrs · ' + (age < 18 ? 'Minor (<18)' : 'Adult');
+            ageBadge.classList.toggle('is-minor', age < 18);
+            ageBadge.classList.remove('as-hidden');
+        }
         if (age < 18) {
             minorCheckbox.checked = true;
             syncMinor();
@@ -529,7 +551,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
     function syncEmployment() {
         const selected = document.querySelector('input[name="employment_status"]:checked');
-        unemployedBox.classList.toggle('aw-hidden', !(selected && selected.value === 'UNEMPLOYED'));
+        unemployedBox.classList.toggle('as-hidden', !(selected && selected.value === 'UNEMPLOYED'));
     }
 
     function updateMonths() {
@@ -553,7 +575,7 @@ require_once __DIR__ . '/../../includes/header.php';
     sinceInput.addEventListener('change', updateMonths);
 
     document.querySelectorAll('[data-cat]').forEach((cat) => {
-        const cb = cat.querySelector('.aw-cat-head input[type="checkbox"]');
+        const cb = cat.querySelector('.as-cat-head input[type="checkbox"]');
         if (!cb) return;
         cb.addEventListener('change', () => cat.classList.toggle('is-open', cb.checked));
     });
