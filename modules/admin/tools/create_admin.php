@@ -1,11 +1,12 @@
 <?php
 /**
- * Create (or reset the password of) an admin account. Command line only.
+ * Create an admin account (or reset its password). Command line only.
  *
- *   php modules/admin/tools/create_admin.php <username> "<Full Name>" [email]
+ *   php modules/admin/tools/create_admin.php <email> [mobile]
  *
  * The password is typed at the prompt (not passed as an argument, so it
- * does not end up in shell history).
+ * does not end up in shell history). Uses the central users / roles /
+ * user_roles tables; run database/schema.sql and database/seed.sql first.
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -13,13 +14,20 @@ if (PHP_SAPI !== 'cli') {
 }
 require __DIR__ . '/../includes/bootstrap.php';
 
-[$script, $username, $name, $email] = array_pad($argv, 4, null);
-if (!$username || !$name) {
-    fwrite(STDERR, "Usage: php {$script} <username> \"<Full Name>\" [email]\n");
+[$script, $email, $mobile] = array_pad($argv, 3, null);
+$email = strtolower(trim((string) $email));
+if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    fwrite(STDERR, "Usage: php {$script} <email> [mobile]\n");
     exit(1);
 }
-if (!preg_match('/^[A-Za-z0-9_.-]{3,60}$/', $username)) {
-    fwrite(STDERR, "Username must be 3-60 characters: letters, digits, _ . -\n");
+if ($mobile !== null && !preg_match('/^[6-9]\d{9}$/', $mobile)) {
+    fwrite(STDERR, "Mobile must be a 10-digit number.\n");
+    exit(1);
+}
+
+$roleId = $pdo->query("SELECT id FROM roles WHERE name = 'admin'")->fetchColumn();
+if (!$roleId) {
+    fwrite(STDERR, "The 'admin' role is missing. Import database/seed.sql first.\n");
     exit(1);
 }
 
@@ -35,20 +43,29 @@ if (strlen($password) < 10) {
     exit(1);
 }
 
-$existing = $pdo->prepare('SELECT role FROM users WHERE username = ?');
-$existing->execute([$username]);
-$role = $existing->fetchColumn();
-if ($role !== false && $role !== 'admin') {
-    fwrite(STDERR, "Username '{$username}' already belongs to a {$role} account. Pick another.\n");
+$s = $pdo->prepare(
+    "SELECT u.id, GROUP_CONCAT(r.name) AS roles FROM users u
+     LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id
+     WHERE u.email = ? GROUP BY u.id"
+);
+$s->execute([$email]);
+$existing = $s->fetch();
+if ($existing && $existing['roles'] && !in_array('admin', explode(',', $existing['roles']), true)) {
+    fwrite(STDERR, "{$email} already belongs to a {$existing['roles']} account. Use another email.\n");
     exit(1);
 }
 
-$hash = password_hash($password, PASSWORD_DEFAULT);
-$stmt = $pdo->prepare(
-    "INSERT INTO users (role, username, name, email, password_hash, status)
-     VALUES ('admin', ?, ?, ?, ?, 'active')
-     ON DUPLICATE KEY UPDATE name = VALUES(name), email = VALUES(email),
-       password_hash = VALUES(password_hash), status = 'active', failed_logins = 0, locked_until = NULL"
-);
-$stmt->execute([$username, $name, $email, $hash]);
-fwrite(STDOUT, "Admin '{$username}' is ready.\n");
+$pdo->beginTransaction();
+if ($existing) {
+    $pdo->prepare("UPDATE users SET password_hash = ?, status = 'active' WHERE id = ?")
+        ->execute([hash_user_password($password), $existing['id']]);
+    $userId = (int) $existing['id'];
+} else {
+    $pdo->prepare("INSERT INTO users (email, mobile, password_hash, status) VALUES (?, ?, ?, 'active')")
+        ->execute([$email, $mobile, hash_user_password($password)]);
+    $userId = (int) $pdo->lastInsertId();
+}
+$pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$userId, $roleId]);
+$pdo->commit();
+
+fwrite(STDOUT, "Admin '{$email}' is ready.\n");

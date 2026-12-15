@@ -10,15 +10,12 @@ $q      = get('q');
 
 $where  = [];
 $params = [];
-if (in_array($status, PARTNER_STATUSES, true)) {
-    $where[] = 'sp.status = ?';
-    $params[] = $status;
+if (isset(PARTNER_STATE_SQL[$status])) {
+    $where[] = PARTNER_STATE_SQL[$status];
 } elseif ($status === 'live') {
-    $where[] = "sp.status = 'approved' AND sp.is_published = 1
-                AND (sp.tieup_start IS NULL OR sp.tieup_start <= CURDATE())
-                AND (sp.tieup_end IS NULL OR sp.tieup_end >= CURDATE())";
+    $where[] = PARTNER_LIVE_SQL;
 } elseif ($status === 'expired') {
-    $where[] = "sp.status = 'approved' AND sp.tieup_end < CURDATE()";
+    $where[] = PARTNER_STATE_SQL['approved'] . ' AND sp.tieup_end < CURDATE()';
 }
 if ($catId > 0) {
     $where[] = 'sp.category_id = ?';
@@ -43,15 +40,20 @@ $stmt = $pdo->prepare(
     "SELECT sp.*, bc.name AS category_name, bsc.name AS subcategory_name
      FROM service_providers sp
      LEFT JOIN business_categories bc ON bc.id = sp.category_id
-     LEFT JOIN business_subcategories bsc ON bsc.id = sp.subcategory_id
+     LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
      {$whereSql}
-     ORDER BY (sp.status = 'pending') DESC, COALESCE(sp.approved_at, sp.created_at) DESC
+     ORDER BY (sp.approval_status = 'pending') DESC, COALESCE(sp.approved_at, sp.application_date) DESC
      LIMIT " . ADMIN_PAGE_SIZE . " OFFSET {$offset}"
 );
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
-$categories = $pdo->query('SELECT id, name FROM business_categories ORDER BY cat_group, sort_order, name')->fetchAll();
+// Categories are the second level of business_categories (under Healthcare / General Business).
+$categories = $pdo->query(
+    'SELECT c.id, c.name FROM business_categories c
+     JOIN business_categories g ON g.id = c.parent_id AND g.parent_id IS NULL
+     ORDER BY g.sort_order, c.sort_order, c.name'
+)->fetchAll();
 $returnUrl = 'partners.php' . qs();
 
 $pageTitle = 'Tie-ups / Partners';
@@ -68,7 +70,7 @@ require __DIR__ . '/includes/layout_top.php';
         <option value="">All</option>
         <option value="live" <?= $status === 'live' ? 'selected' : '' ?>>Live on website</option>
         <option value="expired" <?= $status === 'expired' ? 'selected' : '' ?>>Expired tie-up</option>
-        <?php foreach (PARTNER_STATUSES as $s): ?>
+        <?php foreach (PARTNER_STATES as $s): ?>
           <option value="<?= e($s) ?>" <?= $s === $status ? 'selected' : '' ?>><?= e(ucfirst($s)) ?></option>
         <?php endforeach; ?>
       </select>
@@ -107,24 +109,24 @@ require __DIR__ . '/includes/layout_top.php';
     </tr></thead>
     <tbody>
     <?php foreach ($rows as $p):
+        $state = partner_state($p);
         [$visKey, $visLabel, $visReason] = partner_visibility($p); ?>
       <tr>
         <td data-label=""><?php if ($p['logo_path']): ?><img class="thumb" src="<?= e(partner_logo_url($p['logo_path'])) ?>" alt=""><?php endif; ?></td>
         <td class="col-name" data-label="Partner"><a href="partner_edit.php?id=<?= (int) $p['id'] ?>"><b><?= e($p['business_name']) ?></b></a>
-          <span class="sub"><?= $p['asp_code'] ? e($p['asp_code']) . ' · ' : '' ?><?= e($p['contact_person']) ?> · <?= e($p['contact_number']) ?></span>
-          <?php if ($p['source'] === 'application'): ?><span class="sub">Applied online</span><?php endif; ?></td>
+          <span class="sub"><?= $p['asp_code'] ? e($p['asp_code']) . ' · ' : '' ?><?= e($p['contact_person']) ?> · <?= e($p['contact_number']) ?></span></td>
         <td data-label="Category"><?= e($p['category_name'] ?? '—') ?><?php if ($p['subcategory_name']): ?><span class="sub"><?= e($p['subcategory_name']) ?></span><?php endif; ?></td>
         <td data-label="Location"><?= e($p['city'] ?? '') ?><span class="sub"><?= e(trim(($p['district'] ? $p['district'] . ' · ' : '') . $p['pincode'])) ?></span></td>
         <td data-label="Discount"><?= e($p['discount_text'] ?? '—') ?></td>
         <td data-label="Tie-up"><?= $p['tieup_start'] ? e(date('d M Y', strtotime($p['tieup_start']))) : '—' ?>
           <span class="sub">to <?= $p['tieup_end'] ? e(date('d M Y', strtotime($p['tieup_end']))) : 'no end date' ?></span></td>
-        <td data-label="Status"><?= status_badge($p['status']) ?></td>
+        <td data-label="Status"><?= status_badge($state) ?></td>
         <td data-label="Website"><span class="badge badge-<?= e($visKey) ?>" title="<?= e($visReason) ?>"><?= e($visLabel) ?></span>
           <?php if ($visReason): ?><span class="sub"><?= e($visReason) ?></span><?php endif; ?></td>
         <td data-label="">
           <div class="actions">
             <?php foreach (['approve' => 'btn-ok', 'reject' => 'btn-bad'] as $act => $cls):
-                if (!in_array($p['status'], PARTNER_TRANSITIONS[$act][0], true)) continue; ?>
+                if (!in_array($state, PARTNER_TRANSITIONS[$act][0], true)) continue; ?>
               <form method="post" action="partner_action.php" class="inline"<?= $act === 'reject' ? ' data-confirm="Reject ' . e($p['business_name']) . '?"' : '' ?>>
                 <?= csrf_field() ?>
                 <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">

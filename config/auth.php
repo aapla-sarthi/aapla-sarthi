@@ -9,10 +9,10 @@
  * - member      : Member
  * - asp         : Authorised Service Provider (ASP)
  *
- * IMPORTANT - DATABASE INTEGRATION PENDING:
- * No SQL queries, table names, or column names are invented here.
- * Database-dependent login, account status verification, and audit logging
- * will be finalized in Stage 8 once the Database Team approves database/schema.sql.
+ * Wired to database/schema.sql:
+ * - users, roles, user_roles
+ * - vendors, distributors, service_providers, members
+ * - audit_logs
  */
 
 declare(strict_types=1);
@@ -84,8 +84,8 @@ if (!function_exists('establish_authenticated_session')) {
     /**
      * Store verified user identity inside the session after regenerating session ID.
      *
-     * Expected keys once DB schema is wired in Stage 8:
-     * - id (int|string)
+     * Expected keys:
+     * - id (int|string — users.id)
      * - role (one of AAPLA_SARTHI_ROLES)
      * - display_name (optional string)
      * - status (optional string)
@@ -142,7 +142,7 @@ if (!function_exists('current_user')) {
 
 if (!function_exists('current_user_id')) {
     /**
-     * Return the logged-in user's ID, or null if not logged in.
+     * Return the logged-in user's ID (users.id), or null if not logged in.
      */
     function current_user_id(): int|string|null
     {
@@ -238,10 +238,6 @@ if (!function_exists('require_role')) {
     /**
      * Protect a page or endpoint so only users with one of the allowed roles may access it.
      *
-     * Example (matches README.md):
-     *   require_once __DIR__ . '/../../config/auth.php';
-     *   require_role(['vendor']);
-     *
      * @param string|array<int, string> $allowedRoles
      */
     function require_role(string|array $allowedRoles, ?string $loginRedirectPath = null): void
@@ -268,40 +264,172 @@ if (!function_exists('logout_user')) {
 
 if (!function_exists('check_account_eligibility')) {
     /**
-     * Placeholder for checking active, pending-approval, or blocked account states.
-     *
-     * TODO (Stage 8 - Database Schema Required):
-     * Replace with exact column names and allowed status/approval values provided
-     * by the Database Team (including role-specific approval checks for ASP, Vendor,
-     * and Distributor accounts if stored in separate profile tables).
+     * Validate account eligibility against database/schema.sql status columns:
+     * - users.status: ENUM('pending','active','inactive','rejected','blocked')
+     * - profile approval_status (vendors, distributors, service_providers): ENUM('pending','approved','rejected')
+     * - profile activation_status (vendors, distributors, service_providers): ENUM('inactive','active','blocked')
      *
      * @return array{allowed: bool, reason: string}
      */
     function check_account_eligibility(array $accountData): array
     {
-        return [
-            'allowed' => false,
-            'reason' => 'Account status rules are waiting for the approved database schema.',
-        ];
+        $userStatus = strtolower(trim((string) ($accountData['status'] ?? '')));
+
+        if ($userStatus !== 'active') {
+            $reason = match ($userStatus) {
+                'pending'  => 'Your account is pending administrator approval.',
+                'rejected' => 'Your application was rejected. Please contact Aapla Sarthi support.',
+                'blocked'  => 'Your account has been suspended or blocked. Please contact the administrator.',
+                'inactive' => 'Your account is currently inactive. Please contact the administrator.',
+                default    => 'Your account is not eligible to sign in.',
+            };
+            return ['allowed' => false, 'reason' => $reason];
+        }
+
+        if (array_key_exists('approval_status', $accountData) && $accountData['approval_status'] !== null) {
+            $approval = strtolower(trim((string) $accountData['approval_status']));
+            if ($approval !== 'approved') {
+                $reason = $approval === 'rejected'
+                    ? 'Your application was rejected. Please contact Aapla Sarthi support.'
+                    : 'Your application is still pending administrator approval.';
+                return ['allowed' => false, 'reason' => $reason];
+            }
+        }
+
+        if (array_key_exists('activation_status', $accountData) && $accountData['activation_status'] !== null) {
+            $activation = strtolower(trim((string) $accountData['activation_status']));
+            if ($activation !== 'active') {
+                $reason = $activation === 'blocked'
+                    ? 'Your account has been suspended. Please contact the administrator.'
+                    : 'Your account is currently inactive. Please contact the administrator.';
+                return ['allowed' => false, 'reason' => $reason];
+            }
+        }
+
+        return ['allowed' => true, 'reason' => 'Account is active and approved.'];
+    }
+}
+
+if (!function_exists('resolve_role_profile_for_login')) {
+    /**
+     * Fetch role-specific profile state and display name for the authenticated user.
+     *
+     * @return array{found: bool, display_name: string, eligibility_data: array<string, mixed>}
+     */
+    function resolve_role_profile_for_login(PDO $pdo, int $userId, string $role, string $fallbackLabel): array
+    {
+        switch ($role) {
+            case 'admin':
+                return [
+                    'found' => true,
+                    'display_name' => $fallbackLabel !== '' ? $fallbackLabel : 'Administrator',
+                    'eligibility_data' => [],
+                ];
+
+            case 'vendor':
+                $stmt = $pdo->prepare(
+                    'SELECT business_name, approval_status, activation_status
+                     FROM vendors
+                     WHERE user_id = :user_id
+                     LIMIT 1'
+                );
+                $stmt->execute([':user_id' => $userId]);
+                $row = $stmt->fetch();
+                if (!$row) {
+                    return ['found' => false, 'display_name' => '', 'eligibility_data' => []];
+                }
+                return [
+                    'found' => true,
+                    'display_name' => (string) ($row['business_name'] ?? $fallbackLabel),
+                    'eligibility_data' => [
+                        'approval_status' => $row['approval_status'],
+                        'activation_status' => $row['activation_status'],
+                    ],
+                ];
+
+            case 'distributor':
+                $stmt = $pdo->prepare(
+                    'SELECT name, approval_status, activation_status
+                     FROM distributors
+                     WHERE user_id = :user_id
+                     LIMIT 1'
+                );
+                $stmt->execute([':user_id' => $userId]);
+                $row = $stmt->fetch();
+                if (!$row) {
+                    return ['found' => false, 'display_name' => '', 'eligibility_data' => []];
+                }
+                return [
+                    'found' => true,
+                    'display_name' => (string) ($row['name'] ?? $fallbackLabel),
+                    'eligibility_data' => [
+                        'approval_status' => $row['approval_status'],
+                        'activation_status' => $row['activation_status'],
+                    ],
+                ];
+
+            case 'asp':
+                $stmt = $pdo->prepare(
+                    'SELECT business_name, approval_status, activation_status
+                     FROM service_providers
+                     WHERE user_id = :user_id
+                     LIMIT 1'
+                );
+                $stmt->execute([':user_id' => $userId]);
+                $row = $stmt->fetch();
+                if (!$row) {
+                    return ['found' => false, 'display_name' => '', 'eligibility_data' => []];
+                }
+                return [
+                    'found' => true,
+                    'display_name' => (string) ($row['business_name'] ?? $fallbackLabel),
+                    'eligibility_data' => [
+                        'approval_status' => $row['approval_status'],
+                        'activation_status' => $row['activation_status'],
+                    ],
+                ];
+
+            case 'member':
+                $stmt = $pdo->prepare(
+                    'SELECT full_name, status
+                     FROM members
+                     WHERE user_id = :user_id
+                     LIMIT 1'
+                );
+                $stmt->execute([':user_id' => $userId]);
+                $row = $stmt->fetch();
+                if (!$row) {
+                    return ['found' => false, 'display_name' => '', 'eligibility_data' => []];
+                }
+                $memberStatus = strtolower(trim((string) ($row['status'] ?? '')));
+                $isMemberAllowed = in_array($memberStatus, ['approved', 'active'], true);
+                return [
+                    'found' => true,
+                    'display_name' => (string) ($row['full_name'] ?? $fallbackLabel),
+                    'eligibility_data' => [
+                        'approval_status' => $isMemberAllowed ? 'approved' : $memberStatus,
+                        'activation_status' => $isMemberAllowed ? 'active' : $memberStatus,
+                    ],
+                ];
+        }
+
+        return ['found' => false, 'display_name' => '', 'eligibility_data' => []];
     }
 }
 
 if (!function_exists('attempt_login')) {
     /**
-     * Placeholder for authenticating a user against the MySQL database.
+     * Authenticate a user against database/schema.sql (by email, mobile, or role code).
      *
-     * TODO (Stage 8 - Database Schema Required):
-     * 1. Query the approved users table via PDO prepared statement using the approved login identifier.
-     * 2. Verify the password hash via verify_user_password().
-     * 3. Check account status / approval via check_account_eligibility().
-     * 4. Resolve role (and linked Member / ASP / Vendor / Distributor relationship if needed).
-     * 5. Call establish_authenticated_session([...]).
-     *
-     * @return array{success: bool, code: string, message: string}
+     * @param string      $identifier   Email address, 10-digit mobile, or role code (e.g., ASV-XXXXXXXX).
+     * @param string      $password     Plain-text password submitted by the user.
+     * @param string|null $expectedRole Optional role restriction (e.g., 'vendor' on vendor login portal).
+     * @return array{success: bool, code: string, message: string, role?: string}
      */
-    function attempt_login(string $identifier, string $password): array
+    function attempt_login(string $identifier, string $password, ?string $expectedRole = null): array
     {
-        if (trim($identifier) === '' || $password === '') {
+        $cleanId = trim($identifier);
+        if ($cleanId === '' || $password === '') {
             return [
                 'success' => false,
                 'code' => 'MISSING_CREDENTIALS',
@@ -309,21 +437,183 @@ if (!function_exists('attempt_login')) {
             ];
         }
 
-        return [
-            'success' => false,
-            'code' => 'SCHEMA_PENDING',
-            'message' => 'Login is not connected to the database yet. Waiting for the approved Team G database schema.',
-        ];
+        if ($expectedRole !== null && !is_valid_role($expectedRole)) {
+            return [
+                'success' => false,
+                'code' => 'INVALID_ROLE',
+                'message' => 'Invalid login portal role configuration.',
+            ];
+        }
+
+        try {
+            $pdo = get_db_connection();
+
+            // 1. Lookup by users.email or users.mobile (distinct placeholders for ATTR_EMULATE_PREPARES=false)
+            $userStmt = $pdo->prepare(
+                'SELECT id, email, mobile, password_hash, status
+                 FROM users
+                 WHERE LOWER(email) = LOWER(:id_email)
+                    OR mobile = :id_mobile
+                 LIMIT 1'
+            );
+            $userStmt->execute([
+                ':id_email' => $cleanId,
+                ':id_mobile' => $cleanId,
+            ]);
+            $user = $userStmt->fetch();
+
+            // 2. Fallback lookup by role-specific code (vendor_code / distributor_code / asp_code / member_code)
+            if (!$user) {
+                $codeUpper = strtoupper($cleanId);
+                $codeQueries = [
+                    'SELECT u.id, u.email, u.mobile, u.password_hash, u.status
+                     FROM vendors v INNER JOIN users u ON u.id = v.user_id
+                     WHERE v.vendor_code = :code LIMIT 1',
+                    'SELECT u.id, u.email, u.mobile, u.password_hash, u.status
+                     FROM distributors d INNER JOIN users u ON u.id = d.user_id
+                     WHERE d.distributor_code = :code LIMIT 1',
+                    'SELECT u.id, u.email, u.mobile, u.password_hash, u.status
+                     FROM service_providers sp INNER JOIN users u ON u.id = sp.user_id
+                     WHERE sp.asp_code = :code LIMIT 1',
+                    'SELECT u.id, u.email, u.mobile, u.password_hash, u.status
+                     FROM members m INNER JOIN users u ON u.id = m.user_id
+                     WHERE m.member_code = :code LIMIT 1',
+                ];
+
+                foreach ($codeQueries as $sql) {
+                    $cStmt = $pdo->prepare($sql);
+                    $cStmt->execute([':code' => $codeUpper]);
+                    $foundByCode = $cStmt->fetch();
+                    if ($foundByCode) {
+                        $user = $foundByCode;
+                        break;
+                    }
+                }
+            }
+
+            if (!$user) {
+                // Constant-time dummy check to mitigate user enumeration
+                password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
+                return [
+                    'success' => false,
+                    'code' => 'INVALID_CREDENTIALS',
+                    'message' => 'Invalid login credentials.',
+                ];
+            }
+
+            $userId = (int) $user['id'];
+
+            // 3. Verify password hash
+            if (!verify_user_password($password, (string) $user['password_hash'])) {
+                log_audit($pdo, 'user_login_failed', 'users', $userId, 'Invalid password attempt.');
+                return [
+                    'success' => false,
+                    'code' => 'INVALID_CREDENTIALS',
+                    'message' => 'Invalid login credentials.',
+                ];
+            }
+
+            // 4. Fetch active RBAC roles for this user
+            $roleStmt = $pdo->prepare(
+                'SELECT r.name
+                 FROM user_roles ur
+                 INNER JOIN roles r ON r.id = ur.role_id
+                 WHERE ur.user_id = :user_id
+                   AND r.is_active = 1'
+            );
+            $roleStmt->execute([':user_id' => $userId]);
+            $assignedRoles = array_map(
+                static fn ($r): string => strtolower(trim((string) $r)),
+                $roleStmt->fetchAll(PDO::FETCH_COLUMN) ?: []
+            );
+
+            if ($assignedRoles === []) {
+                return [
+                    'success' => false,
+                    'code' => 'NO_ROLE_ASSIGNED',
+                    'message' => 'No active platform role is assigned to this account.',
+                ];
+            }
+
+            if ($expectedRole !== null) {
+                $targetRole = strtolower(trim($expectedRole));
+                if (!in_array($targetRole, $assignedRoles, true)) {
+                    log_audit($pdo, 'user_login_role_denied', 'users', $userId, 'Attempted portal role: ' . $targetRole);
+                    return [
+                        'success' => false,
+                        'code' => 'ROLE_MISMATCH',
+                        'message' => 'This account is not authorised for the ' . (AAPLA_SARTHI_ROLES[$targetRole] ?? $targetRole) . ' portal.',
+                    ];
+                }
+                $resolvedRole = $targetRole;
+            } else {
+                $priority = ['admin', 'distributor', 'vendor', 'asp', 'member'];
+                $resolvedRole = $assignedRoles[0];
+                foreach ($priority as $candidate) {
+                    if (in_array($candidate, $assignedRoles, true)) {
+                        $resolvedRole = $candidate;
+                        break;
+                    }
+                }
+            }
+
+            // 5. Check users.status + role-specific profile eligibility
+            $fallbackLabel = (string) ($user['email'] ?? $user['mobile'] ?? ('User #' . $userId));
+            $profile = resolve_role_profile_for_login($pdo, $userId, $resolvedRole, $fallbackLabel);
+
+            if (!$profile['found']) {
+                return [
+                    'success' => false,
+                    'code' => 'PROFILE_MISSING',
+                    'message' => 'Role profile record not found. Please contact the administrator.',
+                ];
+            }
+
+            $eligibility = check_account_eligibility(array_merge(
+                ['status' => $user['status']],
+                $profile['eligibility_data']
+            ));
+
+            if (!$eligibility['allowed']) {
+                log_audit($pdo, 'user_login_blocked', 'users', $userId, $eligibility['reason']);
+                return [
+                    'success' => false,
+                    'code' => 'ACCOUNT_INELIGIBLE',
+                    'message' => $eligibility['reason'],
+                ];
+            }
+
+            // 6. Establish secure session & log successful login
+            establish_authenticated_session([
+                'id' => $userId,
+                'role' => $resolvedRole,
+                'display_name' => $profile['display_name'],
+                'status' => 'active',
+            ]);
+
+            log_audit($pdo, 'user_login_success', 'users', $userId, 'Authenticated as ' . $resolvedRole);
+
+            return [
+                'success' => true,
+                'code' => 'LOGIN_SUCCESS',
+                'message' => 'Login successful.',
+                'role' => $resolvedRole,
+            ];
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] attempt_login error: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'code' => 'AUTH_SERVICE_ERROR',
+                'message' => 'Authentication service is temporarily unavailable. Please try again later.',
+            ];
+        }
     }
 }
 
 if (!function_exists('log_audit')) {
     /**
-     * Placeholder audit-logging interface documented in README.md.
-     *
-     * TODO (Stage 8 - Database Schema Required):
-     * Implement INSERT into the approved audit/activity log table once the
-     * Database Team confirms the table name and exact columns.
+     * Persist an immutable audit entry into audit_logs (database/schema.sql).
+     * Never throws so audit logging cannot break calling business transactions.
      */
     function log_audit(
         PDO $pdo,
@@ -332,20 +622,53 @@ if (!function_exists('log_audit')) {
         int|string|null $entityId = null,
         ?string $details = null
     ): bool {
-        // Parameter validation ensures callers pass valid arguments even before DB logging is wired.
-        if (trim($action) === '' || trim($entityTable) === '') {
+        $cleanAction = trim($action);
+        $cleanModule = trim($entityTable);
+        if ($cleanAction === '' || $cleanModule === '') {
             return false;
         }
 
-        // Safely record a non-sensitive trace in server logs until the audit table schema is finalized.
-        error_log(sprintf(
-            '[Aapla Sarthi Audit Pending Schema] action=%s entity=%s id=%s actor=%s',
-            $action,
-            $entityTable,
-            (string) ($entityId ?? 'null'),
-            (string) (current_user_id() ?? 'guest')
-        ));
+        try {
+            $actorRaw = current_user_id();
+            $actorId = ($actorRaw !== null && is_numeric((string) $actorRaw) && (int) $actorRaw > 0)
+                ? (int) $actorRaw
+                : null;
 
-        return false;
+            $recordId = $entityId !== null ? mb_substr((string) $entityId, 0, 100) : null;
+            $newValuesJson = ($details !== null && trim($details) !== '')
+                ? json_encode(['details' => $details], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
+                : null;
+
+            $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            $userAgent = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
+            $requestMethod = substr((string) ($_SERVER['REQUEST_METHOD'] ?? ''), 0, 10);
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO audit_logs
+                   (user_id, action, module, record_id, previous_values, new_values, ip_address, user_agent, request_method)
+                 VALUES
+                   (:user_id, :action, :module, :record_id, NULL, :new_values, :ip_address, :user_agent, :request_method)'
+            );
+
+            return $stmt->execute([
+                ':user_id' => $actorId,
+                ':action' => mb_substr($cleanAction, 0, 100),
+                ':module' => mb_substr($cleanModule, 0, 100),
+                ':record_id' => $recordId,
+                ':new_values' => $newValuesJson,
+                ':ip_address' => $ipAddress !== '' ? $ipAddress : null,
+                ':user_agent' => $userAgent !== '' ? $userAgent : null,
+                ':request_method' => $requestMethod !== '' ? $requestMethod : null,
+            ]);
+        } catch (Throwable $e) {
+            error_log(sprintf(
+                '[Aapla Sarthi Audit Fallback] action=%s entity=%s id=%s error=%s',
+                $cleanAction,
+                $cleanModule,
+                (string) ($entityId ?? 'null'),
+                $e->getMessage()
+            ));
+            return false;
+        }
     }
 }

@@ -72,7 +72,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .badge-approved, .badge-active, .badge-live { background: #e2f4e8; color: var(--ok); }
 .badge-pending { background: #fff6cc; color: var(--warn); }
 .badge-rejected, .badge-cancelled, .badge-expired { background: #fbe3e1; color: var(--bad); }
-.badge-suspended, .badge-hidden { background: #eceff4; color: #4a5160; }
+.badge-suspended, .badge-hidden, .badge-blocked, .badge-inactive { background: #eceff4; color: #4a5160; }
 
 /* ---------- forms ---------- */
 label { display: block; font-weight: 600; font-size: .85rem; margin: .7rem 0 .25rem; }
@@ -154,4 +154,31 @@ details.more summary { cursor: pointer; color: var(--blue); font-size: .82rem; f
   table.stack td[data-label=""] { padding-left: .9rem; }
   table.stack td[data-label=""]::before { content: none; }
   table.stack .kv { min-width: 0; }
+}
+
+/* advertisement preview and location checkboxes */
+.ad-preview { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: .75rem; padding: .75rem; border: 1px dashed var(--blue); border-radius: var(--radius); background: var(--blue-soft); }
+.ad-preview img { max-width: 360px; width: 100%; border-radius: 8px; }
+.ad-preview-text { flex: 1; min-width: 200px; }
+.ad-preview-text p { margin: .35rem 0; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .1rem 1rem; }
+.check-grid .check { margin: .35rem 0; }
+
+/* Reports: print / save-as-PDF view */
+.print-report { background: #fff; padding: 1.25rem; }
+.print-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+.print-head { display: flex; gap: .75rem; align-items: center; border-bottom: 3px solid var(--yellow); padding-bottom: .5rem; margin-bottom: .75rem; }
+.print-head h1 { margin: 0; font-size: 1.2rem; color: var(--blue); }
+.print-head p { margin: .15rem 0 0; color: var(--muted); font-size: .85rem; }
+.print-summary { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: 0 0 .5rem; font-size: .9rem; }
+.print-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+.print-table th, .print-table td { border: 1px solid var(--line); padding: .3rem .4rem; text-align: left; vertical-align: top; }
+.print-table th { background: var(--blue-soft); color: var(--blue); }
+.print-table td.num { text-align: right; white-space: nowrap; }
+.print-table thead { display: table-header-group; }
+.print-table tr { page-break-inside: avoid; }
+@media print {
+  .no-print { display: none !important; }
+  .print-report { padding: 0; }
+  @page { margin: 12mm; }
 }
