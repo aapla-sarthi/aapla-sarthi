@@ -63,18 +63,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 $loggedOut = get('logged_out') === '1';
-?><!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>Admin Login · Aapla Sarthi</title>
-<link rel="icon" href="assets/logo.jpg">
-<link rel="stylesheet" href="assets/admin.css">
-</head>
-<body>
-<div class="login-page">
+shared_header('Admin Login · Aapla Sarthi');
+?>
+<div class="admin-area login-page" lang="en">
   <form class="login-box" method="post" autocomplete="off">
     <img class="logo" src="assets/logo.jpg" alt="Aapla Sarthi logo" width="72" height="72">
     <h1>Aapla Sarthi Admin</h1>
@@ -92,5 +83,4 @@ $loggedOut = get('logged_out') === '1';
     <button class="btn btn-blue" type="submit">Log in</button>
   </form>
 </div>
-</body>
-</html>
+<?php shared_footer();
