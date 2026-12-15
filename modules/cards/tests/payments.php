@@ -45,7 +45,7 @@ if (cards_query($db, 'SELECT DATABASE()')->fetchColumn() !== $testName ||
 check(getCardPdfDownloadUrl(1)==='download_card.php?card_id=1' &&
     getPaymentRedirectUrl(1,2)==='payment.php?registration_id=1&card_id=2' &&
     getRenewalRedirectUrl(1)==='renew.php?card_id=1' &&
-    triggerFreeAwarenessCardPdfAndEmail(1)['queued'], 'existing hook contracts');
+    triggerFreeAwarenessCardPdfAndEmail(0)===['queued'=>false,'pdf_path'=>null], 'handoff URLs and invalid awareness ID contract');
 cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES (1,'test','active')");
 cards_query($db, "INSERT INTO distributors(id,distributor_code,name,mobile,approval_status,activation_status)
     VALUES(1,'D1','Test','0000000001','approved','active')");
@@ -111,8 +111,8 @@ foreach ([1=>12000,2=>20000] as $id=>$amount) {
         && $credits['distributor']===($id===1?'12.00':'20.00'), "correct outstanding credits for registration $id");
     check($get("SELECT COUNT(*) FROM payments WHERE registration_id=? AND verification_status='verified'", [$id])===1,
         'signed checkout and repeated capture reconcile');
-    check((bool)$get("SELECT status='inactive' AND activation_date=payment_date+INTERVAL 30 DAY
-        AND expiry_date=DATE(activation_date+INTERVAL 1 YEAR) FROM member_cards WHERE id=?", [$id]), "activation and expiry $id");
+    check((bool)$get("SELECT status='inactive' AND registration_date=payment_date AND activation_date=DATE(payment_date)+INTERVAL 30 DAY
+        AND expiry_date=DATE(activation_date+INTERVAL 1 YEAR-INTERVAL 1 DAY) FROM member_cards WHERE id=?", [$id]), "activation and expiry $id");
     check((bool)$get("SELECT status='successful' FROM member_registrations WHERE id=?", [$id]), 'registration paid');
 }
 check($get("SELECT GROUP_CONCAT(commission_amount ORDER BY commission_amount) FROM commission_ledger")
@@ -133,11 +133,11 @@ foreach ([1=>30,2=>-5] as $id=>$days) {
     $remote = ['id'=>$tx,'order_id'=>$order,'amount'=>$id===1 ? 12000 : 20000]+$data;
     cards_settle($db,$remote,$order,$tx);
     cards_settle($db,$remote,$order,$tx);
-    $offset = max(0,$days);
+    $offset = max(0,$days+1);
     check((bool)$get("SELECT old_expiry_date=CURDATE()+INTERVAL ? DAY
-        AND new_expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR
+        AND new_expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR-INTERVAL 1 DAY
         FROM card_renewals WHERE card_id=?", [$days,$offset,$id]), 'renewal history dates');
-    check((bool)$get("SELECT status='active' AND expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR
+    check((bool)$get("SELECT status='active' AND expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR-INTERVAL 1 DAY
         FROM member_cards WHERE id=?", [$offset,$id]),"renewal from offset $days");
 }
 check($get("SELECT COUNT(*) FROM commission_ledger") === 4, 'no renewal commission');
@@ -191,3 +191,41 @@ foreach ([4=>'blocked',5=>'cancelled'] as $id=>$status) {
 }
 check(!$get("SELECT COUNT(*) FROM member_cards c JOIN member_registrations r ON c.registration_id=r.id
     WHERE c.id IN (1,2,3) AND c.expiry_date<>r.expiry_date"), 'synchronized expiry');
+
+require_once __DIR__.'/../migrate_paid_dates.php';
+$sample = paid_schedule('2026-12-15 12:15:12');
+check($sample['activation']==='2027-01-14 00:00:00' && $sample['expiry']==='2028-01-13','inclusive example');
+check(paid_end('2028-02-29')==='2029-02-27','leap anniversary clamped before subtraction');
+$dates = ['activation_date'=>$sample['activation'],'expiry_date'=>$sample['expiry'],'payment_date'=>'2026-12-15'];
+check(paid_period($dates)==='14-01-2027 – 13-01-2028','card validity display');
+foreach (['2027-01-13'=>'inactive','2027-01-14'=>'active','2028-01-13'=>'active','2028-01-14'=>'expired'] as $on=>$expected) {
+    check(paid_state($dates,$on)===$expected,"boundary $on");
+}
+$log = static function(string $message): void {};
+// Align the synthetic renewal fixtures with historical registration times.
+foreach ([1=>30,2=>-5] as $id=>$offset) {
+    $start = $get("SELECT DATE_SUB(DATE_SUB(CURDATE()+INTERVAL ? DAY, INTERVAL 1 YEAR), INTERVAL 30 DAY)",[$offset]);
+    cards_query($db,"UPDATE payments SET payment_date=? WHERE registration_id=? AND gateway='Razorpay'",[$start,$id]);
+    cards_query($db,"UPDATE member_cards SET payment_date=?,registration_date=?-INTERVAL 2 DAY WHERE id=?",[$start,$start,$id]);
+}
+cards_query($db, "INSERT INTO health_awareness_registrations(survey_code,full_name,mobile,card_pdf_path)
+    VALUES ('FREE-01','Free test','0000000009','free-test.pdf')");
+$free = cards_query($db,'SELECT * FROM health_awareness_registrations')->fetchAll();
+$history = cards_query($db,'SELECT * FROM card_renewals ORDER BY id')->fetchAll();
+$prior = cards_query($db,'SELECT * FROM member_cards ORDER BY id')->fetchAll();
+check(paid_backfill($db,false,$log)['changed']>=2 && $prior===cards_query($db,'SELECT * FROM member_cards ORDER BY id')->fetchAll(),'preview is read only');
+check(paid_backfill($db,true,$log)['review']===0,'backfill recognizes both tiers');
+check(paid_backfill($db,true,$log)['changed']===0,'second run is a no-op');
+check($get("SELECT COUNT(*) FROM member_cards c JOIN member_registrations r ON r.id=c.registration_id
+    WHERE c.registration_date=c.payment_date AND r.registration_date=c.payment_date AND r.expiry_date=c.expiry_date")===5,'synchronized after late payments');
+check($history===cards_query($db,'SELECT * FROM card_renewals ORDER BY id')->fetchAll(),'history preserved');
+check($get("SELECT expiry_date=CURDATE()+INTERVAL 1 YEAR-INTERVAL 1 DAY FROM member_cards WHERE id=2")==1,'expired renewal replay');
+check($get("SELECT COUNT(*) FROM member_cards WHERE status IN ('blocked','cancelled')")===2,'backfill preserves restrictions');
+
+check($free===cards_query($db,'SELECT * FROM health_awareness_registrations')->fetchAll(),'free records unchanged');
+$cycles = paid_schedule('2026-12-15 09:00:00', ['2027-12-29 12:00:00','2029-02-01 08:00:00']);
+check($cycles['from']==='2029-02-01' && $cycles['expiry']==='2030-01-31','multiple renewals with a lapse');
+check(paid_schedule('2026-12-15',['2027-12-25'])['expiry']==='2029-01-13','early renewal keeps remaining days');
+cards_query($db,"UPDATE payments SET verification_status='unverified' WHERE registration_id=3");
+check(paid_backfill($db,false,$log)['review']===1,'missing verified source flagged for review');
+cards_query($db,"UPDATE payments SET verification_status='verified' WHERE registration_id=3");

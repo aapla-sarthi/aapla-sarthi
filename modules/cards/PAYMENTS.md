@@ -25,9 +25,9 @@ Use the team-b branch with the shared database schema and Member 2's registratio
 ## Acceptance checks
 
 - Register a Health or Gold card. The same browser has 30 minutes to open checkout for that registration. Account approval remains separate. Approved members can resume through Complete Payment.
-- Complete a test payment and confirm a verified payment, successful registration and inactive card. Confirm activation 30 days after verification and expiry one year after activation. The vendor and distributor receive pending ledger credits of ₹24 and ₹12 for Health or ₹40 and ₹20 for Gold when linked. These are ledger entries awaiting payout.
+- Complete a test payment and confirm a verified payment, successful registration and inactive card. Confirm activation 30 days after verification and expiry one calendar year minus one day after activation. The vendor and distributor receive pending ledger credits of ₹24 and ₹12 for Health or ₹40 and ₹20 for Gold when linked. These are ledger entries awaiting payout.
 - Close checkout without paying. No activation or commission should be recorded. Resume to reuse the pending order. A failed attempt leaves the order available for retry.
-- Test a card within 30 days of expiry and an expired card. Renewals use the original tier fee and extend from the later of today and expiry. Only initial registrations earn commission. Renewal clears the cached PDF reference so the next download can reflect the new expiry.
+- Test a card within 30 days of expiry and an expired card. Renewals use the original tier fee and start the next inclusive year on the later of today and the day after expiry. Only initial registrations earn commission. Renewal clears the cached PDF reference so the next download can reflect the new expiry.
 - Confirm that the dashboard and webhook together record only one payment and one set of credits. Before launch run an actual test-mode checkout and check webhook delivery in the Razorpay dashboard.
 
 ## Automated local checks
@@ -75,7 +75,15 @@ $env:TEST_DB = 'cards_test_2'
 - A 403 on submission requires a fresh form and valid session. A 409 can mean a closed renewal window, blocked card, expired handoff or unconfirmed capture. Check the order before retrying.
 - On 503 check the PHP log, both API variables (and the separate secret for webhook requests), database access, cURL and CA certificates. Keep TLS verification enabled. For a debit without confirmation, compare the order and payment IDs with Razorpay and arrange redelivery of the captured event. Never manually mark a payment verified.
 - Check the Razorpay test dashboard for webhook delivery and repeat a captured event. Close the browser before the callback in another test. Verify exactly one ledger entry per linked role and no duplicate renewal. Test failed payment, cancellation, pending approval, logout and mobile rendering.
-- Member 2 owns registration and login. Member 4 owns PDF, QR and awareness email. The dashboard shows a pending PDF message until a path or download handler exists. Team G must provide deployment configuration, enabled schema triggers, scheduled execution and log monitoring. No central migration is required. Teams E and F handle payouts.
+- Member 2 owns registration and login. Member 4 owns PDF, QR and awareness email. Active members can print the HTML card or download the generated PDF. Team G must provide deployment configuration, enabled schema triggers, scheduled execution and log monitoring. The paid date migration below changes data only. Teams E and F handle payouts.
 - Before launch verify real test-mode orders and webhook retries on public HTTPS, isolate production keys and data, and agree on refund and reconciliation procedures. Later refunds are outside capture handling.
 
 See [Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) and [webhook validation](https://razorpay.com/docs/webhooks/validate-test/).
+
+## Automatic paid membership dates
+
+Successful registration is the first verified registration payment timestamp. The application stores that timestamp in both registration fields. Original insertion times remain in created_at. Activation begins at 00:00 local time 30 calendar days later. Expiry includes the entire day before the anniversary. A 29 February anniversary clamps to 28 February in a non-leap year before subtraction. E.g. 15-12-2026 gives 14-01-2027 through 13-01-2028. Upcoming Activation maps to inactive. Suspensions and cancellations take precedence.
+
+Use the CLI migration once per database after deployment. Back up first and pause registration, renewal and scheduler writes during the migration. Preview lists original and proposed dates. Apply recalculates inside a transaction. A second preview should show zero changes. Resolve REVIEW rows separately using payment records. Exit code 2 indicates rows needing review, including after an apply that committed other rows. Do not rerun captured payments.
+
+The migration keeps payment, commission and renewal history intact. It replays successful renewals in order. A new term starts on the later of the day after expiry and renewal day. Original activation stays visible, while a lapse restarts the displayed validity period. Prior manual date overrides are replaced. Changed cards lose their cached PDF reference. Reissue old prints and PDFs. The generated member view supports browser Save as PDF and physical printing. The download handler and paid PDF template use the same date helpers. Review conflicting renewal histories before applying. No free registration or QR handler was replaced.

@@ -75,8 +75,8 @@ require __DIR__.'/../../../includes/header.php';
             <?php endif; ?>
             <dt>Total (INR)</dt><dd>₹<?= e($card['amount']) ?></dd>
         </dl>
-        <p><?= $renew ? 'One year from the later of today or your current expiry date.' :
-            'Your card activates 30 days after verified payment and is valid for one year from activation.' ?></p>
+        <p><?= $renew ? 'Your next year starts the day after expiry, or today if already expired.' :
+            'Registration completes when payment is verified. Activation follows 30 days later. Validity includes the day before the first anniversary.' ?></p>
         <?php if (!$order): ?>
             <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Preparing checkout…'">
                 <?= csrf_input() ?>

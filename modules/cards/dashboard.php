@@ -53,6 +53,7 @@ if ($member !== null) {
     );
     $cardsStmt->execute([':member_id' => $memberId]);
     $cards = $cardsStmt->fetchAll() ?: [];
+    paid_add_starts($pdo, $cards);
 
     $payStmt = $pdo->prepare(
         'SELECT p.id, p.registration_id, p.gateway, p.gateway_order_id,
@@ -91,7 +92,7 @@ $fmtDate = static function (?string $dt): string {
         return '—';
     }
     $ts = strtotime($dt);
-    return $ts !== false ? date('d M Y', $ts) : $dt;
+    return $ts !== false ? paid_date($dt) : $dt;
 };
 ?>
 <link rel="stylesheet" href="assets/css/cards.css">
@@ -188,7 +189,7 @@ $fmtDate = static function (?string $dt): string {
                     </div>
                 </aside>
 
-                <div>
+                <div style="min-width:0;">
                     <section class="as-dash-panel">
                         <h2>Digital Card Preview &amp; Lifecycle</h2>
 
@@ -236,7 +237,7 @@ $fmtDate = static function (?string $dt): string {
                                 ?>
                                 <div class="as-card-item <?php echo $isGold ? 'as-card-item--gold' : ''; ?>">
                                     <div class="as-virtual-card <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
-                                        <div class="as-vc-top">
+                                        <div class="as-vc-top" style="flex-wrap:wrap;">
                                             <div>
                                                 <div class="as-vc-brand">Aapla Sarthi &bull; Aapla Suvidha</div>
                                                 <div class="as-vc-tier"><?php echo $esc($tierTitle); ?></div>
@@ -244,7 +245,7 @@ $fmtDate = static function (?string $dt): string {
                                             <?php if ($isUnpaid): ?>
                                                 <span class="as-badge as-badge-blue">Pending Payment</span>
                                             <?php elseif ($isWaiting30): ?>
-                                                <span class="as-badge as-badge-amber">30-Day Waiting</span>
+                                                <span class="as-badge as-badge-amber">Upcoming Activation</span>
                                             <?php elseif ($isExpired): ?>
                                                 <span class="as-badge as-badge-red">Expired</span>
                                             <?php elseif ($isActive): ?>
@@ -266,8 +267,12 @@ $fmtDate = static function (?string $dt): string {
                                                 <strong><?php echo $esc($member['member_code']); ?></strong>
                                             </div>
                                             <div>
-                                                <span>Valid Until</span>
-                                                <strong><?php echo $esc($fmtDate($expDateStr)); ?></strong>
+                                                <span>Registration Date</span>
+                                                <strong><?= $esc(paid_date($paymentDate ? $card['registration_date'] : null)) ?></strong>
+                                            </div>
+                                            <div>
+                                                <span>Validity Period</span>
+                                                <strong><?= $esc(paid_period($card)) ?></strong>
                                             </div>
                                         </div>
                                     </div>
@@ -275,7 +280,7 @@ $fmtDate = static function (?string $dt): string {
                                     <div class="as-meta-grid">
                                         <div class="as-meta-cell">
                                             <span>Registration Date</span>
-                                            <strong><?php echo $esc($fmtDate($card['registration_date'])); ?></strong>
+                                            <strong><?= $esc(paid_date($paymentDate ? $card['registration_date'] : null)) ?></strong>
                                         </div>
                                         <div class="as-meta-cell">
                                             <span>Payment Date</span>
@@ -349,18 +354,10 @@ $fmtDate = static function (?string $dt): string {
                                         <?php endif; ?>
 
                                         <?php if ($isActive): ?>
-                                            <?php
-                                            $pdfUrl = !empty($card['pdf_path'])
-                                                ? $basePath . ltrim((string) $card['pdf_path'], '/')
-                                                : getCardPdfDownloadUrl((int) $card['id']);
-                                            ?>
-                                            <?php if (!empty($card['pdf_path']) || is_file(__DIR__ . '/download_card.php')): ?>
-                                                <a href="<?php echo $esc($pdfUrl); ?>" class="btn btn-primary">
-                                                    Download Digital Card PDF
-                                                </a>
-                                            <?php else: ?>
-                                                <button type="button" class="btn btn-outline" disabled>Digital Card PDF Pending</button>
-                                            <?php endif; ?>
+                                            <a href="paid_card.php?card_id=<?= (int)$card['id'] ?>" class="btn btn-outline">View or print card</a>
+                                            <a href="<?= $esc(getCardPdfDownloadUrl((int)$card['id'])) ?>" class="btn btn-primary">
+                                                Download Digital Card PDF
+                                            </a>
                                         <?php endif; ?>
 
                                         <?php if ($isExpired || ($isActive && $isNearExpiry)): ?>

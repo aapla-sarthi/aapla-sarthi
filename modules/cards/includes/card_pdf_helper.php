@@ -442,22 +442,21 @@ if (!function_exists('cards_generate_paid_card_pdf')) {
         $fullName   = (string) ($card['full_name'] ?? '-');
         $memberCode = (string) ($card['member_code'] ?? '-');
         $mobile     = (string) ($card['mobile'] ?? '-');
-        $validFrom  = !empty($card['activation_date']) ? substr((string) $card['activation_date'], 0, 10) : '-';
-        $validThru  = !empty($card['expiry_date']) ? (string) $card['expiry_date'] : '-';
+        require_once __DIR__ . '/paid_dates.php';
 
         $fields = [
             ['Member Name:', substr($fullName, 0, 28)],
             ['Member Code:', $memberCode],
             ['Card Number:', $cardNumber],
             ['Mobile:', $mobile],
-            ['Active From:', $validFrom],
-            ['Valid Thru:', $validThru],
+            ['Registration Date:', paid_date($card['registration_date'])],
+            ['Validity Period:', str_replace('–', '-', paid_period($card))],
         ];
 
         $y = 190;
         foreach ($fields as [$lbl, $val]) {
             $stream .= "BT /F2 9 Tf 112 {$y} Td (" . cards_pdf_escape($lbl) . ") Tj ET\n";
-            $stream .= "BT /F1 9 Tf 186 {$y} Td (" . cards_pdf_escape($val) . ") Tj ET\n";
+            $stream .= "BT /F1 9 Tf 193 {$y} Td (" . cards_pdf_escape($val) . ") Tj ET\n";
             $y -= 18;
         }
 

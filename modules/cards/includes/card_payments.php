@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__.'/paid_dates.php';
+
 function cards_query(PDO $db, string $sql, array $values = []): PDOStatement
 {
     $statement = $db->prepare($sql);
@@ -17,13 +19,17 @@ function cards_payment_db(): PDO
 
 function cards_refresh_status(PDO $db, ?int $user = null): void
 {
+    $state = "CASE WHEN DATE(c.activation_date)>CURDATE() THEN 'inactive'
+        WHEN c.expiry_date<CURDATE() THEN 'expired' ELSE 'active' END";
     cards_query($db, "UPDATE member_cards c
         JOIN members m ON m.id=c.member_id
         JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id
-        SET c.status=IF(c.expiry_date<CURDATE(),'expired','active')
-        WHERE r.status='successful' AND c.payment_date IS NOT NULL AND c.expiry_date IS NOT NULL
-        AND ((c.status IN ('pending','inactive') AND c.activation_date<=NOW())
-          OR (c.status='active' AND c.expiry_date<CURDATE()))"
+        SET c.status=$state
+        WHERE r.status='successful' AND r.amount>0 AND r.registration_type<>'health_awareness'
+        AND c.card_type=r.card_type AND c.payment_date IS NOT NULL
+        AND c.activation_date IS NOT NULL AND c.expiry_date IS NOT NULL
+        AND c.status IN ('pending','inactive','active','expired')
+        AND c.status<>$state"
         . ($user === null ? '' : ' AND m.user_id=?'), $user === null ? [] : [$user]);
 }
 
@@ -88,10 +94,16 @@ function cards_order(PDO $db, int $id, int $user, bool $renew, int $registration
 
 function cards_register_paid(PDO $db, array $card, int $payment): void
 {
-    cards_query($db, "UPDATE member_cards SET status='inactive', payment_date=(SELECT payment_date FROM payments WHERE id=?),
-        activation_date=DATE_ADD(payment_date, INTERVAL 30 DAY),
-        expiry_date=DATE_ADD(activation_date, INTERVAL 1 YEAR)
-        WHERE id=?", [$payment, $card['id']]);
+    $registered = cards_query($db, "SELECT payment_date FROM payments
+        WHERE id=? AND registration_id=? AND status='successful' AND verification_status='verified'",
+        [$payment, $card['registration_id']])->fetchColumn();
+    if (!$registered) {
+        throw new DomainException('Verified registration time missing.');
+    }
+    $dates = paid_schedule($registered);
+    cards_query($db, "UPDATE member_cards SET status='inactive', payment_date=?, registration_date=?,
+        activation_date=?, expiry_date=? WHERE id=?",
+        [$registered, $registered, $dates['activation'], $dates['expiry'], $card['id']]);
     foreach (['vendor'=>20, 'distributor'=>10] as $role=>$percent) {
         if ($card[$role.'_id'] === null) {
             continue;
@@ -110,13 +122,14 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
 
 function cards_extend(PDO $db, array $card): void
 {
-    cards_query($db, "UPDATE member_cards SET status='active',
-        expiry_date=DATE_ADD(GREATEST(expiry_date,CURDATE()), INTERVAL 1 YEAR),
-        pdf_path=NULL, generated_at=NULL, generation_status='pending' WHERE id=?", [$card['id']]);
+    $renewed = cards_query($db, 'SELECT NOW()')->fetchColumn();
+    $expiry = paid_end(paid_next_start($card['expiry_date'], $renewed));
+    cards_query($db, "UPDATE member_cards SET status='active', expiry_date=?,
+        pdf_path=NULL, generated_at=NULL, generation_status='pending' WHERE id=?", [$expiry, $card['id']]);
     cards_query($db, "INSERT INTO card_renewals
         (card_id,registration_id,old_expiry_date,new_expiry_date,renewal_status,renewed_at)
-        SELECT id,registration_id,?,expiry_date,'successful',NOW() FROM member_cards WHERE id=?",
-        [$card['expiry_date'], $card['id']]);
+        VALUES (?,?,?,?,'successful',?)",
+        [$card['id'], $card['registration_id'], $card['expiry_date'], $expiry, $renewed]);
 }
 
 // Only pass a payment fetched directly from the gateway.
@@ -159,7 +172,7 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
             cards_register_paid($db, $card, (int)$p['id']);
         }
         cards_query($db, "UPDATE member_registrations r JOIN member_cards c ON c.registration_id=r.id
-            SET r.status='successful', r.activation_date=c.activation_date, r.expiry_date=c.expiry_date
+            SET r.status='successful', r.registration_date=c.registration_date, r.activation_date=c.activation_date, r.expiry_date=c.expiry_date
             WHERE c.id=?", [$card['id']]);
         $db->commit();
     } catch (Throwable $e) {
