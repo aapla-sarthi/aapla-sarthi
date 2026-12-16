@@ -52,7 +52,7 @@ $lang      = as_lang();
 $asLinks = [
     'home'        => $basePath . 'modules/home/index.php',
     'about'       => $basePath . 'modules/home/index.php#about',
-    'cards'       => $basePath . 'modules/home/index.php#cards',
+    'cards'       => $basePath . 'modules/cards/index.php',
     'health_card' => $basePath . 'modules/cards/index.php?card=health',
     'gold_card'   => $basePath . 'modules/cards/index.php?card=gold',
     'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
@@ -146,7 +146,30 @@ $navItems = [
                             <button type="submit" class="btn btn-outline"><?php echo as_e(t('logout')); ?></button>
                         </form>
                     <?php else: ?>
-                        <a href="<?php echo as_e($asLinks['login']); ?>" class="btn btn-outline"><?php echo as_e(t('login')); ?></a>
+<details class="login-dropdown">
+    <summary class="btn btn-outline">
+        <?php echo as_e(t('login')); ?> ▾
+    </summary>
+
+    <div class="login-dropdown-menu">
+
+        <a href="<?php echo as_e($basePath . 'modules/admin/login.php'); ?>">
+            Admin
+        </a>
+
+        <a href="<?php echo as_e($basePath . 'modules/vendor/login.php'); ?>">
+         Vendor
+        </a>
+
+        <a href="<?php echo as_e($basePath . 'modules/distributors/login.php'); ?>">
+            Distributor
+        </a>
+
+       <a href="<?php echo as_e($basePath . 'modules/asp/login.php'); ?>">
+        Service Provider
+        </a>
+    </div>
+</details>                      
                         <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
                     <?php endif; ?>
                 </div>
