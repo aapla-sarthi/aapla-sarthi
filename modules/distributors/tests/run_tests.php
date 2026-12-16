@@ -130,5 +130,38 @@ assert_same(false, $valNoConsent['valid'], 'Missing consent rejected');
 assert_same("'=SUM(A1:A2)", DistributorValidation::sanitizeCsvCell('=SUM(A1:A2)'), 'CSV formula injection escaped');
 assert_same('Normal Text', DistributorValidation::sanitizeCsvCell('Normal Text'), 'Normal CSV cell unchanged');
 
+// Client Rule 1: Commission scope & renewal eligibility
+assert_same(true, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member_registration'], null), 'Direct member registration eligible');
+assert_same(true, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'vendor_registration'], 15), 'Direct vendor registration eligible');
+assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member_registration'], 15), 'Vendor-registered member commission goes to Vendor, not Distributor');
+assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'renewal'], null), '365-day renewal excluded from Distributor commission');
+assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member_registration', 'is_renewal' => 1], null), 'is_renewal flag excluded from Distributor commission');
+
+// Client Rule 3 & 4: Aadhaar KYC (no PAN) + Bank/UPI & Direct Vendor registration validation
+$kycOk = DistributorValidation::validateKycAndPayout(
+    [
+        'aadhaar_number' => '234567890123',
+        'upi_id'         => 'distributor@okaxis',
+    ],
+    ['error' => UPLOAD_ERR_OK, 'size' => 102400, 'name' => 'aadhaar.pdf']
+);
+assert_same(true, $kycOk['valid'], 'Aadhaar-only KYC + UPI payout accepted without PAN');
+
+$kycBad = DistributorValidation::validateKycAndPayout(
+    ['aadhaar_number' => '12345', 'upi_id' => ''],
+    ['error' => UPLOAD_ERR_NO_FILE]
+);
+assert_same(false, $kycBad['valid'], 'Invalid Aadhaar and missing Bank/UPI rejected');
+
+$vendorOk = DistributorValidation::validateVendorRegistration([
+    'business_name'  => 'Sai Digital Kendra',
+    'contact_person' => 'Ramesh Pawar',
+    'contact_number' => '9822001122',
+    'address'        => 'Shop 12, Station Road, Pune',
+    'pincode'        => '411001',
+    'terms_accepted' => true,
+]);
+assert_same(true, $vendorOk['valid'], 'Direct Vendor registration validation passes');
+
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit($failed > 0 ? 1 : 0);

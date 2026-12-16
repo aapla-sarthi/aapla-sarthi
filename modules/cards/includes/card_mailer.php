@@ -1,0 +1,167 @@
+<?php
+/**
+ * Aapla Sarthi - Lightweight SMTP Mailer with PDF Attachment (Team B - Member 4)
+ *
+ * Reads SMTP credentials exclusively from config/mail.php (mail_config()).
+ */
+
+declare(strict_types=1);
+
+require_once PROJECT_ROOT . '/config/mail.php';
+
+if (!function_exists('cards_smtp_read_response')) {
+    function cards_smtp_read_response($socket): string
+    {
+        $response = '';
+        while (!feof($socket)) {
+            $line = fgets($socket, 515);
+            if ($line === false) {
+                break;
+            }
+            $response .= $line;
+            if (strlen($line) >= 4 && $line[3] === ' ') {
+                break;
+            }
+        }
+        return $response;
+    }
+}
+
+if (!function_exists('cards_smtp_command')) {
+    function cards_smtp_command($socket, string $command, array $expectedCodes): bool
+    {
+        if (fwrite($socket, $command . "\r\n") === false) {
+            return false;
+        }
+        $resp = cards_smtp_read_response($socket);
+        $code = (int) substr(trim($resp), 0, 3);
+        return in_array($code, $expectedCodes, true);
+    }
+}
+
+if (!function_exists('cards_send_smtp_email_with_pdf')) {
+    /**
+     * Send an email (with optional PDF attachment) using SMTP settings from config/mail.php.
+     */
+    function cards_send_smtp_email_with_pdf(
+        string $toEmail,
+        string $toName,
+        string $subject,
+        string $bodyText,
+        ?string $pdfAbsolutePath = null,
+        string $attachmentName = 'Aapla-Sarthi-Card.pdf'
+    ): bool {
+        $toEmail = trim($toEmail);
+        if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        if (!is_mail_configured()) {
+            return false;
+        }
+
+        $cfg        = mail_config();
+        $host       = (string) $cfg['host'];
+        $port       = (int) $cfg['port'];
+        $username   = (string) $cfg['username'];
+        $password   = (string) $cfg['password'];
+        $encryption = (string) $cfg['encryption'];
+        $fromEmail  = (string) $cfg['from']['address'];
+        $fromName   = (string) $cfg['from']['name'];
+
+        $remote = ($encryption === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+        $socket = @stream_socket_client($remote, $errno, $errstr, 10);
+        if (!$socket) {
+            return false;
+        }
+
+        stream_set_timeout($socket, 10);
+
+        $greeting = cards_smtp_read_response($socket);
+        if ((int) substr(trim($greeting), 0, 3) !== 220) {
+            fclose($socket);
+            return false;
+        }
+
+        $ehloHost = $_SERVER['SERVER_NAME'] ?? 'localhost';
+        if (!cards_smtp_command($socket, 'EHLO ' . $ehloHost, [250])) {
+            fclose($socket);
+            return false;
+        }
+
+        if ($encryption === 'tls') {
+            if (!cards_smtp_command($socket, 'STARTTLS', [220])) {
+                fclose($socket);
+                return false;
+            }
+            if (!@stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                fclose($socket);
+                return false;
+            }
+            if (!cards_smtp_command($socket, 'EHLO ' . $ehloHost, [250])) {
+                fclose($socket);
+                return false;
+            }
+        }
+
+        if ($username !== '' && $password !== '') {
+            if (
+                !cards_smtp_command($socket, 'AUTH LOGIN', [334])
+                || !cards_smtp_command($socket, base64_encode($username), [334])
+                || !cards_smtp_command($socket, base64_encode($password), [235])
+            ) {
+                fclose($socket);
+                return false;
+            }
+        }
+
+        if (
+            !cards_smtp_command($socket, 'MAIL FROM:<' . $fromEmail . '>', [250])
+            || !cards_smtp_command($socket, 'RCPT TO:<' . $toEmail . '>', [250, 251])
+            || !cards_smtp_command($socket, 'DATA', [354])
+        ) {
+            fclose($socket);
+            return false;
+        }
+
+        $boundary = '==AaplaSarthi_' . bin2hex(random_bytes(8));
+        $safeSubject = str_replace(["\r", "\n"], '', $subject);
+        $safeFromName = str_replace(["\r", "\n", '"'], '', $fromName);
+        $safeToName = str_replace(["\r", "\n", '"'], '', $toName);
+
+        $headers  = "From: \"{$safeFromName}\" <{$fromEmail}>\r\n";
+        $headers .= "To: \"{$safeToName}\" <{$toEmail}>\r\n";
+        $headers .= "Subject: {$safeSubject}\r\n";
+        $headers .= "Date: " . date(DATE_RFC2822) . "\r\n";
+        $headers .= "MIME-Version: 1.0\r\n";
+        $headers .= "Content-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n\r\n";
+
+        $message  = "--{$boundary}\r\n";
+        $message .= "Content-Type: text/plain; charset=UTF-8\r\n";
+        $message .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+        $message .= $bodyText . "\r\n\r\n";
+
+        if ($pdfAbsolutePath !== null && is_file($pdfAbsolutePath) && is_readable($pdfAbsolutePath)) {
+            $pdfBytes = @file_get_contents($pdfAbsolutePath);
+            if ($pdfBytes !== false && $pdfBytes !== '') {
+                $safeAttach = preg_replace('/[^A-Za-z0-9._-]/', '_', $attachmentName) ?: 'card.pdf';
+                $message .= "--{$boundary}\r\n";
+                $message .= "Content-Type: application/pdf; name=\"{$safeAttach}\"\r\n";
+                $message .= "Content-Transfer-Encoding: base64\r\n";
+                $message .= "Content-Disposition: attachment; filename=\"{$safeAttach}\"\r\n\r\n";
+                $message .= chunk_split(base64_encode($pdfBytes)) . "\r\n";
+            }
+        }
+
+        $message .= "--{$boundary}--\r\n";
+
+        // Dot-stuffing per RFC 5321
+        $payload = str_replace("\r\n.", "\r\n..", $headers . $message) . "\r\n.";
+        $sent = cards_smtp_command($socket, $payload, [250]);
+
+        cards_smtp_command($socket, 'QUIT', [221]);
+        fclose($socket);
+
+        return $sent;
+    }
+}

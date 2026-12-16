@@ -26,12 +26,13 @@ const SETTINGS = [
     'contact_address'    => ['contact', 'Office address', 'textarea', 'text', true, '', ''],
 
     'notify_member_email'=> ['email', 'Member registration & card notifications go to', 'email', 'string', false, 'aaplasarthi@gmail.com', ''],
-    'notify_asp_email'   => ['email', 'Authorised Service Provider applications go to', 'email', 'string', false, 'support.aaplasarthi@gmail.com', ''],
+    'asp_support_email'  => ['email', 'Authorised Service Provider applications go to', 'email', 'string', false, 'support.aaplasarthi@gmail.com', ''],
+    'admin_email'        => ['email', 'Vendor applications and important admin alerts go to', 'email', 'string', false, 'aaplasarthi@gmail.com', ''],
 
     'payment_gateway_name' => ['payments', 'Payment gateway', 'text', 'string', false, '', 'For example Razorpay. Its keys are kept in the server .env file.'],
     'payment_mode'         => ['payments', 'Payment mode', 'mode', 'string', false, 'test', 'Use Test until the gateway is verified.'],
-    'health_card_amount'   => ['payments', 'Health Card registration amount (₹)', 'money', 'decimal', true, '', ''],
-    'gold_card_amount'     => ['payments', 'Gold Card registration amount (₹)', 'money', 'decimal', true, '', ''],
+    'health_card_amount'   => ['payments', 'Health Card registration amount (₹)', 'money', 'decimal', true, '120.00', ''],
+    'gold_card_amount'     => ['payments', 'Gold Card registration amount (₹)', 'money', 'decimal', true, '200.00', ''],
     'health_card_renewal_amount' => ['payments', 'Health Card renewal amount (₹)', 'money', 'decimal', true, '', ''],
     'gold_card_renewal_amount'   => ['payments', 'Gold Card renewal amount (₹)', 'money', 'decimal', true, '', ''],
 
@@ -86,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $new[$key] = mb_substr($v, 0, 2000);
     }
-    foreach (['site_name', 'notify_member_email', 'notify_asp_email'] as $required) {
+    foreach (['site_name', 'notify_member_email', 'asp_support_email', 'admin_email'] as $required) {
         if ($new[$required] === '') $errors[] = SETTINGS[$required][1] . ' is required.';
     }
 
@@ -151,7 +152,7 @@ require __DIR__ . '/includes/layout_top.php';
 <form method="post" enctype="multipart/form-data" novalidate>
   <?= csrf_field() ?>
   <?php foreach (SETTING_GROUPS as $group => $groupLabel): ?>
-  <section class="card">
+  <section class="card" id="<?= e($group) ?>">
     <h2><?= e($groupLabel) ?></h2>
     <div class="form-grid">
     <?php foreach (SETTINGS as $key => [$g, $label, $type, , , , $hint]):
@@ -186,6 +187,7 @@ require __DIR__ . '/includes/layout_top.php';
     </div>
 
     <?php if ($group === 'email'): ?>
+      <p class="hint">To change what the emails say, open <a href="emails.php">Email Templates</a>.</p>
       <h3 style="margin:1.25rem 0 .25rem;font-size:1rem">Email server (SMTP)</h3>
       <p class="hint">Set in the server's <code>.env</code> file (MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM_ADDRESS). The password is never shown or saved here.</p>
       <dl class="kv">

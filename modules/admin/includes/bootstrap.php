@@ -17,6 +17,7 @@ define('ADMIN_ROOT', dirname(__DIR__));          // modules/admin
 define('PROJECT_ROOT', dirname(__DIR__, 3));     // repo root
 
 require_once PROJECT_ROOT . '/config/auth.php';
+require_once __DIR__ . '/layout_lib.php';
 
 // ---------------------------------------------------------------- errors
 ini_set('display_errors', '0');

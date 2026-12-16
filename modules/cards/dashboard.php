@@ -1,0 +1,453 @@
+<?php
+/**
+ * Aapla Sarthi - Member Dashboard (Team B)
+ *
+ * Protected member portal displaying profile details, digital Health/Gold
+ * card lifecycle status (unpaid, 30-day pending activation, active, expired),
+ * and live payment & renewal history from MySQL.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/card_hooks.php';
+
+require_role(['member'], 'login.php');
+
+$userId   = (int) current_user_id();
+require_once __DIR__ . '/includes/card_payments.php';
+$pdo = cards_payment_db();
+cards_refresh_status($pdo, $userId);
+$flashes  = cards_take_flashes();
+
+$memberStmt = $pdo->prepare(
+    'SELECT id, user_id, member_code, vendor_id, distributor_id, full_name,
+            date_of_birth, gender, mobile, alternate_mobile, email, address,
+            landmark, district, pincode, photograph_path, registration_type,
+            status, registered_at
+     FROM members
+     WHERE user_id = :user_id
+     LIMIT 1'
+);
+$memberStmt->execute([':user_id' => $userId]);
+$member = $memberStmt->fetch() ?: null;
+
+$cards    = [];
+$payments = [];
+$renewals = [];
+
+if ($member !== null) {
+    $memberId = (int) $member['id'];
+
+    $cardsStmt = $pdo->prepare(
+        'SELECT mc.id, mc.registration_id, mc.card_type, mc.card_number,
+                mc.verification_token, mc.qr_code_path, mc.pdf_path,
+                mc.generation_status, mc.status AS card_status,
+                mc.registration_date, mc.payment_date, mc.activation_date,
+                mc.expiry_date, mc.generated_at,
+                mr.status AS registration_status, mr.amount
+         FROM member_cards mc
+         INNER JOIN member_registrations mr ON mr.id = mc.registration_id
+         WHERE mc.member_id = :member_id
+         ORDER BY mc.id DESC'
+    );
+    $cardsStmt->execute([':member_id' => $memberId]);
+    $cards = $cardsStmt->fetchAll() ?: [];
+    paid_add_starts($pdo, $cards);
+
+    $payStmt = $pdo->prepare(
+        'SELECT p.id, p.registration_id, p.gateway, p.gateway_order_id,
+                p.gateway_transaction_id, p.amount, p.payment_method,
+                p.status, p.verification_status, p.payment_date,
+                mr.card_type
+         FROM payments p
+         INNER JOIN member_registrations mr ON mr.id = p.registration_id
+         WHERE p.member_id = :member_id
+         ORDER BY p.id DESC'
+    );
+    $payStmt->execute([':member_id' => $memberId]);
+    $payments = $payStmt->fetchAll() ?: [];
+
+    $renStmt = $pdo->prepare(
+        'SELECT cr.id, cr.card_id, cr.old_expiry_date, cr.new_expiry_date,
+                cr.renewal_status, cr.renewed_at, cr.created_at,
+                mc.card_number, mc.card_type
+         FROM card_renewals cr
+         INNER JOIN member_cards mc ON mc.id = cr.card_id
+         WHERE mc.member_id = :member_id
+         ORDER BY cr.id DESC'
+    );
+    $renStmt->execute([':member_id' => $memberId]);
+    $renewals = $renStmt->fetchAll() ?: [];
+}
+
+$basePath  = '../../';
+$pageTitle = 'Member Dashboard';
+$activeNav = 'cards';
+require_once __DIR__ . '/../../includes/header.php';
+
+$esc = static fn (mixed $v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$fmtDate = static function (?string $dt): string {
+    if ($dt === null || trim($dt) === '') {
+        return '—';
+    }
+    $ts = strtotime($dt);
+    return $ts !== false ? paid_date($dt) : $dt;
+};
+?>
+<link rel="stylesheet" href="assets/css/cards.css">
+
+<section class="as-cards-page">
+    <div class="container as-dash-wrap">
+        <div class="as-dash-top">
+            <div>
+                <span class="as-badge as-badge-blue">Member Portal</span>
+                <h1>Member Dashboard</h1>
+                <p>Manage your Aapla Suvidha Card, 30-day activation status, PDF download, and payments.</p>
+            </div>
+            <div class="as-dash-actions">
+                <a href="index.php" class="btn btn-primary">Apply for New Card</a>
+                <form method="post" action="logout.php" style="margin:0;">
+                    <?php echo csrf_input(); ?>
+                    <button type="submit" class="btn btn-outline">Logout</button>
+                </form>
+            </div>
+        </div>
+
+        <?php foreach ($flashes as $flash): ?>
+            <?php
+            $fType = (string) ($flash['type'] ?? 'info');
+            $alertClass = match ($fType) {
+                'error'   => 'as-alert-error',
+                'success' => 'as-alert-success',
+                'warning' => 'as-alert-warning',
+                default   => 'as-alert-info',
+            };
+            $alertIcon = $fType === 'error' ? '!' : ($fType === 'success' ? '&#10003;' : 'i');
+            ?>
+            <div class="as-alert <?php echo $alertClass; ?>" role="status">
+                <span class="as-alert-icon" aria-hidden="true"><?php echo $alertIcon; ?></span>
+                <div class="as-alert-body"><?php echo $esc($flash['message']); ?></div>
+            </div>
+        <?php endforeach; ?>
+
+        <?php if ($member === null): ?>
+            <div class="as-dash-panel">
+                <h2>Member Profile Not Found</h2>
+                <p style="margin:0 0 16px;color:#5A6478;">No member profile is linked to your account yet.</p>
+                <a href="index.php" class="btn btn-primary">Apply for a Card</a>
+            </div>
+        <?php else: ?>
+            <?php
+            $photoPathRaw = trim((string) ($member['photograph_path'] ?? ''));
+            $photoClean   = ltrim(str_replace('\\', '/', $photoPathRaw), '/');
+            $hasPhotoFile = $photoClean !== '' && is_file(PROJECT_ROOT . '/' . $photoClean);
+            $initials     = strtoupper(substr(trim((string) $member['full_name']), 0, 1) ?: 'M');
+            $fullAddr     = trim((string) $member['address']);
+            if (!empty($member['landmark'])) {
+                $fullAddr .= ', Near ' . trim((string) $member['landmark']);
+            }
+            if (!empty($member['district'])) {
+                $fullAddr .= ', ' . trim((string) $member['district']);
+            }
+            if (!empty($member['pincode'])) {
+                $fullAddr .= ' - ' . trim((string) $member['pincode']);
+            }
+            ?>
+            <div class="as-dash-grid">
+                <aside class="as-dash-panel">
+                    <div class="as-profile-head">
+                        <?php if ($hasPhotoFile): ?>
+                            <img class="as-avatar" src="<?php echo $esc($basePath . $photoClean); ?>" alt="<?php echo $esc($member['full_name']); ?>">
+                        <?php else: ?>
+                            <div class="as-avatar" aria-hidden="true"><?php echo $esc($initials); ?></div>
+                        <?php endif; ?>
+                        <div>
+                            <h2 style="margin:0;font-size:18px;"><?php echo $esc($member['full_name']); ?></h2>
+                            <div class="as-member-code"><?php echo $esc($member['member_code']); ?></div>
+                            <div>
+                                <span class="as-badge <?php echo $member['status'] === 'active' ? 'as-badge-green' : 'as-badge-amber'; ?>">
+                                    <?php echo $esc(ucfirst((string) $member['status'])); ?>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="as-profile-list">
+                        <div class="as-profile-row">
+                            <span>Mobile Number</span>
+                            <strong><?php echo $esc($member['mobile']); ?></strong>
+                        </div>
+                        <div class="as-profile-row">
+                            <span>Email Address</span>
+                            <strong><?php echo $esc($member['email'] ?: '—'); ?></strong>
+                        </div>
+                        <div class="as-profile-row">
+                            <span>Full Address</span>
+                            <strong><?php echo $esc($fullAddr ?: '—'); ?></strong>
+                        </div>
+                    </div>
+                </aside>
+
+                <div style="min-width:0;">
+                    <section class="as-dash-panel">
+                        <h2>Digital Card Preview &amp; Lifecycle</h2>
+
+                        <?php if ($cards === []): ?>
+                            <p style="color:#5A6478;margin:0 0 16px;">You have not applied for a Health or Gold card yet.</p>
+                            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                                <a href="index.php?card=health" class="btn btn-primary">Apply for Health Card (&#8377;120)</a>
+                                <a href="index.php?card=gold" class="btn btn-accent">Apply for Gold Card (&#8377;200)</a>
+                            </div>
+                        <?php else: ?>
+                            <?php
+                            $now   = new DateTimeImmutable('now');
+                            $today = new DateTimeImmutable('today');
+                            ?>
+                            <?php foreach ($cards as $card): ?>
+                                <?php
+                                $isGold       = $card['card_type'] === 'gold';
+                                $tierTitle    = $isGold ? 'Gold Card (₹200)' : 'Health Card (₹120)';
+                                $regStatus    = (string) $card['registration_status'];
+                                $cardStatus   = (string) $card['card_status'];
+                                $paymentDate  = $card['payment_date'];
+                                $actDateStr   = $card['activation_date'];
+                                $expDateStr   = $card['expiry_date'];
+
+                                // The shared trigger fills activation_date even before payment.
+                                $available = !in_array($cardStatus, ['blocked', 'cancelled'], true);
+                                $paid = $available && $regStatus === 'successful' && $paymentDate !== null;
+                                if (!$paymentDate) {
+                                    $actDateStr = null;
+                                }
+                                $isUnpaid     = $cardStatus === 'pending' && ($regStatus === 'pending' && $paymentDate === null);
+                                $actDateObj   = $actDateStr ? new DateTimeImmutable($actDateStr) : null;
+                                $expDateObj   = $expDateStr ? new DateTimeImmutable($expDateStr) : null;
+                                $isWaiting30  = $paid && (
+                                    in_array($cardStatus, ['pending', 'inactive'], true)
+                                    || ($actDateObj !== null && $actDateObj > $now)
+                                );
+                                $daysToAct    = ($actDateObj !== null && $actDateObj > $now)
+                                    ? (int) ceil(($actDateObj->getTimestamp() - $now->getTimestamp()) / 86400)
+                                    : 0;
+                                $isExpired    = $paid && !$isWaiting30 && (($cardStatus === 'expired') || ($expDateObj !== null && $expDateObj < $today));
+                                $isNearExpiry = !$isExpired && $expDateObj !== null && $expDateObj <= $today->modify('+30 days');
+                                $isActive     = $paid && !$isWaiting30 && !$isExpired && $cardStatus === 'active';
+                                $waitPct      = max(5, min(100, (int) round(((30 - min(30, $daysToAct)) / 30) * 100)));
+                                ?>
+                                <div class="as-card-item <?php echo $isGold ? 'as-card-item--gold' : ''; ?>">
+                                    <div class="as-virtual-card <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
+                                        <div class="as-vc-top" style="flex-wrap:wrap;">
+                                            <div>
+                                                <div class="as-vc-brand">Aapla Sarthi &bull; Aapla Suvidha</div>
+                                                <div class="as-vc-tier"><?php echo $esc($tierTitle); ?></div>
+                                            </div>
+                                            <?php if ($isUnpaid): ?>
+                                                <span class="as-badge as-badge-blue">Pending Payment</span>
+                                            <?php elseif ($isWaiting30): ?>
+                                                <span class="as-badge as-badge-amber">Upcoming Activation</span>
+                                            <?php elseif ($isExpired): ?>
+                                                <span class="as-badge as-badge-red">Expired</span>
+                                            <?php elseif ($isActive): ?>
+                                                <span class="as-badge as-badge-green">Active</span>
+                                            <?php else: ?>
+                                                <span class="as-badge as-badge-red"><?php echo $esc(ucfirst($available && !$paid ? $regStatus : $cardStatus)); ?></span>
+                                            <?php endif; ?>
+                                        </div>
+
+                                        <div class="as-vc-number"><?php echo $esc($card['card_number']); ?></div>
+
+                                        <div class="as-vc-bottom">
+                                            <div>
+                                                <span>Cardholder</span>
+                                                <strong><?php echo $esc($member['full_name']); ?></strong>
+                                            </div>
+                                            <div>
+                                                <span>Member Code</span>
+                                                <strong><?php echo $esc($member['member_code']); ?></strong>
+                                            </div>
+                                            <div>
+                                                <span>Registration Date</span>
+                                                <strong><?= $esc(paid_date($paymentDate ? $card['registration_date'] : null)) ?></strong>
+                                            </div>
+                                            <div>
+                                                <span>Validity Period</span>
+                                                <strong><?= $esc(paid_period($card)) ?></strong>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="as-meta-grid">
+                                        <div class="as-meta-cell">
+                                            <span>Registration Date</span>
+                                            <strong><?= $esc(paid_date($paymentDate ? $card['registration_date'] : null)) ?></strong>
+                                        </div>
+                                        <div class="as-meta-cell">
+                                            <span>Payment Date</span>
+                                            <strong><?php echo $esc($fmtDate($paymentDate)); ?></strong>
+                                        </div>
+                                        <div class="as-meta-cell">
+                                            <span>Activation Date</span>
+                                            <strong><?php echo $esc($fmtDate($actDateStr)); ?></strong>
+                                        </div>
+                                        <div class="as-meta-cell">
+                                            <span>Expiry Date</span>
+                                            <strong><?php echo $esc($fmtDate($expDateStr)); ?></strong>
+                                        </div>
+                                    </div>
+
+                                    <?php if ($isUnpaid): ?>
+                                        <div class="as-alert as-alert-info" style="margin-top:14px;margin-bottom:0;">
+                                            <span class="as-alert-icon" aria-hidden="true">i</span>
+                                            <div class="as-alert-body">
+                                                <strong>Payment Required:</strong> Complete your online payment to start the 30-day card activation countdown.
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <?php if ($isWaiting30): ?>
+                                        <div class="as-wait-box">
+                                            <?php if ($actDateObj !== null && $daysToAct > 0): ?>
+                                                Your card is in the 30-day pending activation period: <strong><?php echo $daysToAct; ?> day(s) remaining</strong> until scheduled activation on <strong><?php echo $esc($fmtDate($actDateStr)); ?></strong>.
+                                            <?php else: ?>
+                                                Your card is awaiting activation<?php echo $actDateStr ? ' (scheduled for ' . $esc($fmtDate($actDateStr)) . ')' : ''; ?>.
+                                            <?php endif; ?>
+                                            <div class="as-progress-track" role="progressbar" aria-valuenow="<?php echo $waitPct; ?>" aria-valuemin="0" aria-valuemax="100">
+                                                <div class="as-progress-fill" style="width:<?php echo $waitPct; ?>%;"></div>
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <?php if ($isActive): ?>
+                                        <div class="as-qr-box">
+                                            <div>
+                                                <strong>QR Verification Token:</strong>
+                                                <code><?php echo $esc(substr((string) $card['verification_token'], 0, 16) . '...'); ?></code>
+                                            </div>
+                                            <div>
+                                                <strong>Card Generation:</strong> <?php echo $esc(ucfirst((string) $card['generation_status'])); ?>
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <?php if ($isExpired): ?>
+                                        <div class="as-alert as-alert-error" style="margin-top:14px;margin-bottom:0;">
+                                            <span class="as-alert-icon" aria-hidden="true">!</span>
+                                            <div class="as-alert-body">
+                                                <strong>Card Expired:</strong> Renew your card below to extend validity by 1 year.
+                                            </div>
+                                        </div>
+                                    <?php elseif ($isActive && $isNearExpiry): ?>
+                                        <div class="as-alert as-alert-warning" style="margin-top:14px;margin-bottom:0;">
+                                            <span class="as-alert-icon" aria-hidden="true">!</span>
+                                            <div class="as-alert-body">
+                                                <strong>Expiring Soon:</strong> Your card expires on <?php echo $esc($fmtDate($expDateStr)); ?>. You can renew early now.
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;">
+                                        <?php if ($isUnpaid): ?>
+                                            <a href="<?php echo $esc(getPaymentRedirectUrl((int) $card['registration_id'], (int) $card['id'])); ?>" class="btn btn-primary">
+                                                Complete Payment
+                                            </a>
+                                        <?php endif; ?>
+
+                                        <?php if ($isActive): ?>
+                                            <a href="paid_card.php?card_id=<?= (int)$card['id'] ?>" class="btn btn-outline">View or print card</a>
+                                            <a href="<?= $esc(getCardPdfDownloadUrl((int)$card['id'])) ?>" class="btn btn-primary">
+                                                Download Digital Card PDF
+                                            </a>
+                                        <?php endif; ?>
+
+                                        <?php if ($isExpired || ($isActive && $isNearExpiry)): ?>
+                                            <a href="<?php echo $esc(getRenewalRedirectUrl((int) $card['id'])); ?>" class="btn btn-accent">
+                                                Renew Card
+                                            </a>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </section>
+
+                    <section class="as-dash-panel">
+                        <h2>Payment &amp; Renewal History</h2>
+
+                        <h3 style="margin:0 0 10px;font-size:15.5px;color:#334155;">Payments</h3>
+                        <?php if ($payments === []): ?>
+                            <p style="color:#5A6478;margin:0 0 18px;">No payment transactions recorded yet.</p>
+                        <?php else: ?>
+                            <div class="as-table-wrap" style="margin-bottom:20px;">
+                                <table class="as-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Card</th>
+                                            <th>Amount</th>
+                                            <th>Method / Gateway</th>
+                                            <th>Txn ID</th>
+                                            <th>Status</th>
+                                            <th>Date</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($payments as $pay): ?>
+                                            <tr>
+                                                <td><strong><?php echo $esc(ucfirst((string) $pay['card_type'])); ?></strong></td>
+                                                <td>&#8377;<?php echo $esc(number_format((float) $pay['amount'], 2)); ?></td>
+                                                <td><?php echo $esc($pay['payment_method'] ?: ($pay['gateway'] ?: '—')); ?></td>
+                                                <td><code><?php echo $esc($pay['gateway_transaction_id'] ?: ($pay['gateway_order_id'] ?: '—')); ?></code></td>
+                                                <td>
+                                                    <span class="as-badge <?php echo $pay['status'] === 'successful' ? 'as-badge-green' : 'as-badge-amber'; ?>">
+                                                        <?php echo $esc(ucfirst((string) $pay['status']) . ' (' . $pay['verification_status'] . ')'); ?>
+                                                    </span>
+                                                </td>
+                                                <td><?php echo $esc($fmtDate($pay['payment_date'])); ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endif; ?>
+
+                        <h3 style="margin:0 0 10px;font-size:15.5px;color:#334155;">Card Renewals</h3>
+                        <?php if ($renewals === []): ?>
+                            <p style="color:#5A6478;margin:0;">No card renewals recorded yet.</p>
+                        <?php else: ?>
+                            <div class="as-table-wrap">
+                                <table class="as-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Card Number</th>
+                                            <th>Old Expiry</th>
+                                            <th>New Expiry</th>
+                                            <th>Status</th>
+                                            <th>Renewed On</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($renewals as $ren): ?>
+                                            <tr>
+                                                <td><code><?php echo $esc($ren['card_number']); ?></code></td>
+                                                <td><?php echo $esc($fmtDate($ren['old_expiry_date'])); ?></td>
+                                                <td><?php echo $esc($fmtDate($ren['new_expiry_date'])); ?></td>
+                                                <td>
+                                                    <span class="as-badge <?php echo $ren['renewal_status'] === 'successful' ? 'as-badge-green' : 'as-badge-amber'; ?>">
+                                                        <?php echo $esc(ucfirst((string) $ren['renewal_status'])); ?>
+                                                    </span>
+                                                </td>
+                                                <td><?php echo $esc($fmtDate($ren['renewed_at'] ?: $ren['created_at'])); ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endif; ?>
+                    </section>
+                </div>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
+<?php
+require_once __DIR__ . '/../../includes/footer.php';

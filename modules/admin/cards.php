@@ -35,6 +35,9 @@ if (in_array(get('file'), ['pdf', 'qr'], true)) {
     exit;
 }
 
+// Card statuses follow the activation and expiry dates automatically.
+apply_card_rules($pdo);
+
 // ------------------------------------------------------------ actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -44,13 +47,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $back = $id ? "cards.php?id={$id}" : 'cards.php';
 
     try {
-        if ($action === 'apply_rules') {
-            [$act, $exp] = apply_card_rules($pdo);
-            admin_audit($pdo, 'apply_card_rules', 'member_cards', null, "Activated {$act}, expired {$exp}");
-            flash('success', "Rules applied: {$act} card(s) activated, {$exp} card(s) marked expired.");
-            redirect('cards.php');
-        }
-
         $s = $pdo->prepare('SELECT * FROM member_cards WHERE id = ?');
         $s->execute([$id]);
         $c = $s->fetch();
@@ -82,19 +78,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             case 'dates':
                 $act = post('activation_date');
-                $exp = post('expiry_date');
-                if (!DateTime::createFromFormat('!Y-m-d', $act)) {
+                $d = DateTime::createFromFormat('!Y-m-d', $act);
+                if (!$d || $d->format('Y-m-d') !== $act) {
                     throw new RuntimeException('Enter a valid activation date.');
                 }
-                if ($exp !== '' && !DateTime::createFromFormat('!Y-m-d', $exp)) {
-                    throw new RuntimeException('Enter a valid expiry date.');
-                }
-                if ($exp !== '' && $exp <= $act) {
-                    throw new RuntimeException('Expiry date must be after the activation date.');
+                // A renewed card keeps the expiry date of its renewal.
+                $exp = card_is_renewed($pdo, $id) ? (string) $c['expiry_date'] : card_expiry_date($pdo, $act);
+                if ($exp <= $act) {
+                    throw new RuntimeException('The activation date must be before the expiry date.');
                 }
                 $newRow = $c;
                 $newRow['activation_date'] = $act . ' 00:00:00';
-                $newRow['expiry_date'] = $exp ?: null;
+                $newRow['expiry_date'] = $exp;
                 [$before, $after] = changed_fields(
                     ['act' => substr((string) $c['activation_date'], 0, 10), 'exp' => (string) $c['expiry_date']],
                     ['act' => $act, 'exp' => $exp],
@@ -149,16 +144,12 @@ if ($id > 0) {
     $pay = $pdo->prepare("SELECT id, amount, status, verification_status, payment_date FROM payments WHERE registration_id = ? ORDER BY id DESC");
     $pay->execute([$c['registration_id']]);
     $payments = $pay->fetchAll();
-    $byDates = card_status_by_dates($c);
 
     $pageTitle = 'Card ' . $c['card_number'];
     $active = 'cards';
     require __DIR__ . '/includes/layout_top.php';
     ?>
     <p><a href="cards.php">← All cards</a></p>
-    <?php if (!in_array($c['status'], ['blocked', 'cancelled'], true) && $byDates !== $c['status']): ?>
-      <div class="alert alert-info">By its dates this card should be <b><?= e(CARD_STATUS_LABELS[$byDates]) ?></b>. Use “Apply activation &amp; expiry rules” on the card list to update it.</div>
-    <?php endif; ?>
     <div class="grid-2">
       <section class="card">
         <h2><?= e(ucfirst($c['card_type'])) ?> Card <?= e($c['card_number']) ?></h2>
@@ -196,15 +187,14 @@ if ($id > 0) {
       <div class="grid-2">
         <form method="post"><?= csrf_field() ?>
           <input type="hidden" name="id" value="<?= (int) $c['id'] ?>"><input type="hidden" name="action" value="dates">
-          <h3 style="margin:0 0 .25rem;font-size:1rem">Activation and expiry dates</h3>
+          <h3 style="margin:0 0 .25rem;font-size:1rem">Activation date</h3>
           <div class="form-grid">
             <div><label for="activation_date">Activation date</label><input id="activation_date" name="activation_date" type="date" required value="<?= e(substr((string) $c['activation_date'], 0, 10)) ?>"></div>
-            <div><label for="expiry_date">Expiry date</label><input id="expiry_date" name="expiry_date" type="date" value="<?= e((string) $c['expiry_date']) ?>"></div>
           </div>
           <label for="reason_dates">Reason <span class="req">*</span></label>
           <input id="reason_dates" name="reason" type="text" maxlength="300" required placeholder="Why the dates are being changed">
-          <p class="hint">By default the card activates 30 days after registration.</p>
-          <button class="btn btn-primary btn-sm" type="submit">Save dates</button>
+          <p class="hint">By default the card activates 30 days after registration. <?= card_is_renewed($pdo, $id) ? 'This card was renewed, so its expiry date stays the same.' : 'The expiry date is set automatically: activation date + 1 year − 1 day.' ?></p>
+          <button class="btn btn-primary btn-sm" type="submit">Save date</button>
         </form>
         <div>
           <h3 style="margin:0 0 .25rem;font-size:1rem">Status</h3>
@@ -268,11 +258,7 @@ if (in_array(get('card'), ['health', 'gold'], true)) {
     $where[] = 'c.card_type = ?';
     $params[] = get('card');
 }
-if ($view === 'due_activation') {
-    $where[] = CARD_DUE_ACTIVATION_SQL;
-} elseif ($view === 'due_expiry') {
-    $where[] = CARD_DUE_EXPIRY_SQL;
-} elseif ($view === 'expiring') {
+if ($view === 'expiring') {
     $where[] = "c.status = 'active' AND c.expiry_date BETWEEN CURDATE() AND (CURDATE() + INTERVAL 30 DAY)";
 }
 if (get('q') !== '') {
@@ -285,9 +271,10 @@ if (get('export') === 'csv') {
     $s = $pdo->prepare('SELECT c.card_number, c.card_type, m.member_code, m.full_name, m.mobile, c.status, c.registration_date,
                                c.payment_date, c.activation_date, c.expiry_date, c.generation_status ' . CARD_FROM . " {$whereSql} ORDER BY c.id DESC");
     $s->execute($params);
+    $out = array_map(fn($r) => array_replace($r, ['status' => CARD_STATUS_LABELS[$r['status']] ?? $r['status']]), $s->fetchAll());
     admin_audit($pdo, 'export_cards', 'member_cards', null, $whereSql ? 'Filtered export' : 'Full export');
     send_csv('aapla-sarthi-cards-' . date('Y-m-d') . '.csv',
-        ['Card number', 'Card', 'Member ID', 'Name', 'Mobile', 'Status', 'Registered', 'Paid', 'Activation', 'Expiry', 'PDF/QR'], $s);
+        ['Card number', 'Card', 'Member ID', 'Name', 'Mobile', 'Status', 'Registered', 'Paid', 'Activation', 'Expiry', 'PDF/QR'], $out);
 }
 
 $cnt = $pdo->prepare('SELECT COUNT(*) ' . CARD_FROM . " {$whereSql}");
@@ -299,8 +286,6 @@ $list->execute($params);
 $rows = $list->fetchAll();
 
 $stats = $pdo->query('SELECT status, COUNT(*) FROM member_cards GROUP BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
-$dueAct = (int) $pdo->query('SELECT COUNT(*) FROM member_cards c WHERE ' . CARD_DUE_ACTIVATION_SQL)->fetchColumn();
-$dueExp = (int) $pdo->query('SELECT COUNT(*) FROM member_cards c WHERE ' . CARD_DUE_EXPIRY_SQL)->fetchColumn();
 $expiring = (int) $pdo->query("SELECT COUNT(*) FROM member_cards c WHERE c.status = 'active' AND c.expiry_date BETWEEN CURDATE() AND (CURDATE() + INTERVAL 30 DAY)")->fetchColumn();
 
 $pageTitle = 'Cards';
@@ -309,7 +294,7 @@ require __DIR__ . '/includes/layout_top.php';
 ?>
 <div class="stats">
   <a class="stat" href="cards.php?status=active"><b><?= (int) ($stats['active'] ?? 0) ?></b><span>Active cards</span></a>
-  <a class="stat" href="cards.php?status=inactive"><b><?= (int) ($stats['inactive'] ?? 0) ?></b><span>Waiting for activation</span></a>
+  <a class="stat" href="cards.php?status=inactive"><b><?= (int) ($stats['inactive'] ?? 0) ?></b><span><?= e(CARD_STATUS_LABELS['inactive']) ?></span></a>
   <a class="stat<?= $expiring ? ' attn' : '' ?>" href="cards.php?view=expiring"><b><?= $expiring ?></b><span>Expiring in 30 days</span></a>
   <a class="stat" href="cards.php?status=expired"><b><?= (int) ($stats['expired'] ?? 0) ?></b><span>Expired</span></a>
   <a class="stat" href="cards.php?status=blocked"><b><?= (int) ($stats['blocked'] ?? 0) ?></b><span>Suspended</span></a>
@@ -335,11 +320,11 @@ require __DIR__ . '/includes/layout_top.php';
   </section>
   <section class="card">
     <h2>Activation &amp; expiry rules</h2>
-    <p><a href="cards.php?view=due_activation"><?= $dueAct ?> card(s)</a> have reached their activation date. <a href="cards.php?view=due_expiry"><?= $dueExp ?> card(s)</a> are past their expiry date.</p>
-    <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="apply_rules">
-      <button class="btn btn-primary" type="submit" <?= $dueAct + $dueExp ? '' : 'disabled' ?>>Apply activation &amp; expiry rules</button>
-    </form>
-    <p class="hint">Activates paid cards whose activation date (30 days after registration) has come, and marks cards past their expiry date as expired. Suspended and cancelled cards are not changed.</p>
+    <dl class="kv">
+      <dt>Activation date</dt><dd>Registration date + 30 days</dd>
+      <dt>Expiry date</dt><dd>Activation date + 1 year − 1 day</dd>
+    </dl>
+    <p class="hint">Status changes automatically: Upcoming Activation, then Active, then Expired. Suspended and cancelled cards are not changed.</p>
   </section>
 </div>
 

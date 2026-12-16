@@ -130,6 +130,27 @@ final class CommissionCalculator
     }
 
     /**
+     * Client business rule:
+     * - Distributor commission is paid only once on first-time registration (never on 365-day renewals).
+     * - If an onboarded Vendor registers a Member, commission goes to the Vendor, not the Distributor.
+     * - Distributor commission applies only to eligible direct referrals (or direct Vendor registrations).
+     */
+    public static function isDistributorEligibleRegistration(array $payment, ?int $vendorId = null): bool
+    {
+        $regType = strtolower(trim((string) ($payment['registration_type'] ?? 'member_registration')));
+        if (in_array($regType, ['renewal', 'card_renewal', 'member_renewal'], true)) {
+            return false;
+        }
+        if (!empty($payment['is_renewal']) || !empty($payment['renewal_id'])) {
+            return false;
+        }
+        if ($regType !== 'vendor_registration' && $vendorId !== null && $vendorId > 0) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Calculate exact commission in paise from approved base and percentage.
      * Uses half-up integer arithmetic: (basePaise * rateBps + 5000) / 10000.
      *

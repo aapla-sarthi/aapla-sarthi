@@ -8,36 +8,55 @@ require_once __DIR__ . '/includes/bootstrap.php';
 
 $errors = [];
 $form = [
-    'full_name'      => '',
-    'contact_number' => '',
-    'alt_contact'    => '',
-    'email'          => '',
-    'address'        => '',
-    'pincode'        => '',
-    'terms_accepted' => false,
+    'full_name'           => '',
+    'contact_number'      => '',
+    'alt_contact'         => '',
+    'email'               => '',
+    'address'             => '',
+    'pincode'             => '',
+    'aadhaar_number'      => '',
+    'bank_account_name'   => '',
+    'bank_account_number' => '',
+    'bank_ifsc'           => '',
+    'upi_id'              => '',
+    'terms_accepted'      => false,
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     dist_csrf_check();
 
     $raw = [
-        'full_name'      => $_POST['full_name'] ?? '',
-        'contact_number' => $_POST['contact_number'] ?? '',
-        'alt_contact'    => $_POST['alt_contact'] ?? '',
-        'email'          => $_POST['email'] ?? '',
-        'address'        => $_POST['address'] ?? '',
-        'pincode'        => $_POST['pincode'] ?? '',
-        'terms_accepted' => !empty($_POST['terms_accepted']),
+        'full_name'           => $_POST['full_name'] ?? '',
+        'contact_number'      => $_POST['contact_number'] ?? '',
+        'alt_contact'         => $_POST['alt_contact'] ?? '',
+        'email'               => $_POST['email'] ?? '',
+        'address'             => $_POST['address'] ?? '',
+        'pincode'             => $_POST['pincode'] ?? '',
+        'aadhaar_number'      => $_POST['aadhaar_number'] ?? '',
+        'bank_account_name'   => $_POST['bank_account_name'] ?? '',
+        'bank_account_number' => $_POST['bank_account_number'] ?? '',
+        'bank_ifsc'           => $_POST['bank_ifsc'] ?? '',
+        'upi_id'              => $_POST['upi_id'] ?? '',
+        'terms_accepted'      => !empty($_POST['terms_accepted']),
     ];
     $form = array_merge($form, $raw);
 
     $validation = DistributorValidation::validateRegistration($raw);
-    if (!$validation['valid']) {
-        $errors = $validation['errors'];
-    } else {
+    $kycValidation = DistributorValidation::validateKycAndPayout($raw, $_FILES['aadhaar_doc'] ?? null);
+    $errors = array_merge($validation['errors'], $kycValidation['errors']);
+
+    if ($errors === []) {
+        $startedTx = !$pdo->inTransaction();
+        if ($startedTx) {
+            $pdo->beginTransaction();
+        }
         try {
             $result = dist_register_application($pdo, $validation['data'], $distSchema);
             if ($result['success']) {
+                dist_store_kyc_record($pdo, (int) $result['id'], $kycValidation['data'], $_FILES['aadhaar_doc'] ?? null, $distSchema);
+                if ($startedTx && $pdo->inTransaction()) {
+                    $pdo->commit();
+                }
                 dist_flash(
                     'success',
                     'Your Distributor application (#' . $result['id'] . ') has been submitted and is awaiting Admin verification. '
@@ -45,8 +64,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
                 dist_redirect('register.php');
             }
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             $errors['form'] = $result['error'];
         } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('[aapla-distributors register] ' . $e->getMessage());
             $errors['form'] = 'Unable to save your application right now. Please try again later.';
         }
@@ -76,7 +101,7 @@ dist_render_public_top('Distributor Registration', 'register', $pdo, $distSchema
       <div class="alert alert-error" role="alert"><?= e($errors['form']) ?></div>
     <?php endif; ?>
 
-    <form method="post" action="register.php" novalidate>
+    <form method="post" action="register.php" enctype="multipart/form-data" novalidate>
       <?= dist_csrf_field() ?>
 
       <div class="form-grid">
@@ -121,19 +146,66 @@ dist_render_public_top('Distributor Registration', 'register', $pdo, $distSchema
                     placeholder="House/Shop No., Area, City/Taluka, District"><?= e((string) $form['address']) ?></textarea>
           <?php if (!empty($errors['address'])): ?><span class="field-err"><?= e($errors['address']) ?></span><?php endif; ?>
         </div>
+
+        <div class="full" style="margin-top:.35rem">
+          <h3 style="margin:0 0 .25rem;color:var(--as-blue-dark);font-size:1rem">KYC &amp; Payout Information</h3>
+          <p class="hint" style="margin:0">Only <strong>Aadhaar Card</strong> is required for KYC (PAN Card is not required). Provide Bank Account or UPI details for commission payouts.</p>
+        </div>
+
+        <div>
+          <label for="aadhaar_number">Aadhaar Number (12 digits) <span class="req">*</span></label>
+          <input id="aadhaar_number" name="aadhaar_number" type="text" required maxlength="14"
+                 value="<?= e((string) $form['aadhaar_number']) ?>" placeholder="12-digit Aadhaar number">
+          <?php if (!empty($errors['aadhaar_number'])): ?><span class="field-err"><?= e($errors['aadhaar_number']) ?></span><?php endif; ?>
+        </div>
+
+        <div>
+          <label for="aadhaar_doc">Upload Aadhaar Card (JPG/PNG/PDF, max 5MB) <span class="req">*</span></label>
+          <input id="aadhaar_doc" name="aadhaar_doc" type="file" accept=".jpg,.jpeg,.png,.pdf" required>
+          <?php if (!empty($errors['aadhaar_doc'])): ?><span class="field-err"><?= e($errors['aadhaar_doc']) ?></span><?php endif; ?>
+        </div>
+
+        <div>
+          <label for="bank_account_name">Bank Account Holder Name</label>
+          <input id="bank_account_name" name="bank_account_name" type="text" maxlength="120"
+                 value="<?= e((string) $form['bank_account_name']) ?>" placeholder="As per bank passbook">
+          <?php if (!empty($errors['bank_account_name'])): ?><span class="field-err"><?= e($errors['bank_account_name']) ?></span><?php endif; ?>
+        </div>
+
+        <div>
+          <label for="bank_account_number">Bank Account Number</label>
+          <input id="bank_account_number" name="bank_account_number" type="text" maxlength="18"
+                 value="<?= e((string) $form['bank_account_number']) ?>" placeholder="9 to 18 digits">
+          <?php if (!empty($errors['bank_account_number'])): ?><span class="field-err"><?= e($errors['bank_account_number']) ?></span><?php endif; ?>
+        </div>
+
+        <div>
+          <label for="bank_ifsc">Bank IFSC Code</label>
+          <input id="bank_ifsc" name="bank_ifsc" type="text" maxlength="11"
+                 value="<?= e((string) $form['bank_ifsc']) ?>" placeholder="e.g., SBIN0001234">
+          <?php if (!empty($errors['bank_ifsc'])): ?><span class="field-err"><?= e($errors['bank_ifsc']) ?></span><?php endif; ?>
+        </div>
+
+        <div>
+          <label for="upi_id">UPI ID (for Payouts)</label>
+          <input id="upi_id" name="upi_id" type="text" maxlength="120"
+                 value="<?= e((string) $form['upi_id']) ?>" placeholder="e.g., name@okaxis">
+          <?php if (!empty($errors['upi_id'])): ?><span class="field-err"><?= e($errors['upi_id']) ?></span><?php endif; ?>
+        </div>
       </div>
 
       <details class="terms-box">
         <summary>Terms, Conditions &amp; Privacy Notice (Expand to read)</summary>
         <p class="hint" style="margin:.5rem 0 0">
-          <strong>Purpose of Collection (§26):</strong> Your name, contact numbers, email address, and location details are
+          <strong>Purpose of Collection (§26):</strong> Your name, contact numbers, email, location, Aadhaar KYC, and Bank/UPI payout details are
           collected solely to verify your Distributor application, generate your unique Distributor ID upon Admin approval,
-          track associated Vendor/Member registrations, and administer commission payouts.
+          track direct Vendor/Member referrals, and administer commission payouts. PAN Card is not required.
         </p>
         <p class="hint" style="margin:.45rem 0 0">
-          <strong>Commission &amp; Activation Terms (§21):</strong> Commissions apply only to verified successful transactions
-          and follow Admin-approved rates and settlement rules (official final Terms &amp; Conditions text will be linked here
-          once finalized by Aapla Sarthi).
+          <strong>Non-Refundable Policy &amp; Commission Rules (§21):</strong> All registration and membership amounts are strictly
+          <strong>non-refundable</strong>; any exceptional refund, if approved by Admin, is handled separately by Admin.
+          Distributor commission is paid <strong>only once on eligible first-time direct registrations</strong> (no commission on 365-day renewals,
+          and Member registrations done by a Vendor pay commission directly to that Vendor).
         </p>
       </details>
 
@@ -148,6 +220,8 @@ dist_render_public_top('Distributor Registration', 'register', $pdo, $distSchema
         <a href="login.php" class="btn btn-light">Already Approved? Login</a>
       </div>
     </form>
+
+    <?php dist_render_section_tutorial('distributor_registration'); ?>
   </section>
 
   <aside class="card">
