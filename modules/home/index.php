@@ -51,12 +51,18 @@ $tutorialGroups = [
                 <div class="ad-slide<?php echo $i === 0 ? ' is-active' : ''; ?>">
                     <img src="<?php echo as_e($s['image']); ?>" alt="<?php echo as_e($s['title']); ?>"
                          loading="<?php echo $i === 0 ? 'eager' : 'lazy'; ?>"<?php echo $i === 0 ? ' fetchpriority="high"' : ''; ?>>
+                    <?php
+                    /* Banner title, description and button (all set in Admin → Banners). */
+                    $slideText  = trim((string) ($s['text'] ?? ''));
+                    $labelClass = 'hero-slide-label' . ($slideText !== '' ? ' has-text' : '');
+                    $labelInner = '<span class="hsl-title">' . as_e($s['title']) . '</span>'
+                        . ($slideText !== '' ? '<span class="hsl-text">' . as_e($slideText) . '</span>' : '')
+                        . (!empty($s['url']) && !empty($s['button']) ? '<strong class="hsl-btn">' . as_e($s['button']) . ' →</strong>' : '');
+                    ?>
                     <?php if (!empty($s['url'])): ?>
-                        <a class="hero-slide-label" href="<?php echo as_e($s['url']); ?>"<?php echo preg_match('#^https?://#i', $s['url']) ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
-                            <?php echo as_e($s['title']); ?><?php if (!empty($s['button'])): ?> · <strong><?php echo as_e($s['button']); ?> →</strong><?php endif; ?>
-                        </a>
-                    <?php elseif ($s['title'] !== ''): ?>
-                        <span class="hero-slide-label"><?php echo as_e($s['title']); ?></span>
+                        <a class="<?php echo $labelClass; ?>" href="<?php echo as_e($s['url']); ?>"<?php echo preg_match('#^https?://#i', $s['url']) ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo $labelInner; ?></a>
+                    <?php elseif ($s['title'] !== '' || $slideText !== ''): ?>
+                        <span class="<?php echo $labelClass; ?>"><?php echo $labelInner; ?></span>
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>
@@ -174,7 +180,7 @@ $tutorialGroups = [
 <section class="section section-tint" id="about" aria-labelledby="aboutTitle">
     <div class="container about-grid">
         <div class="about-media">
-            <img src="<?php echo as_e($img); ?>community-care.jpg" alt="Aapla Sarthi members at a community health desk" loading="lazy">
+            <img src="<?php echo as_e($basePath); ?>assets/images/about/camp-society.webp" alt="Aapla Sarthi registration camp in a housing society" loading="lazy" width="1200" height="675">
         </div>
         <div class="about-body">
             <h2 class="section-title" id="aboutTitle"><?php echo as_e(t('about_title')); ?></h2>
@@ -188,6 +194,10 @@ $tutorialGroups = [
                     <h3><?php echo as_e(t('mission_title')); ?></h3>
                     <p><?php echo as_e(t('mission_text')); ?></p>
                 </div>
+            </div>
+            <div class="about-actions">
+                <a href="<?php echo as_e($asLinks['about']); ?>" class="btn btn-primary"><?php echo as_e(t('read_more_about')); ?> →</a>
+                <a href="<?php echo as_e($asLinks['vision']); ?>" class="btn btn-outline"><?php echo as_e(t('read_more_vision')); ?> →</a>
             </div>
         </div>
     </div>
