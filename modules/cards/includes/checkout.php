@@ -68,15 +68,17 @@ require __DIR__.'/../../../includes/header.php';
     <?php else: ?>
         <h2>Order summary</h2>
         <dl>
-            <dt>Card type</dt><dd><?= e(ucfirst($card['card_type'])) ?> Card</dd>
-            <dt>Card number</dt><dd><?= e($card['card_number']) ?></dd>
+            <dt>Selected Plan</dt><dd><?= e((string) ($card['plan_name'] ?? ucfirst($card['card_type']) . ' Card')) ?></dd>
+            <dt>Card Number</dt><dd><?= e($card['card_number']) ?></dd>
+            <dt>Eligible Categories</dt><dd><?= e(implode(', ', (array) ($card['plan_categories'] ?? ['Authorised Partners']))) ?></dd>
+            <dt>Validity</dt><dd><?= (int) ($card['validity_days'] ?? 365) ?> Days (Unlimited Usage)</dd>
             <?php if ($renew): ?>
-                <dt>Current expiry</dt><dd><?= e(date('d M Y', strtotime($card['expiry_date']))) ?></dd>
+                <dt>Current Expiry</dt><dd><?= e(date('d M Y', strtotime($card['expiry_date']))) ?></dd>
             <?php endif; ?>
-            <dt>Total (INR)</dt><dd>₹<?= e($card['amount']) ?></dd>
+            <dt>Final Payable Amount</dt><dd>₹<?= e($card['amount']) ?></dd>
         </dl>
-        <p><?= $renew ? 'Your next year starts the day after expiry, or today if already expired.' :
-            'Registration completes when payment is verified. Activation follows 30 days later. Validity includes the day before the first anniversary.' ?></p>
+        <p><?= $renew ? 'Your next 365-day validity starts the day after current expiry, or today if already expired.' :
+            'Your Aapla Suvidha membership activates immediately for 365 days upon server-side payment verification. Not an insurance card.' ?></p>
         <?php if (!$order): ?>
             <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Preparing checkout…'">
                 <?= csrf_input() ?>
@@ -113,7 +115,7 @@ require __DIR__.'/../../../includes/header.php';
                         pay.disabled = false;
                     }},
                     ...<?= json_encode(['key'=>$checkoutKey,'order_id'=>$order,'amount'=>$card['paise'],
-                        'currency'=>'INR','name'=>'Aapla Sarthi','description'=>$pageTitle], JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>,
+                        'currency'=>'INR','name'=>'Aapla Sarthi','description'=>(string) ($card['plan_name'] ?? $pageTitle)], JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>,
                     handler(result) {
                         if (verifying) return;
                         verifying = true;
