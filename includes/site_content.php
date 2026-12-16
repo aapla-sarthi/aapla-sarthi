@@ -27,7 +27,9 @@ if (!function_exists('as_content_link')) {
         if (preg_match('#^https?://#i', $url) && filter_var($url, FILTER_VALIDATE_URL)) {
             return $url;
         }
-        if (preg_match('#^/(?!/)[A-Za-z0-9/_\-.~%?=&\#+]*$#', $url)) {
+        // A page of this website, written with or without the leading slash
+        // (e.g. /modules/cards/index.php or modules/cards/index.php).
+        if (preg_match('#^/?(?!/)[A-Za-z0-9][A-Za-z0-9/_\-.~%?=&\#+]*$#', $url)) {
             return $basePath . ltrim($url, '/');
         }
         return '';
