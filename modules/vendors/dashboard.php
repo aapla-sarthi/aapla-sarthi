@@ -1136,6 +1136,7 @@ if ($hasCentralHeader) {
         <div class="vd-filter-actions">
           <button type="submit" class="vd-btn-gradient">Filter Charts</button>
           <a href="dashboard.php" class="vd-btn-reset">Reset</a>
+          <a href="offline_sync.php" class="vd-btn-reset">Offline Sync</a>
           <a href="ledger.php" class="vd-btn-pill">Open Full Ledger &rarr;</a>
         </div>
       </form>

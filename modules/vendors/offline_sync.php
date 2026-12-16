@@ -1373,6 +1373,7 @@ if ($hasCentralHeader) {
 <style>
   :root {
     --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
     --ref-green: #0E9F6E;
     --ref-bg: #EDF1F8;
     --ref-card: #FFFFFF;
@@ -1430,6 +1431,31 @@ if ($hasCentralHeader) {
     padding-top: 12px;
     padding-bottom: 12px;
   }
+  .os-vendor-id-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .os-vendor-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid var(--ref-border);
+  }
+  .os-vendor-name {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ref-text);
+    overflow-wrap: anywhere;
+  }
   .os-nav {
     display: flex;
     flex-wrap: wrap;
@@ -1441,6 +1467,7 @@ if ($hasCentralHeader) {
     font-weight: 600;
     color: #374151;
     text-decoration: none;
+    transition: color 0.15s ease;
   }
   .os-nav-link:hover, .os-nav-link.is-active {
     color: var(--ref-blue);
@@ -1450,6 +1477,22 @@ if ($hasCentralHeader) {
     text-decoration: underline;
     text-underline-offset: 6px;
     text-decoration-thickness: 2px;
+  }
+  .os-logout-btn {
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .os-logout-btn:hover {
+    background-color: #FEF2F2;
+    color: #B91C1C;
   }
   .os-main {
     padding-top: 24px;
@@ -1584,16 +1627,6 @@ if ($hasCentralHeader) {
   .os-btn-outline { background-color: #FFFFFF; color: var(--ref-blue); border-color: #CBD5E1; }
   .os-btn-outline:hover { border-color: var(--ref-blue); background-color: #F4F7FC; }
   .os-btn-sm { padding: 5px 10px; font-size: 12px; }
-  .os-logout-btn {
-    border: 1px solid #FCA5A5;
-    border-radius: 999px;
-    padding: 6px 14px;
-    font-size: 12px;
-    font-weight: 700;
-    color: #DC2626;
-    background: #FFFFFF;
-    cursor: pointer;
-  }
   .os-table-wrap {
     width: 100%;
     overflow-x: auto;
@@ -1682,15 +1715,15 @@ if ($hasCentralHeader) {
 <div class="os-workspace">
   <div class="os-subbar">
     <div class="os-container os-subbar-inner">
-      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
-        <span class="os-code">Vendor: <?php echo e((string) $vendor['vendor_code']); ?></span>
-        <strong style="font-size:14px;"><?php echo e((string) $vendor['business_name']); ?></strong>
+      <div class="os-vendor-id-group">
+        <span class="os-vendor-badge">Vendor Code: <?php echo e((string) $vendor['vendor_code']); ?></span>
+        <span class="os-vendor-name"><?php echo e((string) $vendor['business_name']); ?></span>
       </div>
       <nav class="os-nav" aria-label="Vendor Portal Navigation">
         <a href="dashboard.php" class="os-nav-link">Dashboard</a>
         <a href="members.php" class="os-nav-link">Members</a>
         <a href="ledger.php" class="os-nav-link">Ledger</a>
-        <a href="offline_sync.php" class="os-nav-link is-active">Offline Sync</a>
+        <a href="reports.php" class="os-nav-link">Reports</a>
         <a href="profile.php" class="os-nav-link">Profile</a>
         <form method="post" action="logout.php" style="display:inline;margin:0;">
           <?php echo csrf_input(); ?>
@@ -1703,11 +1736,16 @@ if ($hasCentralHeader) {
   <div class="os-container os-main">
     <!-- Hero / Overview -->
     <section class="os-card no-print">
-      <p class="os-eyebrow">Team F &bull; Task F-NEW-4 &bull; Outage Fallback</p>
-      <h1 class="os-title">Offline Verification &amp; Manual Discount Entry Sync</h1>
-      <p class="os-subtitle">
-        Export or print your point-in-time Offline Member Register before or during outages, then upload and reconcile manual discount entries with automatic duplicate detection once connectivity returns.
-      </p>
+      <div class="os-toolbar" style="align-items:flex-start;">
+        <div>
+          <p class="os-eyebrow">Outage Fallback</p>
+          <h1 class="os-title">Offline Verification &amp; Manual Discount Entry Sync</h1>
+          <p class="os-subtitle">
+            Export or print your point-in-time Offline Member Register before or during outages, then upload and reconcile manual discount entries with automatic duplicate detection once connectivity returns.
+          </p>
+        </div>
+        <a href="dashboard.php" class="os-btn os-btn-outline">&larr; Back to Dashboard</a>
+      </div>
 
       <div class="os-kpi-grid" style="margin-top:16px;">
         <div class="os-kpi">

@@ -172,245 +172,525 @@ $listStmt->bindValue(':offset_rows', $offset, PDO::PARAM_INT);
 $listStmt->execute();
 $members = $listStmt->fetchAll();
 
-$pageTitle = 'Registered Members - Aapla Sarthi';
-$centralHeader = __DIR__ . '/../../includes/header.php';
-$centralFooter = __DIR__ . '/../../includes/footer.php';
-$hasCentralHeader = is_file($centralHeader);
-$hasCentralFooter = is_file($centralFooter);
+$queryBase = ['q' => $search, 'status' => $statusFilter];
+$paginationUrl = static function (int $targetPage) use ($queryBase): string {
+    return 'members.php?' . http_build_query($queryBase + ['page' => $targetPage]);
+};
 
-if ($hasCentralHeader) {
-    require_once $centralHeader;
-} else {
-    ?>
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title><?php echo e($pageTitle); ?></title>
-      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
-    </head>
-    <body class="d-flex flex-column min-vh-100" style="background:#F4F7FC;">
-    <nav class="navbar navbar-expand-lg shadow-sm" style="background:#173A8A;border-bottom:4px solid #FFDF00;">
-      <div class="container">
-        <a class="navbar-brand fw-bold text-white" href="dashboard.php">
-          <span class="badge" style="background:#FFDF00;color:#173A8A;">AAPLA SARTHI</span>
-          <span class="ms-2">Authorised Vendor</span>
-        </a>
-      </div>
-    </nav>
-    <?php
-}
+$basePath = '../../';
+$pageTitle = 'Registered Members - Aapla Sarthi';
+require_once __DIR__ . '/../../includes/header.php';
 ?>
 
 <style>
-  .vendor-shell-bar { background:#fff; border-bottom:2px solid #FFDF00; }
-  .vendor-nav-btn { color:#173A8A; border:1px solid #CFD9EE; font-weight:600; }
-  .vendor-nav-btn.active, .vendor-nav-btn:hover { background:#173A8A; border-color:#173A8A; color:#fff; }
-  .vendor-card { background:#fff; border:1px solid #DDE5F4; border-radius:12px; box-shadow:0 4px 12px rgba(23,58,138,.06); }
-  .metric-number { color:#173A8A; font-size:1.7rem; font-weight:750; }
-  .table thead th { background:#F1F5FC; color:#173A8A; white-space:nowrap; font-size:.82rem; }
-  .table td { vertical-align:middle; font-size:.9rem; }
-  .member-code { color:#173A8A; font-weight:700; }
+  :root {
+    --ref-blue: #0A3D8F;
+    --ref-blue-deep: #0B3D91;
+    --ref-green: #0E9F6E;
+    --ref-green-deep: #0A9B4A;
+    --ref-bg: #EDF1F8;
+    --ref-card: #FFFFFF;
+    --ref-text: #1A2540;
+    --ref-muted: #68748C;
+    --ref-border: #DDE4F0;
+    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+  }
+  .vd-workspace {
+    background-color: var(--ref-bg);
+    color: var(--ref-text);
+    min-height: 70vh;
+    padding-bottom: 48px;
+  }
+  .vd-workspace * {
+    box-sizing: border-box;
+  }
+  .vd-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .vd-subbar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E5E7EB;
+    box-shadow: 0 1px 3px rgba(11, 61, 145, 0.04);
+  }
+  .vd-subbar-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .vd-vendor-id-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .vd-vendor-name {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ref-text);
+    overflow-wrap: anywhere;
+  }
+  .vd-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .vd-badge-blue {
+    background-color: #EEF4FF;
+    color: var(--ref-blue-deep);
+    border: 1px solid var(--ref-border);
+  }
+  .vd-portal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .vd-nav-link {
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .vd-nav-link:hover {
+    color: var(--ref-blue);
+  }
+  .vd-nav-link.is-active {
+    color: var(--ref-blue);
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    text-decoration-thickness: 2px;
+  }
+  .vd-logout-form {
+    display: inline;
+    margin: 0;
+  }
+  .vd-logout-btn {
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: #DC2626;
+    background-color: #FFFFFF;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .vd-logout-btn:hover {
+    background-color: #FEF2F2;
+    color: #B91C1C;
+  }
+  .vp-shell {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 24px 20px 0;
+  }
+  .vp-box {
+    background: #ffffff;
+    border: 1px solid #dce3f0;
+    border-radius: 14px;
+    padding: 22px 24px;
+    box-shadow: 0 6px 20px rgba(15, 42, 107, 0.06);
+    margin-bottom: 20px;
+  }
+  .vp-top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+  }
+  .vp-tag {
+    display: inline-block;
+    background: #eef4ff;
+    color: #173a8a;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .vp-heading {
+    margin: 6px 0 4px;
+    font-size: 22px;
+    font-weight: 800;
+    color: #173a8a;
+  }
+  .vp-sec-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    color: #173a8a;
+  }
+  .vp-sub {
+    margin: 0;
+    font-size: 13.5px;
+    color: #5a6478;
+  }
+  .vp-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .vp-kpi-card {
+    background: #ffffff;
+    border: 1px solid #dce3f0;
+    border-top: 4px solid #173a8a;
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 6px 20px rgba(15, 42, 107, 0.06);
+  }
+  .vp-kpi-card.is-warn { border-top-color: #d97706; }
+  .vp-kpi-card.is-ok   { border-top-color: #0e9f6e; }
+  .vp-kpi-val {
+    font-size: 24px;
+    font-weight: 800;
+    margin: 6px 0 2px;
+    color: #13213f;
+    font-variant-numeric: tabular-nums;
+  }
+  .vp-filter-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr auto;
+    gap: 14px;
+    align-items: end;
+  }
+  .vp-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #475569;
+    margin-bottom: 6px;
+  }
+  .vp-control {
+    width: 100%;
+    padding: 9px 11px;
+    font-size: 13.5px;
+    color: #13213f;
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+  }
+  .vp-control:focus {
+    outline: none;
+    border-color: #173a8a;
+    box-shadow: 0 0 0 3px rgba(23, 58, 138, 0.14);
+  }
+  .vp-btn-primary {
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: #173a8a;
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-block;
+    cursor: pointer;
+  }
+  .vp-btn-primary:hover {
+    background: #0f2a6b;
+  }
+  .vp-btn-sec {
+    padding: 9px 14px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #13213f;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .vp-table-wrap {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    margin-top: 14px;
+  }
+  .vp-ledger-table {
+    width: 100%;
+    min-width: 1100px;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    color: #13213f;
+  }
+  .vp-ledger-table thead th {
+    background: #f0f5ff;
+    color: #173a8a;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 12px 10px;
+    text-align: left;
+    border-bottom: 1px solid #dce3f0;
+  }
+  .vp-ledger-table tbody td {
+    padding: 11px 10px;
+    border-bottom: 1px solid #edf0f5;
+    vertical-align: top;
+  }
+  .vp-ledger-table tbody tr:hover {
+    background: #f8fafd;
+  }
+  .vp-st-pill {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: capitalize;
+  }
+  .vp-st-paid { background: #dcfce7; color: #166534; }
+  .vp-st-partial { background: #fef3c7; color: #92400e; }
+  .vp-st-pending { background: #dbeafe; color: #1e40af; }
+  .vp-st-cancelled { background: #fee2e2; color: #991b1b; }
+  .vp-st-neutral { background: #e5e7eb; color: #374151; }
+  .vp-pag-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .vp-pag-links {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .vp-pag-links a,
+  .vp-pag-links span {
+    display: inline-block;
+    padding: 7px 12px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 8px;
+    text-decoration: none;
+    color: #173a8a;
+    background: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .vp-pag-links .is-current {
+    background: #173a8a;
+    border-color: #173a8a;
+    color: #ffffff;
+  }
+  .vp-pag-links .is-disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  @media (max-width: 900px) {
+    .vp-kpi-grid { grid-template-columns: 1fr; }
+    .vp-filter-grid { grid-template-columns: 1fr; }
+  }
 </style>
 
-<div class="vendor-shell-bar py-2 shadow-sm">
-  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <div class="d-flex flex-wrap align-items-center gap-2">
-      <span class="badge" style="background:#173A8A;color:#FFDF00;">Vendor: <?php echo e((string) $vendor['vendor_code']); ?></span>
-      <span class="fw-semibold small"><?php echo e((string) $vendor['business_name']); ?></span>
+<div class="vd-workspace">
+  <div class="vd-subbar">
+    <div class="vd-container vd-subbar-inner">
+      <div class="vd-vendor-id-group">
+        <span class="vd-badge vd-badge-blue">Vendor Code: <?php echo as_e((string) $vendor['vendor_code']); ?></span>
+        <span class="vd-vendor-name"><?php echo as_e((string) $vendor['business_name']); ?></span>
+      </div>
+      <nav class="vd-portal-nav" aria-label="Vendor Portal Navigation">
+        <a href="dashboard.php" class="vd-nav-link">Dashboard</a>
+        <a href="members.php" class="vd-nav-link is-active">Members</a>
+        <a href="ledger.php" class="vd-nav-link">Ledger</a>
+        <a href="reports.php" class="vd-nav-link">Reports</a>
+        <a href="profile.php" class="vd-nav-link">Profile</a>
+        <form method="post" action="logout.php" class="vd-logout-form">
+          <?php echo csrf_input(); ?>
+          <button type="submit" class="vd-logout-btn">Logout</button>
+        </form>
+      </nav>
     </div>
-    <nav class="d-flex flex-wrap gap-2" aria-label="Vendor navigation">
-      <a href="dashboard.php" class="btn btn-sm vendor-nav-btn">Dashboard</a>
-      <a href="members.php" class="btn btn-sm vendor-nav-btn active" aria-current="page">Members</a>
-      <a href="ledger.php" class="btn btn-sm vendor-nav-btn">Ledger</a>
-      <a href="reports.php" class="btn btn-sm vendor-nav-btn">Reports</a>
-      <a href="profile.php" class="btn btn-sm vendor-nav-btn">Profile</a>
-    </nav>
+  </div>
+
+  <div class="vp-shell">
+    <section class="vp-box">
+      <div class="vp-top-bar">
+        <div>
+          <div class="vp-tag" style="margin-bottom:6px;">&middot; MEMBER MANAGEMENT</div>
+          <h1 class="vp-heading">Registered Members</h1>
+          <p class="vp-sub">Members registered through your authorised vendor account.</p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <a href="register_customer.php" class="vp-btn-primary">Register Customer</a>
+          <a href="offline_sync.php" class="vp-btn-sec">Offline Sync</a>
+          <a href="dashboard.php" class="vp-btn-sec">Back to Dashboard</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="vp-kpi-grid">
+      <div class="vp-kpi-card">
+        <div class="vp-sub">Total Members</div>
+        <div class="vp-kpi-val"><?php echo number_format((int) $summary['total_members']); ?></div>
+      </div>
+      <div class="vp-kpi-card is-warn">
+        <div class="vp-sub">Pending Approval</div>
+        <div class="vp-kpi-val"><?php echo number_format((int) $summary['pending_members']); ?></div>
+      </div>
+      <div class="vp-kpi-card is-ok">
+        <div class="vp-sub">Approved / Active</div>
+        <div class="vp-kpi-val"><?php echo number_format((int) $summary['approved_members']); ?></div>
+      </div>
+    </div>
+
+    <section class="vp-box">
+      <div class="vp-top-bar" style="margin-bottom:14px;">
+        <div>
+          <h2 class="vp-sec-title">Member Directory</h2>
+          <p class="vp-sub" style="margin-top:3px;">
+            Showing <?php echo $totalRows > 0 ? ($offset + 1) : 0; ?>&ndash;<?php echo min($offset + $perPage, $totalRows); ?>
+            of <?php echo number_format($totalRows); ?> members &middot;
+            Page <?php echo (int) $page; ?> of <?php echo (int) $totalPages; ?>
+          </p>
+        </div>
+      </div>
+
+      <form method="get" action="members.php" class="vp-filter-grid">
+        <div class="vp-field">
+          <label for="memberSearch">Search Members</label>
+          <input id="memberSearch" name="q" type="search" class="vp-control"
+                 placeholder="Name, member code, or mobile number"
+                 value="<?php echo as_e($search); ?>" maxlength="100">
+        </div>
+        <div class="vp-field">
+          <label for="memberStatus">Member Status</label>
+          <select id="memberStatus" name="status" class="vp-control">
+            <?php foreach ($allowedStatuses as $statusOption): ?>
+              <option value="<?php echo as_e($statusOption); ?>" <?php echo $statusFilter === $statusOption ? 'selected' : ''; ?>>
+                <?php echo as_e($statusOption === 'all' ? 'All statuses' : ucfirst($statusOption)); ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="vp-btn-primary">Search</button>
+          <a href="members.php" class="vp-btn-sec">Reset</a>
+        </div>
+      </form>
+
+      <?php if ($members === []): ?>
+        <div style="text-align:center; padding:42px 16px;">
+          <div style="font-weight:800; color:#13213f; margin-bottom:4px;">No members found</div>
+          <p class="vp-sub">Try changing the search text or status filter.</p>
+        </div>
+      <?php else: ?>
+        <div class="vp-table-wrap">
+          <table class="vp-ledger-table">
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Contact</th>
+                <th>Registered</th>
+                <th>Member Status</th>
+                <th>Latest Registration</th>
+                <th>Payment</th>
+                <th>Verification</th>
+              </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($members as $member): ?>
+              <?php
+                $memberStatus = (string) $member['member_status'];
+                $memberPill = match ($memberStatus) {
+                    'active', 'approved' => 'vp-st-paid',
+                    'pending' => 'vp-st-partial',
+                    'rejected', 'blocked' => 'vp-st-cancelled',
+                    default => 'vp-st-neutral',
+                };
+                $paymentStatus = $member['payment_status'] !== null ? (string) $member['payment_status'] : 'not available';
+                $paymentPill = match ($paymentStatus) {
+                    'successful' => 'vp-st-paid',
+                    'pending' => 'vp-st-partial',
+                    'failed', 'cancelled', 'refunded', 'partially_refunded' => 'vp-st-cancelled',
+                    default => 'vp-st-neutral',
+                };
+                $verification = $member['verification_status'] !== null
+                    ? (string) $member['verification_status']
+                    : 'not available';
+                $verificationPill = match ($verification) {
+                    'verified' => 'vp-st-paid',
+                    'unverified' => 'vp-st-partial',
+                    'failed' => 'vp-st-cancelled',
+                    default => 'vp-st-neutral',
+                };
+                $registrationStatus = $member['registration_status'] !== null
+                    ? ucfirst((string) $member['registration_status'])
+                    : 'Not recorded';
+                $cardType = $member['card_type'] !== null ? ucfirst((string) $member['card_type']) : 'N/A';
+              ?>
+              <tr>
+                <td>
+                  <div style="font-weight:800; color:#173a8a;"><?php echo as_e((string) $member['member_code']); ?></div>
+                  <div style="font-weight:700;"><?php echo as_e((string) $member['full_name']); ?></div>
+                  <div class="vp-sub" style="font-size:12px;"><?php echo as_e((string) ($member['district'] ?? '')); ?></div>
+                </td>
+                <td>
+                  <div><?php echo as_e((string) $member['mobile']); ?></div>
+                  <div class="vp-sub" style="font-size:12px;"><?php echo as_e((string) ($member['email'] ?? '')); ?></div>
+                </td>
+                <td><?php echo as_e(date('d M Y', strtotime((string) $member['registered_at']))); ?></td>
+                <td><span class="vp-st-pill <?php echo as_e($memberPill); ?>"><?php echo as_e(ucfirst($memberStatus)); ?></span></td>
+                <td>
+                  <div style="font-weight:700;"><?php echo as_e($cardType); ?> Card</div>
+                  <div class="vp-sub" style="font-size:12px;"><?php echo as_e($registrationStatus); ?></div>
+                  <?php if (!empty($member['registration_date'])): ?>
+                    <div class="vp-sub" style="font-size:12px;"><?php echo as_e(date('d M Y', strtotime((string) $member['registration_date']))); ?></div>
+                  <?php endif; ?>
+                </td>
+                <td>
+                  <span class="vp-st-pill <?php echo as_e($paymentPill); ?>"><?php echo as_e(ucwords(str_replace('_', ' ', $paymentStatus))); ?></span>
+                  <?php if ($member['payment_date'] !== null): ?>
+                    <div class="vp-sub" style="font-size:12px; margin-top:4px;"><?php echo as_e(date('d M Y', strtotime((string) $member['payment_date']))); ?></div>
+                  <?php endif; ?>
+                </td>
+                <td><span class="vp-st-pill <?php echo as_e($verificationPill); ?>"><?php echo as_e(ucfirst($verification)); ?></span></td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+
+        <?php if ($totalPages > 1): ?>
+          <div class="vp-pag-row">
+            <div class="vp-sub">Showing page <?php echo (int) $page; ?> of <?php echo (int) $totalPages; ?></div>
+            <nav class="vp-pag-links" aria-label="Members pagination">
+              <a href="<?php echo as_e($paginationUrl(max(1, $page - 1))); ?>"
+                 class="<?php echo $page <= 1 ? 'is-disabled' : ''; ?>">Previous</a>
+              <span class="is-current"><?php echo (int) $page; ?> / <?php echo (int) $totalPages; ?></span>
+              <a href="<?php echo as_e($paginationUrl(min($totalPages, $page + 1))); ?>"
+                 class="<?php echo $page >= $totalPages ? 'is-disabled' : ''; ?>">Next</a>
+            </nav>
+          </div>
+        <?php endif; ?>
+      <?php endif; ?>
+    </section>
   </div>
 </div>
 
-<main class="container py-4 flex-grow-1">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div>
-      <span class="badge mb-2" style="background:#173A8A;color:#FFDF00;">TEAM F · MEMBER MANAGEMENT</span>
-      <h1 class="h3 fw-bold mb-1" style="color:#173A8A;">Registered Members</h1>
-      <p class="text-muted mb-0 small">Members registered through your authorised vendor account.</p>
-    </div>
-    <a href="dashboard.php" class="btn btn-outline-primary">Back to Dashboard</a>
-  </div>
-
-  <section class="row g-3 mb-4" aria-label="Member summary">
-    <div class="col-12 col-md-4">
-      <div class="vendor-card p-3 h-100">
-        <div class="small text-muted fw-semibold">Total Members</div>
-        <div class="metric-number"><?php echo number_format((int) $summary['total_members']); ?></div>
-      </div>
-    </div>
-    <div class="col-12 col-md-4">
-      <div class="vendor-card p-3 h-100">
-        <div class="small text-muted fw-semibold">Pending Approval</div>
-        <div class="metric-number"><?php echo number_format((int) $summary['pending_members']); ?></div>
-      </div>
-    </div>
-    <div class="col-12 col-md-4">
-      <div class="vendor-card p-3 h-100">
-        <div class="small text-muted fw-semibold">Approved / Active</div>
-        <div class="metric-number"><?php echo number_format((int) $summary['approved_members']); ?></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="vendor-card p-3 p-md-4">
-    <form method="get" action="members.php" class="row g-2 align-items-end mb-3">
-      <div class="col-12 col-md-6">
-        <label for="memberSearch" class="form-label fw-semibold">Search members</label>
-        <input id="memberSearch" name="q" type="search" class="form-control"
-               placeholder="Name, member code, or mobile number"
-               value="<?php echo e($search); ?>" maxlength="100">
-      </div>
-      <div class="col-12 col-md-3">
-        <label for="memberStatus" class="form-label fw-semibold">Member status</label>
-        <select id="memberStatus" name="status" class="form-select">
-          <?php foreach ($allowedStatuses as $statusOption): ?>
-            <option value="<?php echo e($statusOption); ?>" <?php echo $statusFilter === $statusOption ? 'selected' : ''; ?>>
-              <?php echo e($statusOption === 'all' ? 'All statuses' : ucfirst($statusOption)); ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div class="col-12 col-md-3 d-flex gap-2">
-        <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
-        <a href="members.php" class="btn btn-outline-secondary">Reset</a>
-      </div>
-    </form>
-
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-      <div class="small text-muted">
-        Showing <?php echo $totalRows > 0 ? ($offset + 1) : 0; ?>-<?php echo min($offset + $perPage, $totalRows); ?>
-        of <?php echo number_format($totalRows); ?> members
-      </div>
-      <div class="small text-muted">Page <?php echo $page; ?> of <?php echo $totalPages; ?></div>
-    </div>
-
-    <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0">
-        <thead>
-          <tr>
-            <th>Member</th>
-            <th>Contact</th>
-            <th>Registered</th>
-            <th>Member Status</th>
-            <th>Latest Registration</th>
-            <th>Payment</th>
-            <th>Verification</th>
-          </tr>
-        </thead>
-        <tbody>
-        <?php if ($members === []): ?>
-          <tr>
-            <td colspan="7" class="text-center py-5">
-              <div class="fw-semibold text-muted">No members found.</div>
-              <div class="small text-muted">Try changing the search text or status filter.</div>
-            </td>
-          </tr>
-        <?php else: ?>
-          <?php foreach ($members as $member): ?>
-            <?php
-              $memberStatus = (string) $member['member_status'];
-              $memberBadge = match ($memberStatus) {
-                  'active', 'approved' => 'success',
-                  'pending' => 'warning',
-                  'rejected', 'blocked' => 'danger',
-                  default => 'secondary',
-              };
-              $paymentStatus = $member['payment_status'] !== null ? (string) $member['payment_status'] : 'not available';
-              $paymentBadge = match ($paymentStatus) {
-                  'successful' => 'success',
-                  'pending' => 'warning',
-                  'failed', 'cancelled', 'refunded' => 'danger',
-                  'partially_refunded' => 'info',
-                  default => 'secondary',
-              };
-              $verification = $member['verification_status'] !== null
-                  ? (string) $member['verification_status']
-                  : 'not available';
-              $verificationBadge = $verification === 'verified' ? 'success'
-                  : ($verification === 'failed' ? 'danger'
-                  : ($verification === 'unverified' ? 'warning' : 'secondary'));
-              $registrationStatus = $member['registration_status'] !== null
-                  ? ucfirst((string) $member['registration_status'])
-                  : 'Not recorded';
-              $cardType = $member['card_type'] !== null ? ucfirst((string) $member['card_type']) : 'N/A';
-            ?>
-            <tr>
-              <td>
-                <div class="member-code"><?php echo e((string) $member['member_code']); ?></div>
-                <div class="fw-semibold"><?php echo e((string) $member['full_name']); ?></div>
-                <div class="small text-muted"><?php echo e((string) ($member['district'] ?? '')); ?></div>
-              </td>
-              <td>
-                <div><?php echo e((string) $member['mobile']); ?></div>
-                <div class="small text-muted"><?php echo e((string) ($member['email'] ?? '')); ?></div>
-              </td>
-              <td class="text-nowrap">
-                <?php echo e(date('d M Y', strtotime((string) $member['registered_at']))); ?>
-              </td>
-              <td><span class="badge text-bg-<?php echo e($memberBadge); ?>"><?php echo e(ucfirst($memberStatus)); ?></span></td>
-              <td>
-                <div class="fw-semibold"><?php echo e($cardType); ?> Card</div>
-                <div class="small text-muted"><?php echo e($registrationStatus); ?></div>
-                <?php if (!empty($member['registration_date'])): ?>
-                  <div class="small text-muted"><?php echo e(date('d M Y', strtotime((string) $member['registration_date']))); ?></div>
-                <?php endif; ?>
-              </td>
-              <td>
-                <span class="badge text-bg-<?php echo e($paymentBadge); ?>"><?php echo e(ucwords(str_replace('_', ' ', $paymentStatus))); ?></span>
-                <?php if ($member['payment_date'] !== null): ?>
-                  <div class="small text-muted"><?php echo e(date('d M Y', strtotime((string) $member['payment_date']))); ?></div>
-                <?php endif; ?>
-              </td>
-              <td><span class="badge text-bg-<?php echo e($verificationBadge); ?>"><?php echo e(ucfirst($verification)); ?></span></td>
-            </tr>
-          <?php endforeach; ?>
-        <?php endif; ?>
-        </tbody>
-      </table>
-    </div>
-
-    <?php if ($totalPages > 1): ?>
-      <nav class="mt-3" aria-label="Members pagination">
-        <ul class="pagination pagination-sm justify-content-end mb-0">
-          <?php
-            $queryBase = ['q' => $search, 'status' => $statusFilter];
-            $previousUrl = '?' . http_build_query($queryBase + ['page' => max(1, $page - 1)]);
-            $nextUrl = '?' . http_build_query($queryBase + ['page' => min($totalPages, $page + 1)]);
-          ?>
-          <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>">
-            <a class="page-link" href="<?php echo e($previousUrl); ?>" aria-label="Previous page">Previous</a>
-          </li>
-          <li class="page-item disabled"><span class="page-link"><?php echo $page; ?> / <?php echo $totalPages; ?></span></li>
-          <li class="page-item <?php echo $page >= $totalPages ? 'disabled' : ''; ?>">
-            <a class="page-link" href="<?php echo e($nextUrl); ?>" aria-label="Next page">Next</a>
-          </li>
-        </ul>
-      </nav>
-    <?php endif; ?>
-  </section>
-</main>
-
-<?php
-if ($hasCentralFooter) {
-    require_once $centralFooter;
-} else {
-    ?>
-    <footer class="mt-4 py-3 border-top bg-white">
-      <div class="container text-center small text-muted">
-        &copy; <?php echo date('Y'); ?> Aapla Sarthi · Authorised Vendor Portal
-      </div>
-    </footer>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
-    </body>
-    </html>
-    <?php
-}
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

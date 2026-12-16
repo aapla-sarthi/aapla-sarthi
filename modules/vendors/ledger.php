@@ -338,6 +338,8 @@ require_once __DIR__ . '/../../includes/header.php';
     color: #ffffff;
     font-size: 13.5px;
     font-weight: 700;
+    text-decoration: none;
+    display: inline-block;
     cursor: pointer;
   }
   .vp-btn-primary:hover {
@@ -479,9 +481,9 @@ require_once __DIR__ . '/../../includes/header.php';
           <h1 class="vp-heading">Commission Ledger</h1>
           <p class="vp-sub">Transaction-wise record of commissions credited to your vendor account.</p>
         </div>
-        <div style="text-align:right;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <a href="commission_reports.php" class="vp-btn-primary">Commission Reports</a>
           <span class="vp-pill-ok">Read-only</span>
-          <div class="vp-sub" style="margin-top:6px;">Vendor: <?php echo as_e((string) $vendor['vendor_code']); ?></div>
         </div>
       </div>
     </section>
