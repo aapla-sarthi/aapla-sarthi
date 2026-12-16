@@ -93,12 +93,12 @@
     billInput.addEventListener('input', updateLive);
     discInput.addEventListener('input', updateLive);
 
-    // Clear errors when the purchase choice changes
-    var modes = form.querySelectorAll('input[name="purchase_mode"]');
+    // Clear errors when the purchase choice changes (initiate / join)
+    var modes = form.querySelectorAll('input[name="action"]');
     for (var i = 0; i < modes.length; i++) {
         modes[i].addEventListener('change', function () {
             setError('asp_code', '');
-            setError('member_id', '');
+            setError('member_code', '');
             setError('purchase_reference', '');
         });
     }
@@ -107,13 +107,13 @@
         var r = checkAmounts(true);
         var firstBad = r.ok ? null : (billInput.value.trim() === '' || toPaise(billInput.value) === null ? billInput : discInput);
 
-        var mode = form.elements['purchase_mode'].value;
-        var other = form.elements['asp_code'] || form.elements['member_id'];
+        var mode = form.elements['action'].value;           // "initiate" or "join"
+        var other = form.elements['asp_code'] || form.elements['member_code'];
         setError('asp_code', '');
-        setError('member_id', '');
+        setError('member_code', '');
         setError('purchase_reference', '');
 
-        if (mode === 'existing') {
+        if (mode === 'join') {
             var sel = form.elements['purchase_reference'];
             if (!sel.value) {
                 setError('purchase_reference', 'Select a pending purchase.');
