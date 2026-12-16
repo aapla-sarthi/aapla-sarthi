@@ -31,10 +31,6 @@ const SETTINGS = [
 
     'payment_gateway_name' => ['payments', 'Payment gateway', 'text', 'string', false, '', 'For example Razorpay. Its keys are kept in the server .env file.'],
     'payment_mode'         => ['payments', 'Payment mode', 'mode', 'string', false, 'test', 'Use Test until the gateway is verified.'],
-    'health_card_amount'   => ['payments', 'Health Card registration amount (₹)', 'money', 'decimal', true, '120.00', ''],
-    'gold_card_amount'     => ['payments', 'Gold Card registration amount (₹)', 'money', 'decimal', true, '200.00', ''],
-    'health_card_renewal_amount' => ['payments', 'Health Card renewal amount (₹)', 'money', 'decimal', true, '', ''],
-    'gold_card_renewal_amount'   => ['payments', 'Gold Card renewal amount (₹)', 'money', 'decimal', true, '', ''],
 
     'footer_text'        => ['footer', 'Footer text', 'textarea', 'text', true, '', ''],
     'copyright_text'     => ['footer', 'Copyright line', 'text', 'string', true, '© Aapla Sarthi. All rights reserved.', ''],
@@ -45,7 +41,7 @@ const SETTINGS = [
 ];
 const SETTING_GROUPS = [
     'company' => 'Company information', 'contact' => 'Contact details', 'email' => 'Email notifications',
-    'payments' => 'Payments & card amounts', 'footer' => 'Footer & legal', 'maintenance' => 'Maintenance',
+    'payments' => 'Payments', 'footer' => 'Footer & legal', 'maintenance' => 'Maintenance',
 ];
 // Fixed by the database (CHECK constraint / trigger), shown read-only.
 const SETTINGS_READ_ONLY = [
@@ -76,10 +72,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'tel':
                 $v = preg_replace('/[^\d+]/', '', $v);
                 if ($v !== '' && !preg_match('/^(\+91)?[6-9]\d{9}$/', $v)) $errors[] = "{$label}: enter a 10-digit mobile number.";
-                break;
-            case 'money':
-                if ($v !== '' && (!is_numeric($v) || $v < 0 || $v > 1000000)) $errors[] = "{$label}: enter an amount in rupees.";
-                if ($v !== '' && is_numeric($v)) $v = number_format((float) $v, 2, '.', '');
                 break;
             case 'mode':
                 if (!in_array($v, ['test', 'live'], true)) $v = 'test';
@@ -177,8 +169,7 @@ require __DIR__ . '/includes/layout_top.php';
             </select>
           <?php else: ?>
             <input id="<?= e($key) ?>" name="<?= e($key) ?>" maxlength="2000" value="<?= e($v) ?>"
-              type="<?= $type === 'money' ? 'number' : ($type === 'tel' ? 'tel' : ($type === 'email' ? 'email' : 'text')) ?>"
-              <?= $type === 'money' ? 'min="0" step="0.01"' : '' ?>>
+              type="<?= in_array($type, ['tel', 'email'], true) ? $type : 'text' ?>">
           <?php endif; ?>
         <?php endif; ?>
         <?php if ($hint): ?><p class="hint"><?= e($hint) ?></p><?php endif; ?>
@@ -199,6 +190,7 @@ require __DIR__ . '/includes/layout_top.php';
     <?php endif; ?>
 
     <?php if ($group === 'payments'): ?>
+      <p class="hint">Card prices and benefits are on the <a href="card_plans.php">Card Plans</a> page.</p>
       <h3 style="margin:1.25rem 0 .25rem;font-size:1rem">Fixed by the database</h3>
       <dl class="kv">
         <?php foreach (SETTINGS_READ_ONLY as $key => $label): ?>
