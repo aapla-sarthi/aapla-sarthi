@@ -8,21 +8,26 @@ $basePath  = '../../';
 $pageTitle = 'Discount Entry';
 $activeNav = 'discounts';
 
-// Team G's shared security and sessions. Must come BEFORE any HTML output.
+// Team G's shared security and login. Must come BEFORE any HTML output.
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/../../config/auth.php';
 start_secure_session();
+
+// Only logged-in members and ASPs may use this form (Team G's require_role).
+// TEMP (remove before the PR): until member/ASP test accounts exist, open the page
+// with ?role=member or ?role=asp to preview it without logging in.
+$previewRole = $_GET['role'] ?? '';
+if (!is_logged_in() && in_array($previewRole, ['member', 'asp'], true)) {
+    $userRole = $previewRole;
+} else {
+    require_role(['member', 'asp']);
+    $userRole = (string) current_user_role();
+}
+$isMember = ($userRole === 'member');
 
 require_once __DIR__ . '/../../includes/header.php';
 
-// ---- Values the form needs ----------------------------------------------
-// TEMP: role switch for testing (?role=asp). Replace with the logged-in role
-//       from Team G's config/auth.php (member or asp). Remove before the PR.
-$userRole = (($_GET['role'] ?? '') === 'asp') ? 'asp' : 'member';
-$isMember = ($userRole === 'member');
-
-
-
-// A fresh token for every time the form is shown (blocks duplicate submissions).
+// A fresh token every time the form is shown (blocks duplicate submissions).
 $formToken = bin2hex(random_bytes(32));
 $_SESSION['disc_form_token'] = $formToken;
 
