@@ -14,15 +14,16 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../config/app.php';
 require_once __DIR__ . '/../../../config/mail.php';
 
+const ASP_DEFAULT_SUPPORT_EMAIL = 'support.aaplasarthi@gmail.com';
+
 /**
- * Resolves the configured support email (local override -> shared setting -> environment).
+ * Resolves the configured support email (MAIL_ADMIN_ADDRESS -> website_settings -> fallback).
  */
 function asp_resolve_support_email(PDO $pdo): string
 {
-    $cfg = asp_config()['mail'];
-    $support = trim((string) ($cfg['support_email'] ?? ''));
-    if ($support !== '' && filter_var($support, FILTER_VALIDATE_EMAIL)) {
-        return $support;
+    $adminEmail = trim((string) env_value('MAIL_ADMIN_ADDRESS', ''));
+    if ($adminEmail !== '' && filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+        return $adminEmail;
     }
 
     // Read the optional ASP support recipient from Team G's shared settings table.
@@ -39,7 +40,7 @@ function asp_resolve_support_email(PDO $pdo): string
         // Fall back to the shared environment setting if database settings are unavailable.
     }
 
-    return '';
+    return ASP_DEFAULT_SUPPORT_EMAIL;
 }
 
 /**
@@ -85,12 +86,6 @@ function asp_try_load_phpmailer(): bool
 function asp_notify_support_new_application(PDO $pdo, array $application, int $applicationId): array
 {
     $to = asp_resolve_support_email($pdo);
-    if ($to === '') {
-        $adminEmail = trim((string) env_value('MAIL_ADMIN_ADDRESS', ''));
-        if ($adminEmail !== '' && filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
-            $to = $adminEmail;
-        }
-    }
 
     if ($to === '') {
         asp_log_notification('skipped_no_support_email', [
