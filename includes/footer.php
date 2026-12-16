@@ -49,7 +49,7 @@ $socialIcons = [
 
 $footerGroups = [
     'Quick Links' => [
-        ['Home', 'home'], ['About Us', 'about'], ['Our Vision & Mission', 'about'],
+        ['Home', 'home'], ['About Us', 'about'], ['Our Vision & Mission', 'vision'],
         ['Our Services', 'cards'], ['Contact Us', 'contact'],
     ],
     'Our Cards' => [

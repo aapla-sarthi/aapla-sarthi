@@ -7,7 +7,7 @@
  * Before including, a page may set:
  *   $basePath   (optional) relative path to the project root – worked out automatically if not set
  *   $pageTitle  text for the <title> tag
- *   $activeNav  key of the current menu item: home | about | cards | providers | partner | help
+ *   $activeNav  key of the current menu item: home | about | vision | cards | providers | partner | help
  *
  * Example (inside modules/cards/index.php):
  *   $basePath = '../../'; $pageTitle = 'Health Card'; $activeNav = 'cards';
@@ -53,8 +53,9 @@ $lang      = as_lang();
  */
 $asLinks = [
     'home'        => $basePath . 'modules/home/index.php',
-    'about'       => $basePath . 'modules/home/index.php#about',
-    'cards'       => $basePath . 'modules/home/index.php#cards',
+    'about'       => $basePath . 'modules/home/about.php',
+    'vision'      => $basePath . 'modules/home/vision.php',
+    'cards'       => $basePath . 'modules/cards/index.php',
     'health_card' => $basePath . 'modules/cards/index.php?card=health',
     'gold_card'   => $basePath . 'modules/cards/index.php?card=gold',
     'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
@@ -77,9 +78,23 @@ $asLinks = [
     'register'    => $basePath . 'modules/home/index.php#cards',
 ];
 
+/*
+ * Header Login dropdown (Shubham). Each role has its own login page.
+ * A page that does not exist yet is shown greyed out as "coming soon",
+ * and becomes a link automatically once that team adds the file.
+ */
+$loginOptions = [
+    ['login_member',      'modules/cards/login.php'],
+    ['login_vendor',      'modules/vendors/login.php'],
+    ['login_distributor', 'modules/distributors/login.php'],
+    ['login_asp',         'modules/asp/login.php'],
+    ['login_admin',       'modules/admin/login.php'],
+];
+
 $navItems = [
     'home'      => 'nav_home',
     'about'     => 'nav_about',
+    'vision'    => 'nav_vision',
     'cards'     => 'nav_cards',
     'providers' => 'nav_providers',
     'partner'   => 'nav_partner',
@@ -149,7 +164,18 @@ $navItems = [
                             <button type="submit" class="btn btn-outline"><?php echo as_e(t('logout')); ?></button>
                         </form>
                     <?php else: ?>
-                        <a href="<?php echo as_e($asLinks['login']); ?>" class="btn btn-outline"><?php echo as_e(t('login')); ?></a>
+<details class="login-dropdown">
+                            <summary class="btn btn-outline"><?php echo as_e(t('login')); ?> ▾</summary>
+                            <div class="login-dropdown-menu">
+                                <?php foreach ($loginOptions as [$labelKey, $file]): ?>
+                                    <?php if (is_file(__DIR__ . '/../' . $file)): ?>
+                                        <a href="<?php echo as_e($basePath . $file); ?>"><?php echo as_e(t($labelKey)); ?></a>
+                                    <?php else: ?>
+                                        <span class="login-unavailable"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_soon')); ?></span>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </div>
+                        </details>                      
                         <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
                     <?php endif; ?>
                 </div>
