@@ -8,6 +8,10 @@ $basePath  = '../../';
 $pageTitle = 'Discount Entry';
 $activeNav = 'discounts';
 
+// Team G's shared security and sessions. Must come BEFORE any HTML output.
+require_once __DIR__ . '/../../config/security.php';
+start_secure_session();
+
 require_once __DIR__ . '/../../includes/header.php';
 
 // ---- Values the form needs ----------------------------------------------
@@ -16,14 +20,11 @@ require_once __DIR__ . '/../../includes/header.php';
 $userRole = (($_GET['role'] ?? '') === 'asp') ? 'asp' : 'member';
 $isMember = ($userRole === 'member');
 
-// TODO: replace with Team G's CSRF function from config/security.php.
-$csrfToken = '';
+
 
 // A fresh token for every time the form is shown (blocks duplicate submissions).
 $formToken = bin2hex(random_bytes(32));
-if (session_status() === PHP_SESSION_ACTIVE) {
-    $_SESSION['disc_form_token'] = $formToken;
-}
+$_SESSION['disc_form_token'] = $formToken;
 
 // TODO: replace with Adarsh's function that returns the pending purchases
 //       for the logged-in user. Each row: ['ref' => ..., 'other' => ..., 'date' => ...]
@@ -41,7 +42,7 @@ $pendingPurchases = [];
     </p>
 
     <form id="discount-form" class="disc-form" method="POST" action="entry_process.php" novalidate>
-        <input type="hidden" name="csrf_token" value="<?php echo as_e($csrfToken); ?>">
+        <?php echo csrf_input(); ?>
         <input type="hidden" name="form_token" value="<?php echo as_e($formToken); ?>">
 
         <fieldset class="disc-choice">
