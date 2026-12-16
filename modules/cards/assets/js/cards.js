@@ -31,43 +31,63 @@
         });
     });
 
-    // 3. Paid Card Tier Selector + Live Fee Summary Box (register.php)
+    // 3. Paid Membership Plan Selector + Live Fee Summary Box (register.php)
     var tierCards = document.querySelectorAll('[data-tier]');
     var feeBox = document.getElementById('feeSummaryBox');
     var feePlanName = document.getElementById('feePlanName');
     var feeSeries = document.getElementById('feeSeries');
+    var feeCategories = document.getElementById('feeCategories');
     var feeTotal = document.getElementById('feeTotal');
     var submitBtnLabel = document.getElementById('registerSubmitBtn');
+    var cardTypeHidden = document.getElementById('selectedCardTypeInput');
 
-    function syncTierUi(selectedValue) {
-        var isGold = selectedValue === 'gold';
+    function syncTierUi() {
+        var activeCard = null;
         tierCards.forEach(function (card) {
             var radio = card.querySelector('input[type="radio"]');
-            var active = radio && radio.checked;
-            card.classList.toggle('is-selected', Boolean(active));
+            var active = Boolean(radio && radio.checked);
+            card.classList.toggle('is-selected', active);
+            if (active) {
+                activeCard = card;
+            }
         });
+
+        if (!activeCard) {
+            return;
+        }
+
+        var cardType = activeCard.getAttribute('data-card-type') || 'health';
+        var isGold = cardType === 'gold';
+        var planName = activeCard.getAttribute('data-plan-name') || 'Aapla Suvidha Plan';
+        var planPrice = activeCard.getAttribute('data-plan-price') || '50';
+        var planSeries = activeCard.getAttribute('data-plan-series') || 'H-Series';
+        var planCategories = activeCard.getAttribute('data-plan-categories') || '';
+
+        if (cardTypeHidden) {
+            cardTypeHidden.value = cardType;
+        }
         if (feeBox) {
             feeBox.classList.toggle('is-gold', isGold);
         }
         if (feePlanName) {
-            feePlanName.textContent = isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card';
+            feePlanName.textContent = planName;
         }
         if (feeSeries) {
-            feeSeries.textContent = isGold ? 'G-Series (Healthcare + General)' : 'H-Series (Healthcare Only)';
+            feeSeries.textContent = planSeries;
+        }
+        if (feeCategories && planCategories) {
+            feeCategories.textContent = planCategories;
         }
         if (feeTotal) {
-            feeTotal.textContent = isGold ? '₹200' : '₹120';
+            feeTotal.textContent = '₹' + planPrice;
         }
         if (submitBtnLabel) {
-            submitBtnLabel.textContent = isGold
-                ? 'Proceed to Payment (₹200)'
-                : 'Proceed to Payment (₹120)';
+            submitBtnLabel.textContent = 'Proceed to Payment (₹' + planPrice + ')';
         }
     }
 
     if (tierCards.length) {
-        var initialChecked = document.querySelector('input[name="card_type"]:checked');
-        syncTierUi(initialChecked ? initialChecked.value : 'health');
+        syncTierUi();
 
         tierCards.forEach(function (card) {
             var radio = card.querySelector('input[type="radio"]');
@@ -76,7 +96,7 @@
             }
             radio.addEventListener('change', function () {
                 if (radio.checked) {
-                    syncTierUi(radio.value);
+                    syncTierUi();
                 }
             });
         });
@@ -134,6 +154,44 @@
                     copySurveyBtn.textContent = 'Copy Code';
                 }, 2000);
             }).catch(function () {});
+        });
+    }
+
+    // 6. Request New Tie-up Modal (index.php)
+    document.querySelectorAll('[data-open-modal]').forEach(function (trigger) {
+        trigger.addEventListener('click', function () {
+            var modalId = trigger.getAttribute('data-open-modal');
+            var modal = modalId ? document.getElementById(modalId) : null;
+            if (!modal) {
+                return;
+            }
+            modal.classList.remove('as-hidden');
+            var firstInput = modal.querySelector('input, select');
+            if (firstInput) {
+                firstInput.focus();
+            }
+        });
+    });
+
+    document.querySelectorAll('[data-close-modal]').forEach(function (closer) {
+        closer.addEventListener('click', function () {
+            var modalId = closer.getAttribute('data-close-modal');
+            var modal = modalId ? document.getElementById(modalId) : null;
+            if (modal) {
+                modal.classList.add('as-hidden');
+            }
+        });
+    });
+
+    var tieupForm = document.getElementById('tieupRequestForm');
+    var tieupSuccess = document.getElementById('tieupSuccessMsg');
+    if (tieupForm) {
+        tieupForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            if (tieupSuccess) {
+                tieupSuccess.classList.remove('as-hidden');
+            }
+            tieupForm.reset();
         });
     }
 })();

@@ -2,34 +2,56 @@
 /**
  * Aapla Sarthi - Paid Discount Card Registration (Team B)
  *
- * Supports Aapla Suvidha Health Card (₹120, H-Series) and Aapla Suvidha Gold
- * Card (₹200, G-Series). Can be included by index.php?card=health|gold via
- * $selectedCardType, or opened directly.
+ * Supports all 5 Aapla Suvidha paid plans via ?plan=<plan_key> while remaining
+ * backwards-compatible with ?card=health and ?card=gold (or $selectedPlanKey /
+ * $selectedCardType when included from index.php).
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/plans.php';
 
 $flashes = cards_take_flashes();
 $old     = cards_take_old_input();
 
-$cardParam = isset($selectedCardType)
-    ? strtolower(trim((string) $selectedCardType))
-    : strtolower(trim((string) ($old['card_type'] ?? ($_GET['card'] ?? 'health'))));
-
-if (!in_array($cardParam, ['health', 'gold'], true)) {
-    $cardParam = 'health';
+$pdo = null;
+try {
+    $pdo = get_db_connection();
+} catch (Throwable $e) {
+    $pdo = null;
 }
+
+$plans = cards_get_plans($pdo);
+
+$rawSelection = '';
+if (isset($selectedPlanKey) && (string) $selectedPlanKey !== '') {
+    $rawSelection = (string) $selectedPlanKey;
+} elseif (!empty($old['plan_key'])) {
+    $rawSelection = (string) $old['plan_key'];
+} elseif (!empty($_GET['plan'])) {
+    $rawSelection = (string) $_GET['plan'];
+} elseif (isset($selectedCardType) && (string) $selectedCardType !== '') {
+    $rawSelection = (string) $selectedCardType;
+} elseif (!empty($old['card_type'])) {
+    $rawSelection = (string) $old['card_type'];
+} elseif (!empty($_GET['card'])) {
+    $rawSelection = (string) $_GET['card'];
+}
+
+$planParam    = cards_resolve_plan_key($rawSelection, $pdo);
+$activePlan   = $plans[$planParam];
+$cardParam    = (string) $activePlan['card_type'];
+$activePrice  = number_format((float) $activePlan['price'], 0);
+$activeCats   = implode(', ', $activePlan['categories']);
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
 $loggedInEmail    = '';
 $loggedInMobile   = '';
 $loggedInName     = '';
 
-if ($isLoggedInMember) {
+if ($isLoggedInMember && $pdo instanceof PDO) {
     try {
-        $pdo  = get_db_connection();
         $stmt = $pdo->prepare(
             'SELECT u.email, u.mobile, m.full_name
              FROM users u
@@ -59,9 +81,7 @@ $districts = [
 ];
 
 $basePath  = '../../';
-$pageTitle = $cardParam === 'gold'
-    ? 'Aapla Suvidha Gold Card Registration'
-    : 'Aapla Suvidha Health Card Registration';
+$pageTitle = (string) $activePlan['full_name'] . ' Registration';
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
@@ -70,9 +90,9 @@ require_once __DIR__ . '/../../includes/header.php';
 <section class="as-cards-page">
     <div class="container as-cards-page-narrow">
         <div class="as-page-intro">
-            <span class="as-badge as-badge-blue">Aapla Suvidha Membership</span>
-            <h1>Aapla Suvidha Card Registration</h1>
-            <p>One Card, Multiple Benefits &bull; Valid for 1 Year after 30-Day Activation</p>
+            <span class="as-badge as-badge-blue">Aapla Suvidha Digital Membership</span>
+            <h1>Aapla Suvidha Membership Registration</h1>
+            <p>One Membership, Unlimited Discount Opportunities &bull; 365-Day Validity &bull; Not an Insurance Card</p>
         </div>
 
         <?php foreach ($flashes as $flash): ?>
@@ -114,51 +134,59 @@ require_once __DIR__ . '/../../includes/header.php';
         <div class="as-panel as-panel-accent">
             <form method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
                 <?php echo csrf_input(); ?>
+                <input type="hidden" name="card_type" id="selectedCardTypeInput" value="<?php echo e($cardParam); ?>">
 
                 <div class="as-form-section">
-                    <h2 class="as-section-heading"><span class="as-step-num">1</span> Choose Your Card Tier <span class="as-req">*</span></h2>
-                    <div class="as-tier-selector" role="radiogroup" aria-label="Card Tier">
-                        <label class="as-tier-option <?php echo $cardParam === 'health' ? 'is-selected' : ''; ?>" data-tier="health">
-                            <div class="as-tier-option-top">
-                                <span class="as-tier-option-name">
-                                    <input type="radio" name="card_type" value="health" <?php echo $cardParam === 'health' ? 'checked' : ''; ?>>
-                                    Health Card (H-Series)
-                                </span>
-                                <strong class="as-tier-option-price">&#8377;120</strong>
-                            </div>
-                            <p style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
-                                Discounts on clinics, medical stores, diagnostics, and hospitals.
-                            </p>
-                        </label>
-
-                        <label class="as-tier-option is-gold <?php echo $cardParam === 'gold' ? 'is-selected' : ''; ?>" data-tier="gold">
-                            <div class="as-tier-option-top">
-                                <span class="as-tier-option-name">
-                                    <input type="radio" name="card_type" value="gold" <?php echo $cardParam === 'gold' ? 'checked' : ''; ?>>
-                                    Gold Card (G-Series)
-                                </span>
-                                <strong class="as-tier-option-price">&#8377;200</strong>
-                            </div>
-                            <p style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
-                                All Health Card benefits plus discounts at general businesses.
-                            </p>
-                        </label>
+                    <h2 class="as-section-heading"><span class="as-step-num">1</span> Choose Your Membership Plan <span class="as-req">*</span></h2>
+                    <div class="as-tier-selector as-tier-selector--5" role="radiogroup" aria-label="Membership Plan">
+                        <?php foreach ($plans as $pKey => $plan): ?>
+                            <?php
+                            $isSelected = ($planParam === $pKey);
+                            $isGoldPlan = ($plan['card_type'] ?? 'health') === 'gold';
+                            $pPrice     = number_format((float) $plan['price'], 0);
+                            $pCats      = implode(', ', $plan['categories']);
+                            $pSeries    = (string) $plan['series'] . ($isGoldPlan ? ' (Healthcare + General)' : ' (Healthcare)');
+                            ?>
+                            <label class="as-tier-option <?php echo $isGoldPlan ? 'is-gold' : ''; ?> <?php echo $isSelected ? 'is-selected' : ''; ?>"
+                                   data-tier="<?php echo e($pKey); ?>"
+                                   data-plan-key="<?php echo e($pKey); ?>"
+                                   data-plan-name="<?php echo e((string) $plan['full_name']); ?>"
+                                   data-plan-price="<?php echo e($pPrice); ?>"
+                                   data-plan-series="<?php echo e($pSeries); ?>"
+                                   data-plan-categories="<?php echo e($pCats); ?>"
+                                   data-card-type="<?php echo e((string) $plan['card_type']); ?>">
+                                <div class="as-tier-option-top">
+                                    <span class="as-tier-option-name">
+                                        <input type="radio" name="plan_key" value="<?php echo e($pKey); ?>" <?php echo $isSelected ? 'checked' : ''; ?>>
+                                        <?php echo e((string) $plan['name']); ?>
+                                    </span>
+                                    <strong class="as-tier-option-price">&#8377;<?php echo e($pPrice); ?></strong>
+                                </div>
+                                <p class="as-tier-option-cats">
+                                    <?php echo e($pCats); ?>
+                                </p>
+                            </label>
+                        <?php endforeach; ?>
                     </div>
 
                     <div id="feeSummaryBox" class="as-fee-summary <?php echo $cardParam === 'gold' ? 'is-gold' : ''; ?>" aria-live="polite">
-                        <div>
-                            <div style="font-weight:800;font-size:15px;color:#13213F;" id="feePlanName">
-                                <?php echo $cardParam === 'gold' ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card'; ?>
+                        <div class="as-fee-summary-main">
+                            <div style="font-weight:800;font-size:15.5px;color:#13213F;" id="feePlanName">
+                                <?php echo e((string) $activePlan['full_name']); ?>
+                            </div>
+                            <div class="as-fee-summary-cats">
+                                <strong>Eligible Categories:</strong>
+                                <span id="feeCategories"><?php echo e($activeCats); ?></span>
                             </div>
                             <div class="as-fee-summary-meta">
-                                <span>Series: <strong id="feeSeries"><?php echo $cardParam === 'gold' ? 'G-Series (Healthcare + General)' : 'H-Series (Healthcare Only)'; ?></strong></span>
+                                <span>Series: <strong id="feeSeries"><?php echo e((string) $activePlan['series'] . ($cardParam === 'gold' ? ' (Healthcare + General)' : ' (Healthcare)')); ?></strong></span>
                                 <span>Activation: <strong>30 days after payment</strong></span>
-                                <span>Validity: <strong>1 Year</strong></span>
+                                <span>Validity: <strong>365 Days (Unlimited Usage)</strong></span>
                             </div>
                         </div>
-                        <div style="text-align:right;">
-                            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;">Total Fee</div>
-                            <div class="as-fee-summary-total" id="feeTotal"><?php echo $cardParam === 'gold' ? '&#8377;200' : '&#8377;120'; ?></div>
+                        <div class="as-fee-summary-right">
+                            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;">Final Payable Amount</div>
+                            <div class="as-fee-summary-total" id="feeTotal">&#8377;<?php echo e($activePrice); ?></div>
                         </div>
                     </div>
                 </div>
@@ -312,12 +340,13 @@ require_once __DIR__ . '/../../includes/header.php';
                     </h2>
                     <div class="as-terms-box">
                         <p style="margin:0 0 8px;">
-                            <strong>Important Terms:</strong> Discounts apply <strong>only at participating partner outlets displaying the Aapla Sarthi sticker</strong>,
+                            <strong>Important Terms:</strong> Aapla Suvidha is <strong>NOT AN INSURANCE CARD</strong>. Discounts apply
+                            <strong>only at participating partner outlets displaying the Aapla Sarthi sticker</strong>,
                             <strong>only to the named cardholder</strong> (non-transferable, valid ID proof may be required), and the card activates
                             <strong>after a 30-day pending period</strong> following verified payment.
                         </p>
                         <p style="margin:0;">
-                            Registration fees (Health Card &#8377;120 / Gold Card &#8377;200) are non-refundable and services are valid for 1 year from activation.
+                            Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.
                         </p>
                     </div>
 
@@ -328,9 +357,9 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-form-actions">
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
-                            Proceed to Payment (<?php echo $cardParam === 'gold' ? '&#8377;200' : '&#8377;120'; ?>)
+                            Proceed to Payment (&#8377;<?php echo e($activePrice); ?>)
                         </button>
-                        <a href="index.php" class="btn btn-outline">Back to Cards</a>
+                        <a href="index.php" class="btn btn-outline">Back to Plans</a>
                     </div>
                 </div>
             </form>
