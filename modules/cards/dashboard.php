@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/card_hooks.php';
+require_once __DIR__ . '/includes/card_pdf_helper.php';
 
 require_role(['member'], 'login.php');
 
@@ -39,17 +40,25 @@ $renewals = [];
 if ($member !== null) {
     $memberId = (int) $member['id'];
 
+    $extraPlanCols = '';
+    if (function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_registrations', 'plan_key')) {
+        $extraPlanCols .= ', mr.plan_key AS reg_plan_key';
+    }
+    if (function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_cards', 'plan_key')) {
+        $extraPlanCols .= ', mc.plan_key AS card_plan_key';
+    }
+
     $cardsStmt = $pdo->prepare(
-        'SELECT mc.id, mc.registration_id, mc.card_type, mc.card_number,
+        "SELECT mc.id, mc.registration_id, mc.card_type, mc.card_number,
                 mc.verification_token, mc.qr_code_path, mc.pdf_path,
                 mc.generation_status, mc.status AS card_status,
                 mc.registration_date, mc.payment_date, mc.activation_date,
                 mc.expiry_date, mc.generated_at,
-                mr.status AS registration_status, mr.amount
+                mr.status AS registration_status, mr.amount{$extraPlanCols}
          FROM member_cards mc
          INNER JOIN member_registrations mr ON mr.id = mc.registration_id
          WHERE mc.member_id = :member_id
-         ORDER BY mc.id DESC'
+         ORDER BY mc.id DESC"
     );
     $cardsStmt->execute([':member_id' => $memberId]);
     $cards = $cardsStmt->fetchAll() ?: [];
@@ -103,7 +112,7 @@ $fmtDate = static function (?string $dt): string {
             <div>
                 <span class="as-badge as-badge-blue">Member Portal</span>
                 <h1>Member Dashboard</h1>
-                <p>Manage your Aapla Suvidha Card, 30-day activation status, PDF download, and payments.</p>
+                <p>Manage your Aapla Suvidha membership, Front &amp; Back digital card, PDF download, and payments.</p>
             </div>
             <div class="as-dash-actions">
                 <a href="index.php" class="btn btn-primary">Apply for New Card</a>
@@ -194,20 +203,28 @@ $fmtDate = static function (?string $dt): string {
                         <h2>Digital Card Preview &amp; Lifecycle</h2>
 
                         <?php if ($cards === []): ?>
-                            <p style="color:#5A6478;margin:0 0 16px;">You have not applied for a Health or Gold card yet.</p>
+                            <p style="color:#5A6478;margin:0 0 16px;">You have not applied for an Aapla Suvidha membership card yet.</p>
                             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-                                <a href="index.php?card=health" class="btn btn-primary">Apply for Health Card (&#8377;120)</a>
-                                <a href="index.php?card=gold" class="btn btn-accent">Apply for Gold Card (&#8377;200)</a>
+                                <a href="index.php#plans-grid" class="btn btn-primary">Explore 5 Plans (From &#8377;50)</a>
+                                <a href="register.php?plan=gold" class="btn btn-accent">Apply for Gold Card (&#8377;299)</a>
                             </div>
                         <?php else: ?>
                             <?php
-                            $now   = new DateTimeImmutable('now');
-                            $today = new DateTimeImmutable('today');
+                            $now           = new DateTimeImmutable('now');
+                            $today         = new DateTimeImmutable('today');
+                            $supportNumber = cards_get_support_number($pdo);
                             ?>
                             <?php foreach ($cards as $card): ?>
                                 <?php
                                 $isGold       = $card['card_type'] === 'gold';
-                                $tierTitle    = $isGold ? 'Gold Card (₹200)' : 'Health Card (₹120)';
+                                $planDetails  = cards_resolve_card_plan_details($card, $pdo);
+                                $packageName  = (string) ($planDetails['name'] ?? ($isGold ? 'Aapla Suvidha Gold Card' : 'Basic Health'));
+                                $tierTitle    = $isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card';
+                                $planCats     = (array) ($planDetails['categories'] ?? []);
+                                $catSummary   = count($planCats) > 4
+                                    ? implode(', ', array_slice($planCats, 0, 4)) . ' +' . (count($planCats) - 4) . ' more'
+                                    : implode(', ', $planCats);
+                                $catFull      = implode(', ', $planCats);
                                 $regStatus    = (string) $card['registration_status'];
                                 $cardStatus   = (string) $card['card_status'];
                                 $paymentDate  = $card['payment_date'];
@@ -236,44 +253,94 @@ $fmtDate = static function (?string $dt): string {
                                 $waitPct      = max(5, min(100, (int) round(((30 - min(30, $daysToAct)) / 30) * 100)));
                                 ?>
                                 <div class="as-card-item <?php echo $isGold ? 'as-card-item--gold' : ''; ?>">
-                                    <div class="as-virtual-card <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
-                                        <div class="as-vc-top" style="flex-wrap:wrap;">
-                                            <div>
-                                                <div class="as-vc-brand">Aapla Sarthi &bull; Aapla Suvidha</div>
-                                                <div class="as-vc-tier"><?php echo $esc($tierTitle); ?></div>
+                                    <div class="as-vc-pair as-print-card-area">
+                                        <!-- CARD FRONT -->
+                                        <div class="as-virtual-card <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
+                                            <div class="as-vc-top" style="flex-wrap:wrap;">
+                                                <div>
+                                                    <div class="as-vc-brand">AAPLA SARTHI &bull; FRONT</div>
+                                                    <div class="as-vc-tier"><?php echo $esc($tierTitle); ?></div>
+                                                </div>
+                                                <?php if ($isUnpaid): ?>
+                                                    <span class="as-badge as-badge-blue">Pending Payment</span>
+                                                <?php elseif ($isWaiting30): ?>
+                                                    <span class="as-badge as-badge-amber">Upcoming Activation</span>
+                                                <?php elseif ($isExpired): ?>
+                                                    <span class="as-badge as-badge-red">Expired</span>
+                                                <?php elseif ($isActive): ?>
+                                                    <span class="as-badge as-badge-green">Active</span>
+                                                <?php elseif (in_array($cardStatus, ['blocked', 'cancelled'], true)): ?>
+                                                    <span class="as-badge as-badge-red">Suspended</span>
+                                                <?php else: ?>
+                                                    <span class="as-badge as-badge-red"><?php echo $esc(ucfirst($available && !$paid ? $regStatus : $cardStatus)); ?></span>
+                                                <?php endif; ?>
                                             </div>
-                                            <?php if ($isUnpaid): ?>
-                                                <span class="as-badge as-badge-blue">Pending Payment</span>
-                                            <?php elseif ($isWaiting30): ?>
-                                                <span class="as-badge as-badge-amber">Upcoming Activation</span>
-                                            <?php elseif ($isExpired): ?>
-                                                <span class="as-badge as-badge-red">Expired</span>
-                                            <?php elseif ($isActive): ?>
-                                                <span class="as-badge as-badge-green">Active</span>
-                                            <?php else: ?>
-                                                <span class="as-badge as-badge-red"><?php echo $esc(ucfirst($available && !$paid ? $regStatus : $cardStatus)); ?></span>
-                                            <?php endif; ?>
+
+                                            <div class="as-vc-front-identity">
+                                                <?php if ($hasPhotoFile): ?>
+                                                    <img class="as-vc-photo" src="<?php echo $esc($basePath . $photoClean); ?>" alt="<?php echo $esc($member['full_name']); ?>">
+                                                <?php else: ?>
+                                                    <div class="as-vc-photo as-vc-photo-fallback" aria-hidden="true"><?php echo $esc($initials); ?></div>
+                                                <?php endif; ?>
+                                                <div style="min-width:0;flex:1;">
+                                                    <div class="as-vc-number"><?php echo $esc($card['card_number']); ?></div>
+                                                    <div class="as-vc-package">Package: <strong><?php echo $esc($packageName); ?></strong></div>
+                                                </div>
+                                            </div>
+
+                                            <div class="as-vc-bottom">
+                                                <div>
+                                                    <span>Cardholder</span>
+                                                    <strong><?php echo $esc($member['full_name']); ?></strong>
+                                                </div>
+                                                <div>
+                                                    <span>Member ID</span>
+                                                    <strong><?php echo $esc($member['member_code']); ?></strong>
+                                                </div>
+                                                <div>
+                                                    <span>Issue Date</span>
+                                                    <strong><?php echo $esc($fmtDate($actDateStr ?: $paymentDate)); ?></strong>
+                                                </div>
+                                                <div>
+                                                    <span>Valid Till (365 Days)</span>
+                                                    <strong><?php echo $esc($fmtDate($expDateStr)); ?></strong>
+                                                </div>
+                                            </div>
+                                            <div class="as-vc-cats-summary">
+                                                <strong>Eligible:</strong> <?php echo $esc($catSummary); ?>
+                                            </div>
+                                            <div class="as-vc-not-insurance">NOT AN INSURANCE CARD</div>
                                         </div>
 
-                                        <div class="as-vc-number"><?php echo $esc($card['card_number']); ?></div>
+                                        <!-- CARD BACK -->
+                                        <div class="as-virtual-card as-virtual-card--back <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
+                                            <div class="as-vc-top" style="flex-wrap:wrap;">
+                                                <div>
+                                                    <div class="as-vc-brand">AAPLA SUVIDHA &bull; BACK</div>
+                                                    <div class="as-vc-tier"><?php echo $esc($packageName); ?></div>
+                                                </div>
+                                                <span class="as-badge as-badge-gold">365-Day Unlimited</span>
+                                            </div>
 
-                                        <div class="as-vc-bottom">
-                                            <div>
-                                                <span>Cardholder</span>
-                                                <strong><?php echo $esc($member['full_name']); ?></strong>
+                                            <div class="as-vc-back-list">
+                                                <div>
+                                                    <strong>Eligible Discount Categories</strong>
+                                                    <p><?php echo $esc($catFull); ?></p>
+                                                </div>
+                                                <div>
+                                                    <strong>Discount Usage Instructions</strong>
+                                                    <p>Show this card with Membership ID and photo at participating partner businesses. Unlimited usage during validity; no wallet balance or recharge required.</p>
+                                                </div>
+                                                <div>
+                                                    <strong>Offline Verification Instructions</strong>
+                                                    <p>During internet/power outage, partner may verify using Membership ID, photo, and the latest printed Offline Member Register.</p>
+                                                </div>
+                                                <div>
+                                                    <strong>Terms &amp; Support (<?php echo $esc($supportNumber); ?>)</strong>
+                                                    <p>Non-transferable; valid only at participating Aapla Sarthi sticker outlets.</p>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <span>Member Code</span>
-                                                <strong><?php echo $esc($member['member_code']); ?></strong>
-                                            </div>
-                                            <div>
-                                                <span>Registration Date</span>
-                                                <strong><?= $esc(paid_date($paymentDate ? $card['registration_date'] : null)) ?></strong>
-                                            </div>
-                                            <div>
-                                                <span>Validity Period</span>
-                                                <strong><?= $esc(paid_period($card)) ?></strong>
-                                            </div>
+                                            <div class="as-vc-not-insurance">NOT AN INSURANCE CARD</div>
                                         </div>
                                     </div>
 
@@ -354,7 +421,8 @@ $fmtDate = static function (?string $dt): string {
                                         <?php endif; ?>
 
                                         <?php if ($isActive): ?>
-                                            <a href="paid_card.php?card_id=<?= (int)$card['id'] ?>" class="btn btn-outline">View or print card</a>
+                                            <button type="button" class="btn btn-outline" onclick="window.print()">Print Card</button>
+                                            <a href="paid_card.php?card_id=<?= (int)$card['id'] ?>" class="btn btn-outline">Full Card View</a>
                                             <a href="<?= $esc(getCardPdfDownloadUrl((int)$card['id'])) ?>" class="btn btn-primary">
                                                 Download Digital Card PDF
                                             </a>

@@ -1942,3 +1942,134 @@
         text-align: left;
     }
 }
+
+
+/* ==========================================================================
+   Two-Sided Virtual Card (Dashboard Front & Back) & Print Styles
+   ========================================================================== */
+.as-vc-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+
+.as-vc-front-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.as-vc-photo {
+    width: 58px;
+    height: 70px;
+    border-radius: 10px;
+    object-fit: cover;
+    border: 2px solid rgba(255, 255, 255, 0.55);
+    flex-shrink: 0;
+}
+
+.as-vc-photo-fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    font-weight: 800;
+    font-size: 18px;
+}
+
+.as-vc-package {
+    font-size: 12.5px;
+    opacity: 0.95;
+    margin-top: 2px;
+}
+
+.as-vc-cats-summary {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.25);
+    font-size: 12px;
+    line-height: 1.4;
+    opacity: 0.95;
+}
+
+.as-virtual-card--gold .as-vc-cats-summary {
+    border-top-color: rgba(122, 82, 0, 0.25);
+}
+
+.as-vc-back-list {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.as-vc-back-list strong {
+    display: block;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    opacity: 0.9;
+}
+
+.as-vc-back-list p {
+    margin: 2px 0 0;
+    opacity: 0.95;
+}
+
+.as-vc-not-insurance {
+    margin-top: 10px;
+    background: #B91C1C;
+    color: #FFFFFF;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 6px 10px;
+    border-radius: 8px;
+}
+
+@media (max-width: 960px) {
+    .as-vc-pair {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media print {
+    header,
+    footer,
+    nav,
+    .as-dash-top,
+    .as-dash-grid > aside,
+    .as-dash-panel > h2,
+    .as-meta-grid,
+    .as-qr-box,
+    .as-wait-box,
+    .as-alert,
+    .as-card-item .btn,
+    .as-dash-panel:not(:first-child) {
+        display: none !important;
+    }
+    .as-cards-page,
+    .as-dash-panel,
+    .as-card-item {
+        background: #fff !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+    .as-dash-grid {
+        display: block !important;
+    }
+    .as-print-card-area {
+        grid-template-columns: 1fr 1fr !important;
+        gap: 12px !important;
+        break-inside: avoid;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}

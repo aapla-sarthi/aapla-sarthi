@@ -507,3 +507,51 @@ if (!function_exists('cards_get_area_partners')) {
         ];
     }
 }
+
+if (!function_exists('cards_get_support_number')) {
+    /**
+     * Resolve customer support phone number from config/app.php or website_settings,
+     * with a clean fallback.
+     */
+    function cards_get_support_number(?PDO $pdo = null): string
+    {
+        if (function_exists('app_config')) {
+            $cfgVal = trim((string) app_config('support_phone', ''));
+            if ($cfgVal !== '') {
+                return $cfgVal;
+            }
+        }
+        if (function_exists('env_value')) {
+            $envVal = trim((string) env_value('SUPPORT_PHONE', ''));
+            if ($envVal !== '') {
+                return $envVal;
+            }
+        }
+        if ($pdo instanceof PDO) {
+            foreach (['website_settings', 'settings'] as $tbl) {
+                try {
+                    $chk = $pdo->prepare('SHOW TABLES LIKE :tbl');
+                    $chk->execute([':tbl' => $tbl]);
+                    if ($chk->fetchColumn() === false) {
+                        continue;
+                    }
+                    $q = $pdo->prepare(
+                        "SELECT setting_value FROM `{$tbl}`
+                         WHERE setting_key IN ('support_phone','customer_support_number','contact_phone')
+                           AND setting_value IS NOT NULL AND setting_value <> ''
+                         LIMIT 1"
+                    );
+                    $q->execute();
+                    $val = trim((string) $q->fetchColumn());
+                    if ($val !== '') {
+                        return $val;
+                    }
+                } catch (Throwable $e) {
+                    // Safe fallback
+                }
+            }
+        }
+
+        return '+91 1800-000-0000';
+    }
+}

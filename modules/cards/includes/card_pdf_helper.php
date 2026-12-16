@@ -8,6 +8,9 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/plans.php';
+require_once __DIR__ . '/paid_dates.php';
+
 if (!function_exists('cards_ensure_dir')) {
     function cards_ensure_dir(string $dir): bool
     {
@@ -286,6 +289,102 @@ if (!function_exists('cards_build_single_page_pdf')) {
     }
 }
 
+if (!function_exists('cards_pdf_wrap_text')) {
+    /**
+     * Word-wrap text into lines of at most $maxChars characters for PDF output.
+     *
+     * @return array<int, string>
+     */
+    function cards_pdf_wrap_text(string $text, int $maxChars = 68): array
+    {
+        $clean = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        if ($clean === '') {
+            return [];
+        }
+        $wrapped = wordwrap($clean, $maxChars, "\n", true);
+        return explode("\n", $wrapped);
+    }
+}
+
+if (!function_exists('cards_build_multi_page_pdf')) {
+    /**
+     * Assemble a valid multi-page PDF 1.4 document with per-page embedded JPEG images.
+     *
+     * @param array<int, array{stream: string, images?: array<string, array{data: string, width: int, height: int}>}> $pages
+     */
+    function cards_build_multi_page_pdf(float $pageW, float $pageH, array $pages): string
+    {
+        $objects = [];
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+        $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+
+        $nextId = 5;
+        $pageRefs = [];
+
+        foreach ($pages as $page) {
+            $images = $page['images'] ?? [];
+            $stream = (string) ($page['stream'] ?? '');
+
+            $xObjectEntries = [];
+            foreach ($images as $name => $img) {
+                $imgId = $nextId++;
+                $len = strlen($img['data']);
+                $objects[$imgId] = sprintf(
+                    "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream",
+                    $img['width'],
+                    $img['height'],
+                    $len,
+                    $img['data']
+                );
+                $xObjectEntries[] = sprintf('/%s %d 0 R', $name, $imgId);
+            }
+
+            $xObjectDict = $xObjectEntries !== [] ? ' /XObject << ' . implode(' ', $xObjectEntries) . ' >>' : '';
+
+            $contentId = $nextId++;
+            $objects[$contentId] = sprintf(
+                "<< /Length %d >>\nstream\n%s\nendstream",
+                strlen($stream),
+                $stream
+            );
+
+            $pageId = $nextId++;
+            $objects[$pageId] = sprintf(
+                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>%s >> /Contents %d 0 R >>',
+                $pageW,
+                $pageH,
+                $xObjectDict,
+                $contentId
+            );
+            $pageRefs[] = $pageId . ' 0 R';
+        }
+
+        $objects[2] = sprintf('<< /Type /Pages /Kids [%s] /Count %d >>', implode(' ', $pageRefs), count($pageRefs));
+        ksort($objects);
+
+        $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+        $offsets = [0 => 0];
+        $maxId = max(array_keys($objects));
+
+        foreach ($objects as $id => $body) {
+            $offsets[$id] = strlen($pdf);
+            $pdf .= $id . " 0 obj\n" . $body . "\nendobj\n";
+        }
+
+        $xrefOffset = strlen($pdf);
+        $count = $maxId + 1;
+        $pdf .= "xref\n0 {$count}\n";
+        $pdf .= "0000000000 65535 f \n";
+        for ($i = 1; $i < $count; $i++) {
+            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i] ?? 0);
+        }
+
+        $pdf .= "trailer\n<< /Size {$count} /Root 1 0 R >>\nstartxref\n{$xrefOffset}\n%%EOF\n";
+        return $pdf;
+    }
+}
+
 if (!function_exists('cards_generate_awareness_pdf')) {
     /**
      * Generate the Free Health Awareness Card PDF and return its relative path.
@@ -362,14 +461,46 @@ if (!function_exists('cards_generate_awareness_pdf')) {
     }
 }
 
+if (!function_exists('cards_resolve_card_plan_details')) {
+    /**
+     * Resolve the Aapla Suvidha plan array for a card record.
+     *
+     * @return array<string, mixed>
+     */
+    function cards_resolve_card_plan_details(array $card, ?PDO $pdo = null): array
+    {
+        $plans = cards_get_plans($pdo);
+
+        $rawPlanKey = strtolower(trim((string) ($card['plan_key'] ?? ($card['reg_plan_key'] ?? ($card['card_plan_key'] ?? '')))));
+        if ($rawPlanKey !== '' && isset($plans[$rawPlanKey])) {
+            return $plans[$rawPlanKey];
+        }
+
+        $cardType = strtolower(trim((string) ($card['card_type'] ?? 'health')));
+        if (isset($card['amount']) && is_numeric($card['amount'])) {
+            $amtFormatted = number_format((float) $card['amount'], 2, '.', '');
+            foreach ($plans as $plan) {
+                if ($plan['card_type'] === $cardType && number_format((float) $plan['price'], 2, '.', '') === $amtFormatted) {
+                    return $plan;
+                }
+            }
+        }
+
+        $fallbackKey = cards_resolve_plan_key($cardType, $pdo);
+        return $plans[$fallbackKey];
+    }
+}
+
 if (!function_exists('cards_generate_paid_card_pdf')) {
     /**
-     * Generate the Paid Health / Gold Digital Card PDF with member photo and QR code.
+     * Generate the Two-Sided (Front & Back) Paid Aapla Suvidha Digital Card PDF
+     * with member photo, QR code, selected package, eligible categories,
+     * support details, offline verification rules, and "NOT AN INSURANCE CARD" notice.
      *
      * @param array<string, mixed> $card Combined member_cards + members row
      * @return array{pdf_path: ?string, qr_code_path: ?string}
      */
-    function cards_generate_paid_card_pdf(array $card): array
+    function cards_generate_paid_card_pdf(array $card, ?PDO $pdo = null): array
     {
         $relDir = 'assets/uploads/cards/paid';
         $absDir = PROJECT_ROOT . '/' . $relDir;
@@ -382,6 +513,15 @@ if (!function_exists('cards_generate_paid_card_pdf')) {
         $cardType   = strtolower((string) ($card['card_type'] ?? 'health'));
         $isGold     = ($cardType === 'gold');
 
+        $plan          = cards_resolve_card_plan_details($card, $pdo);
+        $packageName   = (string) ($plan['name'] ?? ($isGold ? 'Aapla Suvidha Gold Card' : 'Basic Health'));
+        $categories    = (array) ($plan['categories'] ?? []);
+        $catSummary    = count($categories) > 4
+            ? implode(', ', array_slice($categories, 0, 4)) . ' +' . (count($categories) - 4) . ' more'
+            : implode(', ', $categories);
+        $catFull       = implode(', ', $categories);
+        $supportNumber = cards_get_support_number($pdo);
+
         // 1. Generate QR Code linked to verification_token
         $token      = (string) ($card['verification_token'] ?? '');
         $appUrl     = rtrim((string) app_config('url', ''), '/');
@@ -391,91 +531,177 @@ if (!function_exists('cards_generate_paid_card_pdf')) {
 
         $qrRelPath = cards_generate_qr_image($verifyLink, $safeStem);
 
-        // 2. Prepare embedded images (Photo + QR)
-        $images = [];
+        // 2. Prepare embedded images (Optional Logo + Member Photo + QR)
+        $frontImages = [];
+
+        foreach (['assets/images/logo.png', 'assets/images/favicon.png'] as $logoRel) {
+            $logoAbs = PROJECT_ROOT . '/' . $logoRel;
+            $logoJpg = cards_image_to_jpeg_data($logoAbs);
+            if ($logoJpg !== null) {
+                $frontImages['ImLogo'] = $logoJpg;
+                break;
+            }
+        }
 
         $photoRel = ltrim((string) ($card['photograph_path'] ?? ''), '/');
         if ($photoRel !== '') {
             $photoAbs = PROJECT_ROOT . '/' . $photoRel;
             $photoJpg = cards_image_to_jpeg_data($photoAbs);
             if ($photoJpg !== null) {
-                $images['ImPhoto'] = $photoJpg;
+                $frontImages['ImPhoto'] = $photoJpg;
             }
         }
 
         if ($qrRelPath !== null) {
             $qrJpg = cards_image_to_jpeg_data(PROJECT_ROOT . '/' . $qrRelPath);
             if ($qrJpg !== null) {
-                $images['ImQr'] = $qrJpg;
+                $frontImages['ImQr'] = $qrJpg;
             }
         }
 
-        // 3. Build PDF layout (440 x 275 pt)
+        // 3. Build Two-Page PDF layout (440 x 275 pt each: Front & Back)
         $w = 440.0;
         $h = 275.0;
 
-        // Theme colors: Gold vs Health (Blue)
-        $headerRgb = $isGold ? '0.72 0.52 0.04' : '0.07 0.32 0.62';
-        $bgRgb     = $isGold ? '1.00 0.98 0.92' : '0.95 0.98 1.00';
-        $titleText = $isGold ? 'GOLD PRIVILEGE DIGITAL CARD' : 'HEALTH CARE DIGITAL CARD';
+        // Royal Blue #173A8A for Health, Rich Gold #B8860B for Gold, Bright Yellow #FFDF00 accent
+        $headerRgb = $isGold ? '0.62 0.43 0.02' : '0.09 0.23 0.54';
+        $accentRgb = '1.00 0.87 0.00';
+        $bgRgb     = $isGold ? '1.00 0.98 0.92' : '0.96 0.98 1.00';
+        $titleText = $isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card';
 
-        $stream  = "{$bgRgb} rg 0 0 440 275 re f\n";
-        $stream .= "{$headerRgb} rg 0 215 440 60 re f\n";
-        $stream .= "{$headerRgb} RG 1.8 w 6 6 428 263 re S\n";
+        $fullName   = trim((string) ($card['full_name'] ?? 'Member'));
+        $memberCode = (string) ($card['member_code'] ?? '-');
+        $issueDate  = paid_date($card['activation_date'] ?: ($card['payment_date'] ?: ($card['registration_date'] ?? null)));
+        $expiryDate = paid_date($card['expiry_date'] ?? null);
+        $initials   = strtoupper(substr($fullName, 0, 2) ?: 'AS');
 
-        // Header Text
-        $stream .= "1 1 1 rg\n";
-        $stream .= "BT /F2 16 Tf 20 247 Td (" . cards_pdf_escape('AAPLA SARTHI') . ") Tj ET\n";
-        $stream .= "BT /F1 10 Tf 20 228 Td (" . cards_pdf_escape($titleText) . ") Tj ET\n";
-        $stream .= "BT /F2 11 Tf 290 240 Td (" . cards_pdf_escape($cardNumber) . ") Tj ET\n";
+        // ---------- PAGE 1: CARD FRONT ----------
+        $front  = "{$bgRgb} rg 0 0 440 275 re f\n";
+        $front .= "{$headerRgb} rg 0 218 440 57 re f\n";
+        $front .= "{$accentRgb} rg 0 214 440 4 re f\n";
+        $front .= "{$headerRgb} RG 1.5 w 6 6 428 263 re S\n";
 
-        // Member Photo Box (Left)
-        $stream .= "0.85 0.88 0.92 RG 1 w 20 112 78 90 re S\n";
-        if (isset($images['ImPhoto'])) {
-            $stream .= "q 76 0 0 88 21 113 cm /ImPhoto Do Q\n";
+        $brandX = 18;
+        if (isset($frontImages['ImLogo'])) {
+            $front .= "q 26 0 0 26 16 234 cm /ImLogo Do Q\n";
+            $brandX = 48;
+        }
+
+        $front .= "1 1 1 rg\n";
+        $front .= "BT /F2 15 Tf {$brandX} 248 Td (" . cards_pdf_escape('AAPLA SARTHI') . ") Tj ET\n";
+        $front .= "BT /F1 9.5 Tf {$brandX} 231 Td (" . cards_pdf_escape($titleText) . ") Tj ET\n";
+        $front .= "{$accentRgb} rg\n";
+        $front .= "BT /F2 9.5 Tf 295 248 Td (" . cards_pdf_escape('ID: ' . $cardNumber) . ") Tj ET\n";
+        $front .= "BT /F1 8 Tf 295 232 Td (" . cards_pdf_escape('FRONT SIDE | 365 DAYS') . ") Tj ET\n";
+
+        // Member Photo Box (Left) with initials fallback
+        $front .= "0.82 0.86 0.92 RG 1 w 18 112 74 88 re S\n";
+        if (isset($frontImages['ImPhoto'])) {
+            $front .= "q 72 0 0 86 19 113 cm /ImPhoto Do Q\n";
         } else {
-            $stream .= "0.45 0.50 0.56 rg BT /F1 8 Tf 38 154 Td (NO PHOTO) Tj ET\n";
+            $front .= "0.91 0.94 0.98 rg 19 113 72 86 re f\n";
+            $front .= "0.09 0.23 0.54 rg BT /F2 18 Tf 42 150 Td (" . cards_pdf_escape($initials) . ") Tj ET\n";
         }
 
         // Member Details (Center)
-        $stream .= "0.10 0.14 0.20 rg\n";
-        $fullName   = (string) ($card['full_name'] ?? '-');
-        $memberCode = (string) ($card['member_code'] ?? '-');
-        $mobile     = (string) ($card['mobile'] ?? '-');
-        require_once __DIR__ . '/paid_dates.php';
-
-        $fields = [
-            ['Member Name:', substr($fullName, 0, 28)],
-            ['Member Code:', $memberCode],
-            ['Card Number:', $cardNumber],
-            ['Mobile:', $mobile],
-            ['Registration Date:', paid_date($card['registration_date'])],
-            ['Validity Period:', str_replace('–', '-', paid_period($card))],
+        $front .= "0.08 0.13 0.25 rg\n";
+        $frontFields = [
+            ['Member Name:', substr($fullName, 0, 26)],
+            ['Membership ID:', $cardNumber . ' (' . $memberCode . ')'],
+            ['Package:', $packageName],
+            ['Issue Date:', $issueDate],
+            ['Valid Till:', $expiryDate . ' (365 Days)'],
         ];
 
         $y = 190;
-        foreach ($fields as [$lbl, $val]) {
-            $stream .= "BT /F2 9 Tf 112 {$y} Td (" . cards_pdf_escape($lbl) . ") Tj ET\n";
-            $stream .= "BT /F1 9 Tf 193 {$y} Td (" . cards_pdf_escape($val) . ") Tj ET\n";
-            $y -= 18;
+        foreach ($frontFields as [$lbl, $val]) {
+            $front .= "BT /F2 8.5 Tf 102 {$y} Td (" . cards_pdf_escape($lbl) . ") Tj ET\n";
+            $front .= "BT /F1 8.5 Tf 176 {$y} Td (" . cards_pdf_escape($val) . ") Tj ET\n";
+            $y -= 17;
+        }
+
+        // Eligible Categories Summary (under fields)
+        $front .= "BT /F2 8 Tf 102 102 Td (" . cards_pdf_escape('Eligible Categories:') . ") Tj ET\n";
+        $catY = 91;
+        foreach (array_slice(cards_pdf_wrap_text($catSummary, 42), 0, 2) as $line) {
+            $front .= "BT /F1 7.8 Tf 102 {$catY} Td (" . cards_pdf_escape($line) . ") Tj ET\n";
+            $catY -= 10;
         }
 
         // QR Code Box (Right)
-        $stream .= "0.85 0.88 0.92 RG 1 w 332 108 88 88 re S\n";
-        if (isset($images['ImQr'])) {
-            $stream .= "q 84 0 0 84 334 110 cm /ImQr Do Q\n";
+        $front .= "0.82 0.86 0.92 RG 1 w 336 112 86 86 re S\n";
+        if (isset($frontImages['ImQr'])) {
+            $front .= "q 82 0 0 82 338 114 cm /ImQr Do Q\n";
         }
-        $stream .= "0.30 0.35 0.40 rg BT /F1 7 Tf 342 96 Td (SCAN TO VERIFY) Tj ET\n";
+        $front .= "0.25 0.32 0.42 rg BT /F1 7 Tf 346 101 Td (SCAN TO VERIFY) Tj ET\n";
 
-        // Status & Footer Strip
-        $stream .= "{$headerRgb} rg 6 6 428 24 re f\n";
-        $stream .= "1 1 1 rg\n";
-        $stream .= "BT /F1 8 Tf 20 15 Td (" . cards_pdf_escape('Status: ACTIVE | Token: ' . substr($token, 0, 16) . '...') . ") Tj ET\n";
+        // Front Footer Strip
+        $front .= "{$headerRgb} rg 6 6 428 24 re f\n";
+        $front .= "1 1 1 rg\n";
+        $front .= "BT /F2 8 Tf 16 14 Td (" . cards_pdf_escape('NOT AN INSURANCE CARD | Unlimited Discounts During 365-Day Validity') . ") Tj ET\n";
+
+        // ---------- PAGE 2: CARD BACK ----------
+        $back  = "{$bgRgb} rg 0 0 440 275 re f\n";
+        $back .= "{$headerRgb} rg 0 232 440 43 re f\n";
+        $back .= "{$accentRgb} rg 0 228 440 4 re f\n";
+        $back .= "{$headerRgb} RG 1.5 w 6 6 428 263 re S\n";
+
+        $back .= "1 1 1 rg\n";
+        $back .= "BT /F2 12 Tf 18 250 Td (" . cards_pdf_escape('AAPLA SUVIDHA - CARD BACK & USAGE TERMS') . ") Tj ET\n";
+        $back .= "{$accentRgb} rg\n";
+        $back .= "BT /F2 8.5 Tf 18 237 Td (" . cards_pdf_escape('Package: ' . $packageName . ' | ID: ' . $cardNumber) . ") Tj ET\n";
+
+        $by = 212;
+        $back .= "0.09 0.23 0.54 rg BT /F2 8.5 Tf 18 {$by} Td (" . cards_pdf_escape('Eligible Discount Categories:') . ") Tj ET\n";
+        $by -= 11;
+        $back .= "0.10 0.14 0.20 rg\n";
+        foreach (array_slice(cards_pdf_wrap_text($catFull, 78), 0, 3) as $line) {
+            $back .= "BT /F1 8 Tf 18 {$by} Td (" . cards_pdf_escape($line) . ") Tj ET\n";
+            $by -= 10;
+        }
+
+        $by -= 4;
+        $back .= "0.09 0.23 0.54 rg BT /F2 8.5 Tf 18 {$by} Td (" . cards_pdf_escape('Discount Usage Instructions:') . ") Tj ET\n";
+        $by -= 11;
+        $usageText = 'Show this card with Membership ID and photo at participating partner businesses. Unlimited usage during validity; no wallet balance or recharge required.';
+        $back .= "0.10 0.14 0.20 rg\n";
+        foreach (cards_pdf_wrap_text($usageText, 78) as $line) {
+            $back .= "BT /F1 8 Tf 18 {$by} Td (" . cards_pdf_escape($line) . ") Tj ET\n";
+            $by -= 10;
+        }
+
+        $by -= 4;
+        $back .= "0.09 0.23 0.54 rg BT /F2 8.5 Tf 18 {$by} Td (" . cards_pdf_escape('Offline Verification Instructions:') . ") Tj ET\n";
+        $by -= 11;
+        $offlineText = 'During internet/power outage, partner may verify using Membership ID, photo, and the latest printed Offline Member Register.';
+        $back .= "0.10 0.14 0.20 rg\n";
+        foreach (cards_pdf_wrap_text($offlineText, 78) as $line) {
+            $back .= "BT /F1 8 Tf 18 {$by} Td (" . cards_pdf_escape($line) . ") Tj ET\n";
+            $by -= 10;
+        }
+
+        $by -= 4;
+        $back .= "0.09 0.23 0.54 rg BT /F2 8.5 Tf 18 {$by} Td (" . cards_pdf_escape('Terms & Support:') . ") Tj ET\n";
+        $by -= 11;
+        $termsText = 'Non-transferable; valid only at Aapla Sarthi sticker outlets. Customer Support: ' . $supportNumber;
+        $back .= "0.10 0.14 0.20 rg\n";
+        foreach (cards_pdf_wrap_text($termsText, 78) as $line) {
+            $back .= "BT /F1 8 Tf 18 {$by} Td (" . cards_pdf_escape($line) . ") Tj ET\n";
+            $by -= 10;
+        }
+
+        // Prominent NOT AN INSURANCE CARD Banner on Back
+        $back .= "0.73 0.11 0.11 rg 14 12 412 22 re f\n";
+        $back .= "1 1 1 rg\n";
+        $back .= "BT /F2 10 Tf 138 19 Td (" . cards_pdf_escape('NOT AN INSURANCE CARD') . ") Tj ET\n";
 
         $pdfRelPath = $relDir . '/' . $safeStem . '.pdf';
         $pdfAbsPath = $absDir . '/' . $safeStem . '.pdf';
 
-        $pdfBytes = cards_build_single_page_pdf($w, $h, $stream, $images);
+        $pdfBytes = cards_build_multi_page_pdf($w, $h, [
+            ['stream' => $front, 'images' => $frontImages],
+            ['stream' => $back, 'images' => []],
+        ]);
         if (@file_put_contents($pdfAbsPath, $pdfBytes) === false) {
             return ['pdf_path' => null, 'qr_code_path' => $qrRelPath];
         }

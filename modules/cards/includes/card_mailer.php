@@ -165,3 +165,48 @@ if (!function_exists('cards_send_smtp_email_with_pdf')) {
         return $sent;
     }
 }
+
+if (!function_exists('cards_send_paid_membership_email')) {
+    /**
+     * Send the Aapla Suvidha Digital Membership confirmation email with the
+     * two-sided PDF card attachment, selected package name, 365-day validity,
+     * and "NOT AN INSURANCE CARD" notice.
+     */
+    function cards_send_paid_membership_email(array $card, ?string $pdfAbsolutePath = null, ?PDO $pdo = null): bool
+    {
+        $recipientEmail = trim((string) ($card['email'] ?? ''));
+        if ($recipientEmail === '') {
+            return false;
+        }
+
+        require_once __DIR__ . '/plans.php';
+        require_once __DIR__ . '/card_pdf_helper.php';
+
+        $plan        = cards_resolve_card_plan_details($card, $pdo);
+        $packageName = (string) ($plan['name'] ?? 'Aapla Suvidha Membership');
+        $fullName    = trim((string) ($card['full_name'] ?? 'Member'));
+        $cardNumber  = trim((string) ($card['card_number'] ?? ''));
+        $expiryDate  = !empty($card['expiry_date']) ? paid_date((string) $card['expiry_date']) : '365 days from activation';
+
+        $subject = 'Your Aapla Suvidha Digital Membership Card - ' . $packageName;
+        $body    = "Hello {$fullName},\n\n"
+            . "Welcome to Aapla Suvidha Digital Membership!\n\n"
+            . "Selected Package: {$packageName}\n"
+            . "Membership ID: {$cardNumber}\n"
+            . "Validity: 365 Days (Valid Till: {$expiryDate})\n\n"
+            . "How to Use: Show your digital card (Front & Back PDF attached) with Membership ID and photo at participating partner businesses for unlimited discount opportunities. No wallet balance or recharge is required.\n\n"
+            . "IMPORTANT: THIS IS NOT AN INSURANCE CARD.\n\n"
+            . "Warm regards,\nAapla Sarthi Team";
+
+        $attachName = ($cardNumber !== '' ? $cardNumber : 'Aapla-Suvidha-Card') . '.pdf';
+
+        return cards_send_smtp_email_with_pdf(
+            $recipientEmail,
+            $fullName,
+            $subject,
+            $body,
+            $pdfAbsolutePath,
+            $attachName
+        );
+    }
+}
