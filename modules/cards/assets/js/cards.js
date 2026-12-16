@@ -194,4 +194,33 @@
             tieupForm.reset();
         });
     }
+
+    // 7. Discount Visit Auto-Calculation (dashboard.php)
+    var discBill = document.getElementById('discBillAmount');
+    var discPct = document.getElementById('discPercent');
+    var discPrevAmt = document.getElementById('discPreviewAmount');
+    var discPrevPay = document.getElementById('discPreviewPayable');
+
+    function updateDiscountPreview() {
+        if (!discBill || !discPct || !discPrevAmt || !discPrevPay) {
+            return;
+        }
+        var bill = parseFloat(discBill.value);
+        var pct = parseFloat(discPct.value);
+        if (isNaN(bill) || bill < 0) { bill = 0; }
+        if (isNaN(pct) || pct < 0) { pct = 0; }
+        if (pct > 100) { pct = 100; }
+
+        var discAmt = Math.round(bill * (pct / 100) * 100) / 100;
+        var payable = Math.max(0, Math.round((bill - discAmt) * 100) / 100);
+
+        discPrevAmt.textContent = '₹' + discAmt.toFixed(2);
+        discPrevPay.textContent = '₹' + payable.toFixed(2);
+    }
+
+    if (discBill && discPct) {
+        discBill.addEventListener('input', updateDiscountPreview);
+        discPct.addEventListener('input', updateDiscountPreview);
+        updateDiscountPreview();
+    }
 })();

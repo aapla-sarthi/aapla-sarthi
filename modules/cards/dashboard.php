@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/card_hooks.php';
 require_once __DIR__ . '/includes/card_pdf_helper.php';
+require_once __DIR__ . '/includes/discount_transactions.php';
 
 require_role(['member'], 'login.php');
 
@@ -19,6 +20,14 @@ $userId   = (int) current_user_id();
 require_once __DIR__ . '/includes/card_payments.php';
 $pdo = cards_payment_db();
 cards_refresh_status($pdo, $userId);
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['discount_action'])) {
+    require_valid_csrf();
+    $res = cards_handle_member_discount_action($pdo, $userId, $_POST);
+    cards_set_flash($res['type'], $res['message']);
+    cards_redirect('dashboard.php#discount-transactions');
+}
+
 $flashes  = cards_take_flashes();
 
 $memberStmt = $pdo->prepare(
@@ -33,9 +42,11 @@ $memberStmt = $pdo->prepare(
 $memberStmt->execute([':user_id' => $userId]);
 $member = $memberStmt->fetch() ?: null;
 
-$cards    = [];
-$payments = [];
-$renewals = [];
+$cards                = [];
+$payments             = [];
+$renewals             = [];
+$discountTransactions = [];
+$discountTableReady   = cards_discount_table_available($pdo);
 
 if ($member !== null) {
     $memberId = (int) $member['id'];
@@ -88,6 +99,10 @@ if ($member !== null) {
     );
     $renStmt->execute([':member_id' => $memberId]);
     $renewals = $renStmt->fetchAll() ?: [];
+
+    $cardIds = array_map(static fn (array $c): int => (int) ($c['id'] ?? 0), $cards);
+    $memberCodes = !empty($member['member_code']) ? [(string) $member['member_code']] : [];
+    $discountTransactions = cards_get_member_discount_transactions($pdo, $userId, $cardIds, $memberCodes);
 }
 
 $basePath  = '../../';
@@ -512,10 +527,151 @@ $fmtDate = static function (?string $dt): string {
                             </div>
                         <?php endif; ?>
                     </section>
+                    <section id="discount-transactions" class="as-dash-panel">
+                        <div class="as-disc-head">
+                            <div>
+                                <h2>My Discount Transactions</h2>
+                                <p class="as-disc-sub">
+                                    Confirm partner-logged discounts, dispute mismatches, or record a discount visit (invoice upload is not compulsory).
+                                </p>
+                            </div>
+                        </div>
+
+                        <?php if (!$discountTableReady): ?>
+                            <div class="as-alert as-alert-info" role="status">
+                                <span class="as-alert-icon" aria-hidden="true">i</span>
+                                <div class="as-alert-body">
+                                    <strong>Waiting for Admin/DB discount table sync.</strong>
+                                    Partner discount entries and confirmations will appear here automatically once the shared discount table is synced.
+                                </div>
+                            </div>
+                        <?php endif; ?>
+
+                        <details class="as-disc-log-details">
+                            <summary class="btn btn-outline as-disc-toggle-btn">+ Record a Discount Visit</summary>
+                            <form method="post" action="dashboard.php#discount-transactions" class="as-disc-form" id="recordDiscountForm">
+                                <?php echo csrf_input(); ?>
+                                <input type="hidden" name="discount_action" value="log_visit">
+
+                                <div class="as-grid-2">
+                                    <div class="as-field">
+                                        <label class="as-label" for="discPartnerName">Partner / Business Name or Code <span class="as-req">*</span></label>
+                                        <input class="as-input" id="discPartnerName" name="partner_name" type="text" required maxlength="150" placeholder="e.g. City Diagnostics or ASP001">
+                                    </div>
+                                    <div class="as-field">
+                                        <label class="as-label" for="discVisitDate">Visit Date <span class="as-req">*</span></label>
+                                        <input class="as-input" id="discVisitDate" name="visit_date" type="date" required max="<?php echo $esc(date('Y-m-d')); ?>" value="<?php echo $esc(date('Y-m-d')); ?>">
+                                    </div>
+                                </div>
+
+                                <div class="as-grid-2">
+                                    <div class="as-field">
+                                        <label class="as-label" for="discBillAmount">Bill Amount (&#8377;) <span class="as-req">*</span></label>
+                                        <input class="as-input" id="discBillAmount" name="bill_amount" type="number" step="0.01" min="1" required placeholder="e.g. 1000">
+                                    </div>
+                                    <div class="as-field">
+                                        <label class="as-label" for="discPercent">Discount (%) <span class="as-req">*</span></label>
+                                        <input class="as-input" id="discPercent" name="discount_percent" type="number" step="0.01" min="0" max="100" required placeholder="e.g. 15">
+                                    </div>
+                                </div>
+
+                                <div class="as-disc-calc-preview" aria-live="polite">
+                                    <div>
+                                        <span>Discount Amount</span>
+                                        <strong id="discPreviewAmount">&#8377;0.00</strong>
+                                    </div>
+                                    <div>
+                                        <span>Final Payable Amount</span>
+                                        <strong id="discPreviewPayable">&#8377;0.00</strong>
+                                    </div>
+                                </div>
+
+                                <div class="as-field">
+                                    <label class="as-label" for="discInvoiceRef">Invoice / Reference No. (Optional — upload not compulsory)</label>
+                                    <input class="as-input" id="discInvoiceRef" name="invoice_number" type="text" maxlength="100" placeholder="Optional bill/receipt number">
+                                </div>
+
+                                <button type="submit" class="btn btn-primary">Submit Discount Entry</button>
+                            </form>
+                        </details>
+
+                        <?php if ($discountTransactions === []): ?>
+                            <p style="color:#5A6478;margin:14px 0 0;">No discount transactions recorded yet.</p>
+                        <?php else: ?>
+                            <div class="as-table-wrap" style="margin-top:16px;">
+                                <table class="as-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Txn ID</th>
+                                            <th>Partner</th>
+                                            <th>Date</th>
+                                            <th>Bill</th>
+                                            <th>Discount</th>
+                                            <th>Payable</th>
+                                            <th>Status</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($discountTransactions as $txn): ?>
+                                            <?php
+                                            $tStatus = (string) $txn['status'];
+                                            $tBadgeClass = match ($tStatus) {
+                                                'Confirmed'                   => 'as-badge-green',
+                                                'Member Confirmation Pending' => 'as-badge-amber',
+                                                'Partner Confirmation Pending'=> 'as-badge-blue',
+                                                'Disputed', 'Duplicate Flagged' => 'as-badge-red',
+                                                default                       => 'as-badge-blue',
+                                            };
+                                            ?>
+                                            <tr>
+                                                <td><code><?php echo $esc($txn['transaction_id']); ?></code></td>
+                                                <td><strong><?php echo $esc($txn['partner_name']); ?></strong></td>
+                                                <td><?php echo $esc($fmtDate($txn['date_time'])); ?></td>
+                                                <td>&#8377;<?php echo $esc(number_format((float) $txn['bill_amount'], 2)); ?></td>
+                                                <td>
+                                                    <?php echo $esc(number_format((float) $txn['discount_percent'], 1)); ?>%
+                                                    <small style="display:block;color:#5A6478;">(-&#8377;<?php echo $esc(number_format((float) $txn['discount_amount'], 2)); ?>)</small>
+                                                </td>
+                                                <td><strong>&#8377;<?php echo $esc(number_format((float) $txn['payable_amount'], 2)); ?></strong></td>
+                                                <td><span class="as-badge <?php echo $tBadgeClass; ?>"><?php echo $esc($tStatus); ?></span></td>
+                                                <td>
+                                                    <?php if (!empty($txn['can_confirm']) || !empty($txn['can_dispute'])): ?>
+                                                        <div class="as-disc-actions">
+                                                            <?php if (!empty($txn['can_confirm'])): ?>
+                                                                <form method="post" action="dashboard.php#discount-transactions" style="margin:0;">
+                                                                    <?php echo csrf_input(); ?>
+                                                                    <input type="hidden" name="discount_action" value="confirm">
+                                                                    <input type="hidden" name="transaction_id" value="<?php echo (int) $txn['id']; ?>">
+                                                                    <button type="submit" class="btn btn-primary btn-xs">Confirm</button>
+                                                                </form>
+                                                            <?php endif; ?>
+                                                            <?php if (!empty($txn['can_dispute'])): ?>
+                                                                <form method="post" action="dashboard.php#discount-transactions" class="as-disc-dispute-form" style="margin:0;">
+                                                                    <?php echo csrf_input(); ?>
+                                                                    <input type="hidden" name="discount_action" value="dispute">
+                                                                    <input type="hidden" name="transaction_id" value="<?php echo (int) $txn['id']; ?>">
+                                                                    <input type="hidden" name="dispute_reason" value="Amount or visit mismatch reported by member">
+                                                                    <button type="submit" class="btn btn-outline btn-xs">Dispute</button>
+                                                                </form>
+                                                            <?php endif; ?>
+                                                        </div>
+                                                    <?php else: ?>
+                                                        <span style="color:#5A6478;font-size:12.5px;">&mdash;</span>
+                                                    <?php endif; ?>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endif; ?>
+                    </section>
                 </div>
             </div>
         <?php endif; ?>
     </div>
 </section>
+<script src="assets/js/cards.js" defer></script>
 <?php
 require_once __DIR__ . '/../../includes/footer.php';
