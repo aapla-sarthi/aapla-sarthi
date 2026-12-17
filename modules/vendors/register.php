@@ -451,7 +451,7 @@ $hasAdSlider  = file_exists($adSliderFile);
 
                     <div class="vr-field">
                         <label for="email" class="vr-label">
-                            Email Address <span class="vr-muted">(Optional)</span>
+                            Email Address <span class="vr-req">*</span>
                         </label>
                         <input
                             type="email"
@@ -461,6 +461,7 @@ $hasAdSlider  = file_exists($adSliderFile);
                             value="<?= e((string) ($oldInput['email'] ?? '')) ?>"
                             placeholder="vendor@example.com"
                             maxlength="150"
+                            required
                         >
                         <div class="vr-error">Please enter a valid email address.</div>
                     </div>
