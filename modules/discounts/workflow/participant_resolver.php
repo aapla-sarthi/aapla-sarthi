@@ -46,14 +46,18 @@ function resolve_discount_participant(PDO $pdo): ?DiscountParticipant
 }
 
 /** Read-only Admin pages also recheck the active role, independent of stale session flags. */
-function discount_admin_authorised(PDO $pdo): bool
+function discount_admin_authorised(PDO $pdo, bool $lock = false): bool
 {
     if (!\has_role('admin') || ($account = \current_user_id()) === null) {
         return false;
     }
+    if ($lock && !$pdo->inTransaction()) {
+        throw new RuntimeException('Admin role locking needs a transaction.');
+    }
     $stmt = $pdo->prepare("SELECT u.id FROM users u
         JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-        WHERE u.id=CAST(:account AS UNSIGNED) AND u.status='active' AND r.name='admin' AND r.is_active=1");
+        WHERE u.id=CAST(:account AS UNSIGNED) AND u.status='active' AND r.name='admin' AND r.is_active=1"
+        . ($lock ? ' FOR UPDATE' : ''));
     if (!$stmt || !$stmt->execute(['account' => discount_id($account)])) {
         throw new RuntimeException('Admin validation unavailable.');
     }

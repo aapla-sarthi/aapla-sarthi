@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
+$loadReviewActions = true;
 require_once __DIR__ . '/workflow/admin_page.php';
+require_once __DIR__ . '/workflow/admin_action_forms.php';
 $comparisons = $records;
 $total = count($comparisons);
 $matched = count(array_filter($records, static fn(array $r) => $r['financial_comparison'] === 'matched'));
@@ -132,8 +134,19 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 <?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 
 <div class="notice">
-    Verification requires both submissions, matching financial amounts and a separate Admin decision. An Admin can reject or correct either recorded submission. Saving review actions is unavailable while approved storage is pending.
+    Verification requires both submissions, matching financial amounts and a separate Admin decision. An Admin can reject or correct either recorded submission.
+    <?php if ($reviewWriter === null || $reviewStorage === null): ?>
+        Saving review actions is unavailable while approved storage is pending.
+    <?php endif; ?>
 </div>
+<?php
+$reviewResult = $_SESSION['team_d_review_result'] ?? null;
+if (is_array($reviewResult) && ($reviewResult['account'] ?? null) === (string) current_user_id()
+    && ($reviewResult['reference'] ?? null) === $reference) {
+    unset($_SESSION['team_d_review_result']);
+    discount_admin_action_result($reviewResult['code'] ?? null);
+}
+?>
 
 <section class="stats">
     <div class="stat">
@@ -235,6 +248,8 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
                 </div>
 
             </div>
+
+            <?php if (isset($record['review_revision'])) { discount_admin_action_forms($record); } ?>
 
             <?php if (!$bothSubmitted): ?>
                 <div class="pending-note">

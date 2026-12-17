@@ -128,25 +128,6 @@ function discount_reminder_attempt_display(array $attempt): array
     return ['status'=>$status, 'date'=>date('d M Y H:i',$attempted)];
 }
 
-/** Compose the existing preview copy for the missing role. No addresses or delivery side effects. */
-function discount_reminder_draft(string $purchaseReference, string $recipientType): array
-{
-    $reference = discount_storage_reference($purchaseReference);
-    $role = match ($recipientType) {
-        'member' => 'Member',
-        'ASP' => 'ASP',
-        default => throw new \InvalidArgumentException('Unknown reminder recipient.'),
-    };
-    $subject = "Reminder – Pending Discount Submission ($reference)";
-    $greeting = "Dear $role,";
-    $message = "Our records indicate that the $role submission for purchase reference $reference is still pending.";
-    $request = $role === 'ASP'
-        ? 'Please submit the ASP bill and discount details so that the Admin can compare them with the Member submission.'
-        : 'Please submit your bill and discount details so that the Admin can compare them with the ASP submission.';
-    $body = implode("\n\n", [$greeting,$message,$request,"Thank you,\nAapla Sarthi Admin Team"]);
-    return compact('subject','greeting','message','request','body');
-}
-
 /** Collect attempts for both roles, including completed purchases. Never send or reserve from a GET. */
 function discount_reminder_rows(PDO $pdo, array $purchase, array $record, ?array $policy): array
 {
@@ -180,7 +161,8 @@ function discount_reminder_rows(PDO $pdo, array $purchase, array $record, ?array
 
 /** Shared repeatable, read-only snapshot. Do not retain a connection lock for the displayed page. */
 function discount_admin_data(PDO $pdo, int $page, string $reference, bool $reminders,
-    ?DiscountStorageEvidence $evidence, ?array $policy = null, bool $dashboard = false): array
+    ?DiscountStorageEvidence $evidence, ?array $policy = null, bool $dashboard = false,
+    ?DiscountAdminWriteEvidence $writer = null): array
 {
     if ($page < 1 || $page > 999999 || $pdo->inTransaction() ||
         $pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION ||
@@ -209,6 +191,9 @@ function discount_admin_data(PDO $pdo, int $page, string $reference, bool $remin
             }
             $purchase['reconciliation_required'] = $evidence?->reconciliationRequired($pdo, $purchase['purchase_id']);
             $record = discount_admin_record($purchase);
+            if ($reference !== '' && $evidence !== null && $writer !== null) {
+                $record['review_revision'] = discount_admin_revision($purchase, $writer->reviewVersion($pdo, $purchase['purchase_id']));
+            }
             $records[] = $record;
             if ($reminders) {
                 [$current, $events] = discount_reminder_rows($pdo, $purchase, $record, $policy);

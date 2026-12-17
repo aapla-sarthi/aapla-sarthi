@@ -99,7 +99,7 @@ Progress is `neither_submitted`, `asp_pending`, `member_pending` or `both_submit
 
 Only one pending side with a known missing participant and trusted clearance can qualify for reminders. Supply the entry's `created_at` and explicit initial delay, limit and any repeat delay. Null schedule means confirmed absence. A pending schedule with zero count and both timestamps explicitly null uses the same initial delay. A scheduled next time may defer delivery. Repeats require a rearmed pending row, valid last and next times and a positive repeat interval. Count successful occurrences separately from delivery attempts. Suppress completed, held, reviewed, malformed, exhausted and inactive states.
 
-Member 5 must reserve the purchase/recipient/occurrence key atomically, reread current state before dispatch, suppress stale events and reconcile uncertain deliveries before another send. A decision or event key cannot guarantee delivery. Never send mail inside the transaction. Keep organisation notifications separate from missing-party reminders.
+The server-only notification worker claims a purchase, recipient and occurrence key, checks the current purchase before dispatch, and records the outcome through `DiscountNotificationStore`. SMTP runs after the dispatch marker commits. Uncertain sends require reconciliation. The separate organisation notice uses a committed submission event captured with its receipt. The [integration guide](../INTEGRATION.md#notification-handoff) covers the pending provider and policy approvals.
 
 ## Integration contracts for Members 1–5
 
@@ -163,7 +163,7 @@ The entry contains `purchase_id`, `reference_id`, `form_token`, `invoice_number`
 
 **Available Admin read** — Member 3's `get_discount_review(PDO $pdo, string $purchaseReference): ?array` returns one fresh, authorised purchase snapshot after Team G's Admin access check. Include both `member_entry` and `asp_entry` with their receipt references, amounts, timestamps and review states. Use explicit `null` for an absent entry. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop.
 
-Use `determine_submission_status()`, `discount_purchase_review_policy()` and `missing_submission()` to present submission progress, amounts and the recorded review separately. The review planner prepares intent without changing transaction state.
+Use `determine_submission_status()`, `discount_purchase_review_policy()` and `missing_submission()` to present submission progress, amounts and the recorded review separately. The review planner prepares intent without changing transaction state. The Admin POST action rechecks the Admin and purchase under lock, then commits the approved action and audit together when the write provider is available.
 
 **Existing reminder decision** — `evaluate_discount_reminder(array $purchase, ?array $schedule, int $now, int $initialDelay, int $maxReminders, ?int $repeatDelay = null): array`.
 

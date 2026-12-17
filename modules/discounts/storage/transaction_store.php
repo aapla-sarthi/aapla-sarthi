@@ -11,6 +11,7 @@ use Throwable;
 
 require_once __DIR__ . '/../workflow/submission.php';
 require_once __DIR__ . '/purchase_rows.php';
+require_once __DIR__ . '/../workflow/notification_contracts.php';
 
 /** Team G's approved storage for evidence absent from the shared schema. Use only the supplied PDO. */
 interface DiscountStorageEvidence
@@ -54,6 +55,7 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
     public function __construct(
         private readonly PDO $pdo,
         private readonly DiscountStorageEvidence $evidence,
+        private readonly ?DiscountSubmissionEvents $submissionEvents = null,
     ) {
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql'
             || $pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION
@@ -202,10 +204,7 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
         $pdo = $this->requireToken();
         $this->requirePurchaseScope($reference);
         // Lock the parent first. Cooperating Admin and reminder writes must use the same order.
-        $parent = discount_storage_query($pdo, <<<'SQL'
-            SELECT purchase_reference FROM discount_purchases WHERE purchase_reference = :reference FOR UPDATE
-            SQL, ['reference' => discount_storage_reference($reference)])->fetchColumn();
-        if ($parent !== $reference) {
+        if (!discount_lock_purchase_parent($pdo, $reference)) {
             return null;
         }
         $purchase = discount_purchase_rows($pdo, $reference, true);
@@ -272,6 +271,9 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
                 throw new RuntimeException('Stored discount context differs from the validated context.');
             }
         }
+        $this->submissionEvents?->capture($pdo, new DiscountSubmissionEvent(
+            $purchase['purchase_id'], $id, $receipt->purchaseReference, $receipt->submissionReference, $mode,
+        ));
         $this->purchase[$slot] = $actual;
         return discount_canonical_amounts($actual) + array_intersect_key($storedContext, $context);
     }

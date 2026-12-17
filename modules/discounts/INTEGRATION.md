@@ -2,7 +2,7 @@
 
 17 December 2026 · Team D branch integration based on `57194fb` · PHP 8.2+, 64-bit
 
-**Branch status** — Entry, receipt, history and Admin screens, decision logic, and isolated tests are integrated. Participant writes require approved identity, eligibility and storage providers. Admin changes and automatic email delivery remain pending. Live database, concurrent writes and email delivery need separate verification.
+**Integration status** — Entry, receipt, history and Admin views are integrated. Team D has implemented the authenticated Admin action path, missing-party worker and separate organisation submission notice behind explicit provider gates. Live shared database, audit, concurrent writes and email delivery still need integration and verification.
 
 ## What each teammate can use
 
@@ -12,7 +12,7 @@
 | Member 2 | The original validation library and Member 6 adapter run on the store transaction. The resolver cross-checks the selected H/G card and ASP. | Authoritative package, service and approved offer evidence. Confirm the refusal policy. |
 | Member 3 | PDO purchase and role writes, locks, pending selector, review, histories and reminder reads. The Admin list now projects names, slot owners and separate invoices. | Implement durable evidence on an approved migration and verify it under contention. |
 | Member 4 | Role-scoped history, search, filters, pagination, own receipt and verified-only totals. | Connect the approved reconciliation hold source when Team G provides it. |
-| Member 5 | Admin comparison and discrepancies, review decisions, reminder eligibility display, a shared preview/copy draft and attempt history. | Implement the authenticated review writer and automated reminder worker once shared contracts are approved. The separate submission notification is pending. |
+| Member 5 | Original Admin pages, comparison, discrepancy and notification views, plus the authenticated Admin action, reminder worker and organisation submission notice integration. | Supply shared audit/effective-correction and notification storage, recipient sources and approved policy. Verify in a live test environment. |
 | Member 6 | Request boundary, session grants, participant resolution, form and controller integration, Admin read model and isolated integration tests. | Connect approved providers and coordinate live verification. |
 
 All workflow examples use `AaplaSarthi\Discounts`. The progress and missing-party helpers are global. See [workflow details](workflow/README.md), [storage handoff](workflow/MEMBER6_TO_MEMBER3_HANDOFF.md) and [Admin handoff](workflow/MEMBER6_TO_MEMBER5_HANDOFF.md).
@@ -63,21 +63,28 @@ The result uses a 303 redirect to `entry_result.php` with an opaque, session-bou
 
 ## Notification handoff
 
-The Admin notification screen identifies which party is missing, reads schedules and attempts, and shows or copies the same plain-text draft when the server can confirm reminder eligibility. Draft generation uses only the purchase reference and missing role. It has no delivery step.
+The CLI worker at [notification_worker.php](notification_worker.php) handles two independent events. Its production factory returns null until the approved provider bundle is available. Admin notification GETs continue to show eligible drafts and history without attempting delivery.
 
-Member 5 still needs to implement a server-only reminder worker and the separate notification for a committed discount submission. The worker must recheck the missing role before dispatch, treat uncertain delivery as requiring reconciliation, and record the outcome through Member 3’s approved reservation and attempt interfaces. Team D needs the organisation’s approved trigger and recipient for the submission notification, separately from reminders to a missing Member or ASP.
+| Event | Source and destination | Deduplication |
+|---|---|---|
+| Missing-party reminder | An open purchase with one linked pending submission and explicit clearance. The worker resolves the missing Member or ASP by that profile's exact ID. | One stable key per purchase, missing role and successful reminder occurrence. A retry keeps the original key and uses a new attempt number. |
+| Organisation submission notice | The participant transaction records a `DiscountSubmissionEvent` through `DiscountSubmissionEvents::capture()` on the same PDO as the accepted submission and receipt. A committed-event reader must supply it to the worker. Delivery targets the configured organisation mailbox. | `DiscountSubmissionNoticePolicy` requires an approved trigger and an explicit choice of a per-submission or per-purchase key. Replay returns the original receipt without creating a new event. |
 
-Shared dependencies include approved timing and retry policy, trusted addresses, durable reservation and attempt writes, approved templates and a capture-only test transport and scheduler. The shared `discount_entry` template describes a recorded submission. There is no shared missing-party reminder template at the reviewed revision.
+Both messages use plaintext. Reminders contain the purchase reference and missing party. Organisation notices contain the purchase reference and, if the approved scope is per submission, the submitting role and its own receipt. They contain no financial amounts, invoice details or other party's receipt. `SharedDiscountMailTransport` reuses `config/mail.php` and bundled PHPMailer. The shared discount-entry template addresses participants and contains amounts, so the organisation notice uses its own minimal message.
+
+The worker reads candidates, claims the event through `DiscountNotificationStore::reserve()`, then uses `startDispatch()` to recheck the same purchase under the parent lock. The store records the dispatch marker before returning the message. SMTP runs outside the database transaction. Arrival of the other submission before this final locked check suppresses a reminder. A submission that commits after dispatch starts can race with SMTP acceptance. Keep any started attempt and reconcile its outcome. `finish()` records sent, definitely unsent or uncertain outcomes. Only a definitely unsent attempt can use an explicitly approved future retry time. Do not reuse a started or ambiguous claim after a crash or lease expiry. A transport-accepted send is recorded as sent, with inbox delivery still unverified.
+
+The shared schedule and history readers remain usable for existing rows. The write provider must add durable unique event keys, ownership/reservations, a started marker, an uncertainty state, retry times and an accepted-submission outbox. It must keep history ordered for each schedule and map definitely unsent or uncertain attempts accurately for the Admin view. `dueReminderReferences()` must also find eligible purchases before their first schedule row exists. A due retry must still be selectable and yield the same reminder occurrence until a send succeeds. Neither a failed send nor a deferral advances the success counter. Reservation and schedule changes must coexist with Team D's purchase lock. Before enabling the participant composer, wire `DiscountDependencies::$submissionEvents` alongside the receipt provider if the organisation notification is required for that rollout.
 
 ## Team G’s confirmed Admin and reporting rules
 
-Verification requires both linked submissions and matching financial amounts. Matching alone leaves both submissions pending. An explicit Admin verification decision covers both receipts. A missing or mismatching side cannot be verified. A previously rejected submission needs the approved review policy before further verification.
+Verification requires both linked submissions and matching amounts. Matching alone leaves verification pending. Explicit Admin verification writes both receipts together only when the purchase is eligible. An Admin may reject or make a financial correction to an individual recorded submission, including a one-sided purchase. Reports continue to count a purchase exactly once after explicit paired verification.
 
-An Admin may reject or correct a single recorded submission, including the only submission on a purchase. `discount_plan_admin_review()` produces a review intent only. A correction candidate preserves the targeted receipt and its current snapshot, records the requesting Admin and audit reason in the intent, and calculates proposed amounts with Member 2’s calculator. It creates no approval or status change.
+The comparison screen offers the forms for an exact purchase when the approved Admin writer and storage providers are available. `admin_action.php` handles POST with shared Admin authentication and CSRF. `discount_apply_admin_action()` locks the purchase, rereads the active Admin role and current purchase, checks the durable review version, validates the action and checks effective values after writing. The whole operation and its audit entry share one PDO transaction. A correction recalculates bill-derived amounts with Member 2’s calculator and preserves the first accepted version. It keeps a rejected submission rejected. Previously verified amounts cannot transfer their verification to newly corrected amounts. Corrections that leave amounts unchanged create no write.
 
-The Team D Admin pages remain read-only. Team G must align the shared writer, preserve originals and provide a durable audit trail for each correction. A writer must reauthorise the Admin, lock and re-read the purchase and target, and save the change and required audit evidence together. Correction approval, rejected-entry resubmission and audit storage remain pending. An unchanged financial correction creates no write intent.
+`PdoDiscountAdminActionStore` uses the existing status and verifier columns for verification and rejection. `DiscountAdminWriteEvidence` must supply a durable per-purchase review version, original lookup/preservation, effective correction persistence and structured audit append. It receives only the targeted intent and trusted snapshot, must use the supplied transaction, and must expose the corrected effective values to the same Team D read paths. Its revision must advance on every audit append. If a first accepted version cannot be recovered from authoritative data, the correction must fail. Preserve receipt context and private form evidence independently. Shared audit storage must be approved for exact actor ID, reason, targeted receipts, action time and before/after plus original data. Retention, correction approval and rejected-entry resubmission policies remain open.
 
-The fetched main snapshot `2098566` incorporates `d989a94`, which blocks one-sided verification in shared Admin. Its rejection still updates both rows, and its correction updates the existing row and audits separately. Its report projection also needs alignment for mismatched or held rows. The shared schema has the purchase, role slots, reminder schedule and attempt tables. It still needs the approved durable digest, retained originals, reconciliation and reservation contracts. The final migration and the service and offer sources need to be verified together.
+The fetched `origin/main` snapshot `9d28052` has purchase, role-slot, reminder schedule/attempt and audit tables. The reminder attempt enum has only sent and failed, and the shared tree has no approved dispatch reservation/outbox or verified email directory. The shared audit helper supplies a generic details record and returns false on failure. Shared Admin requires linked matching submissions to verify, still applies a group rejection and uses a separate audit call for correction. Team G must align those paths to participate in the same locking, revisions, structured audit and reporting rules. The shared login identifier, participant receipt evidence, reconciliation and eligibility providers remain external dependencies.
 
 ## Decisions required before activation
 
@@ -87,7 +94,7 @@ The fetched main snapshot `2098566` incorporates `d989a94`, which blocks one-sid
 | Teams B, C and G with Member 2 | Confirm working Member and ASP logins on this branch, role mappings, H/G card selection, card payment and activation date boundaries, package/category/service/offer sources, required fields and lookup date for late submissions. |
 | Client or coordinator with Team G | Confirm out-of-offer refusal versus recording a discrepancy, selection and share format, independently initiated records for the same sale, manual holds, resolution authority, audit and late entry policy. Member 2 currently refuses out-of-offer values. |
 | Team G Admin, Members 4 and 5 | Align the shared Admin writer with the confirmed rules. Confirm locks, correction and rejection storage, access to original records and audit history, how previous verification is handled after changes, and pending-party handling after a rejection or correction. |
-| Team G and Member 5 | Approve automatic missing-party email timing, repeat limit, rearming, recipients, template, worker, transactional reservation, durable attempts, idempotency and uncertain delivery handling. Agree a capture-only test destination. |
+| Team G and Member 5 | Approve the missing-party schedule and retry limits, organisation notice scope, trigger and mailbox, and address authority for both roles. Supply atomic reservation, dispatch and outcome persistence, an approved scheduler and capture-only test transport. |
 | User and environment owner | Confirm isolated instance, approved schema version, scoped grants, authorised test accounts, backup, permitted writes and cleanup. Obtain explicit approval before starting any service or accessing a database. |
 
 ## Isolated checks
@@ -113,12 +120,16 @@ Get-ChildItem -LiteralPath $module -File -Recurse -Filter '*.php' | ForEach-Obje
     if ($LASTEXITCODE -ne 0) { throw 'Syntax failure' }
 }
 $tests = Join-Path $module 'tests'
-foreach ($suite in @('member2_validation_test','member2_eligibility_test','member2_submission_eligibility_test','member2_wrapper_test','member2_purchase_validation_test','integration/run','member3_storage_test','member4_run_tests','integration/sprint','integration/hardening','integration/admin_rules')) {
+foreach ($suite in @('member2_validation_test','member2_eligibility_test','member2_submission_eligibility_test','member2_wrapper_test','member2_purchase_validation_test','integration/run','member3_storage_test','member4_run_tests','integration/sprint','integration/hardening','integration/admin_rules','integration/member5_notifications','integration/member5_admin')) {
     & $php -n (Join-Path $tests "$suite.php")
     if ($LASTEXITCODE -ne 0) { throw $suite }
 }
 & $php -n (Join-Path $tests 'integration/admin_rules.php') post
 if ($LASTEXITCODE -ne 0) { throw 'Admin write gate failed' }
+foreach ($case in @('get','member','asp','csrf','oversize','disabled')) {
+    & $php -n (Join-Path $tests 'integration/member5_boundary.php') $case
+    if ($LASTEXITCODE -ne 0) { throw $case }
+}
 foreach ($case in @('method','wrong_role','csrf','revoked','expired','clarify','closed','asp','oversized_body','oversized_field','grant_closed','grant_wrong_fields','prior_login_grant')) {
     & $php -n (Join-Path $tests 'integration/sprint_endpoint.php') $case
     if ($LASTEXITCODE -ne 0) { throw $case }

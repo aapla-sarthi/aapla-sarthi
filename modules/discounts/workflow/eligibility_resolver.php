@@ -71,6 +71,7 @@ final readonly class DiscountDependencies
     public function __construct(
         public ?DiscountStorageEvidence $evidence = null,
         public ?Closure $facts = null,
+        public ?DiscountSubmissionEvents $submissionEvents = null,
     ) {}
 
     public function ready(): bool
@@ -86,7 +87,7 @@ final readonly class DiscountDependencies
         $resolver = new TrustedDiscountEligibility($this->facts);
         return [
             new Member2DiscountValidator($resolver(...)),
-            new PdoDiscountTransactionStore($pdo, $this->evidence),
+            new PdoDiscountTransactionStore($pdo, $this->evidence, $this->submissionEvents),
         ];
     }
 }

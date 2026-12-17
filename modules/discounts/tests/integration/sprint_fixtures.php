@@ -66,6 +66,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
     public bool $active = true, $lost = false, $badReadback = false, $hold = false, $noFacts = false;
     public string $card = 'H-123', $cardType = 'health', $verifiedCard = 'H-123';
     public array $schedules = [], $attempts = [];
+    public array $noticeEvents = [], $adminAudit = [], $adminOriginals = [];
     private ?array $before = null;
     private string $last = '0';
     public function __construct() { self::$db = $this; }
@@ -82,7 +83,8 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
         if ($this->inTransaction()) throw new LogicException('Nested transaction');
         if ($this->beginFails) return false;
         $this->events[] = 'begin';
-        $this->before = [$this->purchases, $this->entries, $this->receipts, $this->context];
+        $this->before = [$this->purchases, $this->entries, $this->receipts, $this->context,
+            $this->noticeEvents, $this->adminAudit, $this->adminOriginals];
         return true;
     }
     public function commit(): bool
@@ -98,7 +100,8 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
     public function rollBack(): bool
     {
         $this->events[] = 'rollback';
-        [$this->purchases, $this->entries, $this->receipts, $this->context] = $this->before;
+        [$this->purchases, $this->entries, $this->receipts, $this->context,
+            $this->noticeEvents, $this->adminAudit, $this->adminOriginals] = $this->before;
         $this->before = null;
         return !$this->rollbackUnknown;
     }
@@ -178,6 +181,17 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
             $this->entries[$this->last] = $args + [
                 'id'=>$this->last,'created_at'=>1000,'verified_at'=>null,'verified_by'=>null,
             ];
+            return [];
+        }
+        if (str_starts_with($sql, 'UPDATE discount_transactions')) {
+            if (!$this->inTransaction()) throw new LogicException('Admin write outside transaction');
+            $entry = $this->entries[$args['id']] ?? null;
+            if ($entry !== null && $entry['purchase_id'] === $args['purchase'] && $entry['reference_id'] === $args['receipt']
+                && $entry['entry_mode'] === $args['role'] && $entry['status'] === $args['prior']) {
+                $this->entries[$args['id']] = array_replace($entry, [
+                    'status'=>$args['status'], 'verified_at'=>$args['verified'], 'verified_by'=>$args['verifier'],
+                ]);
+            }
             return [];
         }
         if (str_contains($sql, 'WHERE dt.id = CAST')) {

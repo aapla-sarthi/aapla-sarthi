@@ -2,7 +2,7 @@
 
 **Aapla Sarthi · Team D · updated 16 December 2026**
 
-The two-column review screen, missing-party indicator, attempt history and reminder draft are integrated. The same draft supplies the preview and copy action. Admin writes, reminder reservation and delivery still require the approved integration. See the [branch integration guide](../INTEGRATION.md).
+The two-column review screen, missing-party indicator, attempt history and reminder draft are integrated. The same draft supplies the preview and copy action. The Admin action path and notification worker have isolated tests. Live writes and delivery require approved shared providers. See the [branch integration guide](../INTEGRATION.md).
 
 ## Access and setup
 
@@ -138,30 +138,29 @@ The result contains `eligible: bool`, `reason: string`, `recipient_type: ?string
 
 An initial pending row can have integer count zero and both timestamps explicitly null. A repeat needs a rearmed pending row with valid last and next times. A decision alone sends nothing.
 
-## 6. Reminder history — Implemented reads and proposed writes
+## 6. Reminder and submission notification history
 
-Load `modules/discounts/storage/reminders.php`. The first two functions exist and have isolated tests. Reservation and recording are proposals pending Team G and Member 3. Use `D` as above.
+The Admin read APIs in `modules/discounts/storage/reminders.php` are implemented and tested with isolated storage.
 
 | Signature | Result |
 |---|---|
-| `get_discount_reminder_schedule(PDO $pdo, string $purchaseId, string $recipientType): ?array` | Section 5 fields plus `reminder_id` for `member` or `ASP`, or null for confirmed absence |
+| `get_discount_reminder_schedule(PDO $pdo, string $purchaseId, string $recipientType): ?array` | Section 5 fields plus `reminder_id`, or null for confirmed absence |
 | `list_discount_reminder_attempts(PDO $pdo, string $reminderId): array` | Rows with `attempt_number`, `attempt_status`, `attempted_at` and nullable `sent_at`. Empty means none |
-| `reserve_discount_reminder(string $purchaseId, string $recipientType, string $eventKey): ?string` | Atomic reservation ID, or null if stale or claimed |
-| `record_discount_reminder_attempt(string $reservationId, string $outcome, int $attemptedAt, ?int $sentAt): bool` | True after saving a confirmed `sent` or `failed` outcome and schedule update |
 
 ```php
-// Available reads with authorised PDO
-// $s = D\get_discount_reminder_schedule($pdo, '42', 'ASP');
-// if ($s !== null) {
-//     $history = D\list_discount_reminder_attempts($pdo, (string) $s['reminder_id']);
-// }
-// Proposed writes only, after a fresh eligible decision
-// $claim = D\reserve_discount_reminder('42', 'ASP', $first['event_key']);
-// if ($claim === null) { return; }
-// After rechecking and confirming delivery:
-// $saved = D\record_discount_reminder_attempt($claim, 'sent', 1060, 1061);
+$schedule = D\get_discount_reminder_schedule($pdo, $purchaseId, 'ASP');
+$history = $schedule === null ? [] : D\list_discount_reminder_attempts($pdo, $schedule['reminder_id']);
 ```
 
-The shared schema includes schedule and attempt tables. Member 3 and Team G still own the durable reservation and attempt contract. Member 5 still needs the server-only worker that rechecks the missing role, resolves the recipient through the approved account source, hands the draft to the approved mail transport and records the result. Keep the separate submission notification on its own committed trigger. A status without a consistent sent timestamp appears as unconfirmed.
+Use only an authorised connection. A storage exception and a confirmed missing record have different meanings. Preserve history after both parties submit. A sent record without a consistent sent timestamp appears unconfirmed.
 
-**Test now** with both submission orders, neither, both, mismatches, holds, reviewed entries, timing boundaries and an entry arriving during queueing. Live Admin, database and delivery tests remain pending.
+The worker in `workflow/notification_worker.php` is implemented and isolated-tested against the `DiscountNotificationStore` interface in `workflow/notification_contracts.php`. The concrete durable provider still requires Team G and Member 3. Implement these boundaries rather than calling a send function from the Admin GET.
+
+| Provider method | Contract |
+|---|---|
+| `reserve(DiscountNotificationEvent $event, int $now): ?DiscountNotificationClaim` | Atomically claim the event key. Return null for a duplicate, completed, busy or otherwise unclaimable event. |
+| `startDispatch(DiscountNotificationClaim $claim, int $now, Closure $message): DiscountMailMessage\|DiscountNotificationPreparation\|null` | Lock the purchase, recheck, and save the started marker before returning a ready message. Null suppresses a stale event. Deferred releases it for reevaluation. |
+| `finish(DiscountNotificationClaim $claim, DiscountMailOutcome $outcome, int $at, ?int $retryAt, ?int $nextReminderAt): void` | Commit the attempt outcome and schedule together. Only confirmed non-delivery can be retried under approved policy. |
+| `DiscountSubmissionEvents::capture(PDO $pdo, DiscountSubmissionEvent $event): void` | Save one event per newly accepted receipt within its transaction. The notice worker reads committed events and sends to the configured organisation mailbox under the approved scope and trigger. |
+
+The shared Admin comparison and notification views retain the original drafts and layout. `admin_action.php` adds the Admin-only POST for exact purchase reviews when providers are configured. `DiscountAdminWriteEvidence` supplies the original and effective correction storage, durable review version and structured audit write. The [integration guide](../INTEGRATION.md) describes required shared services, policy choices and the isolated checks.

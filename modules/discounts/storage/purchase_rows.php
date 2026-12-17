@@ -72,6 +72,18 @@ function discount_storage_entry(array $row): array
     ] + discount_canonical_amounts($row);
 }
 
+/** Cooperating writers take the purchase lock before locking participant submissions. */
+function discount_lock_purchase_parent(PDO $pdo, string $reference): bool
+{
+    if (!$pdo->inTransaction()) {
+        throw new RuntimeException('A purchase lock requires an active transaction.');
+    }
+    $parent = discount_storage_query($pdo, <<<'SQL'
+        SELECT purchase_reference FROM discount_purchases WHERE purchase_reference = :reference FOR UPDATE
+        SQL, ['reference' => discount_storage_reference($reference)])->fetchColumn();
+    return $parent === $reference;
+}
+
 /** @internal Call through the authorised review reader or the transaction store. */
 function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = false): ?array
 {

@@ -5,7 +5,7 @@ namespace AaplaSarthi\Discounts;
 
 use InvalidArgumentException;
 
-require_once __DIR__ . '/matching.php';
+require_once __DIR__ . '/../storage/purchase_rows.php';
 
 /**
  * Read-only decision for Member 5. Input times are Unix seconds, normalised by the adapter.
@@ -99,4 +99,24 @@ function evaluate_discount_reminder(
         'recipient_type' => $recipient,
         'event_key' => 'discount:' . $id . ':' . $recipient . ':' . ($count + 1),
     ];
+}
+
+
+/** Compose the existing preview copy for the missing role. No addresses or delivery side effects. */
+function discount_reminder_draft(string $purchaseReference, string $recipientType): array
+{
+    $reference = discount_storage_reference($purchaseReference);
+    $role = match ($recipientType) {
+        'member' => 'Member',
+        'ASP' => 'ASP',
+        default => throw new \InvalidArgumentException('Unknown reminder recipient.'),
+    };
+    $subject = "Reminder – Pending Discount Submission ($reference)";
+    $greeting = "Dear $role,";
+    $message = "Our records indicate that the $role submission for purchase reference $reference is still pending.";
+    $request = $role === 'ASP'
+        ? 'Please submit the ASP bill and discount details so that the Admin can compare them with the Member submission.'
+        : 'Please submit your bill and discount details so that the Admin can compare them with the ASP submission.';
+    $body = implode("\n\n", [$greeting,$message,$request,"Thank you,\nAapla Sarthi Admin Team"]);
+    return compact('subject','greeting','message','request','body');
 }

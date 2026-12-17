@@ -18,6 +18,7 @@ try {
     prevent_direct_file_access(__FILE__);
     require_role('admin', app_url('modules/admin/login.php'));
     require_once __DIR__ . '/admin_review.php';
+    require_once __DIR__ . '/../storage/admin_actions.php';
     require_once __DIR__ . '/../history/history_service.php';
     $dashboard = $loadDashboard ?? false;
     $page = $dashboard ? 1 : filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range'=>1,'max_range'=>999999]]);
@@ -25,10 +26,18 @@ try {
     if (!$page || !is_string($reference) || ($reference !== '' && !D\discount_storage_reference($reference))) {
         throw new InvalidArgumentException();
     }
+    $reviewWriter = !empty($loadReviewActions) ? D\approved_discount_admin_write_evidence() : null;
+    $reviewStorage = D\approved_discount_dependencies()->evidence;
+    $reminderRules = null;
+    if (!empty($loadReminders)) {
+        require_once __DIR__ . '/notification_worker.php';
+        $reminderRules = D\approved_discount_notification_worker()?->reminderPreviewRules();
+    }
     $pdo = get_db_connection();
     [$records, $hasMore, $notifications, $reminderHistory, $counts] = D\discount_admin_data(
-        $pdo, $page, $reference, $loadReminders ?? false, D\approved_discount_dependencies()->evidence,
-        dashboard: $dashboard
+        $pdo, $page, $reference, $loadReminders ?? false, $reviewStorage, $reminderRules,
+        dashboard: $dashboard,
+        writer: $reviewWriter
     );
 } catch (D\SubmissionRejected) {
     http_response_code(403);
