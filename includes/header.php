@@ -41,6 +41,29 @@ if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/home/logout.php';
 }
 
+/*
+ * "My Dashboard" button for logged-in users, so they can get back to their
+ * dashboard after visiting Home or any other page. Each role goes to its own
+ * dashboard. A dashboard file that does not exist yet (e.g. ASP) gets no button.
+ */
+$headerDashboardFile = null;
+if ($headerUserRole === 'admin') {
+    $headerDashboardFile = 'modules/admin/index.php';
+} elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
+    $headerDashboardFile = 'modules/distributors/index.php';
+} elseif ($headerUserRole === 'vendor') {
+    $headerDashboardFile = 'modules/vendors/dashboard.php';
+} elseif ($headerUserRole === 'member') {
+    $headerDashboardFile = 'modules/cards/dashboard.php';
+} elseif ($headerUserRole === 'asp') {
+    $headerDashboardFile = 'modules/asp/dashboard.php';
+} elseif ($headerLegacyAdmin) {
+    $headerDashboardFile = 'modules/distributors/admin/approvals.php';
+}
+$headerDashboardPath = ($headerDashboardFile !== null && is_file(__DIR__ . '/../' . $headerDashboardFile))
+    ? $basePath . $headerDashboardFile
+    : null;
+
 $pageTitle = isset($pageTitle) ? (string) $pageTitle : (isset($title) ? (string) $title : t('brand'));
 $activeNav = isset($activeNav) ? (string) $activeNav : '';
 $lang      = as_lang();
@@ -155,6 +178,9 @@ $navItems = [
 
                 <div class="auth-actions">
                     <?php if ($headerIsLoggedIn): ?>
+                        <?php if ($headerDashboardPath !== null): ?>
+                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn"><?php echo as_e(t('my_dashboard')); ?></a>
+                        <?php endif; ?>
                         <form method="post" action="<?php echo as_e($headerLogoutPath); ?>" class="header-logout-form">
                             <?php echo csrf_input(); ?>
                             <button type="submit" class="btn btn-outline"><?php echo as_e(t('logout')); ?></button>
