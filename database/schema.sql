@@ -4,7 +4,7 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Local setup
+-- Local setup (For cPanel/production: comment out these 3 lines and select your DB in phpMyAdmin first)
 CREATE DATABASE IF NOT EXISTS aapla_sarthi
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
@@ -622,6 +622,122 @@ CREATE TABLE IF NOT EXISTS website_settings (
   CONSTRAINT fk_settings_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS password_resets (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_password_reset_token_hash (token_hash),
+  INDEX idx_password_reset_user_expiry (user_id, expires_at),
+  INDEX idx_password_reset_expiry (expires_at),
+  CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS gallery_photos (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  image_path VARCHAR(500) NOT NULL,
+  category VARCHAR(100) NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_gallery_title (title),
+  INDEX idx_gallery_active_category_order (is_active, category, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS announcements (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(200) NOT NULL,
+  content TEXT NOT NULL,
+  attachment_path VARCHAR(500) NULL,
+  publish_at DATETIME NULL,
+  expires_at DATETIME NULL,
+  status ENUM('draft','published','inactive') NOT NULL DEFAULT 'draft',
+  created_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_announcement_title (title),
+  INDEX idx_announcements_status_schedule (status, publish_at, expires_at),
+  CONSTRAINT fk_announcement_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS faqs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  question VARCHAR(255) NOT NULL,
+  answer TEXT NOT NULL,
+  category VARCHAR(100) NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_faq_question (question),
+  INDEX idx_faqs_active_category_order (is_active, category, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS videos (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  video_url VARCHAR(500) NOT NULL,
+  thumbnail_path VARCHAR(500) NULL,
+  category VARCHAR(100) NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_video_url (video_url),
+  INDEX idx_videos_active_category_order (is_active, category, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  message TEXT NOT NULL,
+  notification_type VARCHAR(50) NOT NULL DEFAULT 'general',
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at DATETIME NULL,
+  related_reference VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_notifications_user_unread_created (user_id, is_read, created_at),
+  INDEX idx_notifications_user_created (user_id, created_at),
+  CONSTRAINT fk_notification_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS email_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  recipient_email VARCHAR(190) NOT NULL,
+  user_id BIGINT UNSIGNED NULL,
+  subject VARCHAR(255) NOT NULL,
+  email_type VARCHAR(100) NOT NULL,
+  status ENUM('pending','sent','failed') NOT NULL DEFAULT 'pending',
+  error_message TEXT NULL,
+  sent_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_email_logs_user_created (user_id, created_at),
+  INDEX idx_email_logs_status_created (status, created_at),
+  INDEX idx_email_logs_recipient (recipient_email),
+  CONSTRAINT fk_email_log_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS system_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
+  action VARCHAR(100) NOT NULL,
+  description TEXT NULL,
+  module VARCHAR(100) NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_system_logs_user_created (user_id, created_at),
+  INDEX idx_system_logs_module_created (module, created_at),
+  INDEX idx_system_logs_action_created (action, created_at),
+  CONSTRAINT fk_system_log_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NULL,
@@ -656,44 +772,43 @@ CREATE TABLE IF NOT EXISTS database_backup_logs (
   CONSTRAINT fk_backup_initiated_by FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Submission status view
-CREATE OR REPLACE VIEW discount_purchase_submission_status AS
-SELECT
-  dp.purchase_id,
-  dp.purchase_reference,
-  dp.member_id,
-  dp.asp_id,
-  CASE WHEN EXISTS (
-    SELECT 1 FROM discount_transactions dt
-    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
-  ) THEN 'submitted' ELSE 'pending' END AS member_submission_status,
-  CASE WHEN EXISTS (
-    SELECT 1 FROM discount_transactions dt
-    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
-  ) THEN 'submitted' ELSE 'pending' END AS asp_submission_status,
-  CASE
-    WHEN EXISTS (
-      SELECT 1 FROM discount_transactions dt
-      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
-    )
-    AND EXISTS (
-      SELECT 1 FROM discount_transactions dt
-      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
-    ) THEN 'both_submitted'
-    WHEN EXISTS (
-      SELECT 1 FROM discount_transactions dt
-      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
-    ) THEN 'asp_pending'
-    WHEN EXISTS (
-      SELECT 1 FROM discount_transactions dt
-      WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
-    ) THEN 'member_pending'
-    ELSE 'neither_submitted'
-  END AS submission_status
-FROM discount_purchases dp;
+CREATE TABLE IF NOT EXISTS tie_up_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  request_reference VARCHAR(40) NOT NULL UNIQUE,
+  submission_token VARCHAR(64) NOT NULL UNIQUE,
+  requester_name VARCHAR(150) NOT NULL,
+  mobile VARCHAR(20) NOT NULL,
+  area_pincode VARCHAR(150) NOT NULL,
+  business_category VARCHAR(150) NOT NULL,
+  business_name VARCHAR(200) NULL,
+  suggestions TEXT NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  rejection_reason TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_tie_up_requests_status_submitted (status, submitted_at),
+  INDEX idx_tie_up_requests_mobile (mobile),
+  INDEX idx_tie_up_requests_area_pincode (area_pincode),
+  INDEX idx_tie_up_requests_business_name (business_name),
+  CONSTRAINT fk_tie_up_requests_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Triggers
 DELIMITER //
+
+DROP TRIGGER IF EXISTS trg_discount_purchases_before_update//
+CREATE TRIGGER trg_discount_purchases_before_update
+BEFORE UPDATE ON discount_purchases
+FOR EACH ROW
+BEGIN
+  IF ((OLD.member_id IS NOT NULL AND NOT (OLD.member_id <=> NEW.member_id))
+      OR (OLD.asp_id IS NOT NULL AND NOT (OLD.asp_id <=> NEW.asp_id)))
+    AND EXISTS (SELECT 1 FROM discount_transactions WHERE purchase_id = OLD.purchase_id) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Purchase participants cannot change after a submission exists';
+  END IF;
+END//
 
 DROP TRIGGER IF EXISTS trg_discount_transactions_before_insert//
 CREATE TRIGGER trg_discount_transactions_before_insert
@@ -709,8 +824,7 @@ BEGIN
         (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
       )
   ) THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
   END IF;
 
   IF NEW.bill_amount > 0 THEN
@@ -733,8 +847,7 @@ BEGIN
         (NEW.entry_mode = 'ASP' AND dp.asp_id = NEW.asp_id AND NEW.asp_id IS NOT NULL AND NEW.member_id IS NULL)
       )
   ) THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Submission party must match the purchase participant';
   END IF;
 
   IF NEW.bill_amount > 0 THEN
@@ -788,3 +901,27 @@ BEGIN
 END//
 
 DELIMITER ;
+
+CREATE OR REPLACE VIEW discount_purchase_submission_status AS
+SELECT
+  dp.purchase_id,
+  dp.purchase_reference,
+  dp.member_id,
+  dp.asp_id,
+  CASE WHEN COALESCE(ds.member_submitted, 0) = 1 THEN 'submitted' ELSE 'pending' END AS member_submission_status,
+  CASE WHEN COALESCE(ds.asp_submitted, 0) = 1 THEN 'submitted' ELSE 'pending' END AS asp_submission_status,
+  CASE
+    WHEN COALESCE(ds.member_submitted, 0) = 1 AND COALESCE(ds.asp_submitted, 0) = 1 THEN 'both_submitted'
+    WHEN COALESCE(ds.member_submitted, 0) = 1 THEN 'asp_pending'
+    WHEN COALESCE(ds.asp_submitted, 0) = 1 THEN 'member_pending'
+    ELSE 'neither_submitted'
+  END AS submission_status
+FROM discount_purchases dp
+LEFT JOIN (
+  SELECT
+    purchase_id,
+    MAX(entry_mode = 'member') AS member_submitted,
+    MAX(entry_mode = 'ASP') AS asp_submitted
+  FROM discount_transactions
+  GROUP BY purchase_id
+) ds ON ds.purchase_id = dp.purchase_id;

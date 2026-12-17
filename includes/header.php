@@ -43,6 +43,29 @@ if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/home/logout.php';
 }
 
+/*
+ * "My Dashboard" button for logged-in users, so they can get back to their
+ * dashboard after visiting Home or any other page. Each role goes to its own
+ * dashboard. A dashboard file that does not exist yet (e.g. ASP) gets no button.
+ */
+$headerDashboardFile = null;
+if ($headerUserRole === 'admin') {
+    $headerDashboardFile = 'modules/admin/index.php';
+} elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
+    $headerDashboardFile = 'modules/distributors/index.php';
+} elseif ($headerUserRole === 'vendor') {
+    $headerDashboardFile = 'modules/vendors/dashboard.php';
+} elseif ($headerUserRole === 'member') {
+    $headerDashboardFile = 'modules/cards/dashboard.php';
+} elseif ($headerUserRole === 'asp') {
+    $headerDashboardFile = 'modules/asp/dashboard.php';
+} elseif ($headerLegacyAdmin) {
+    $headerDashboardFile = 'modules/distributors/admin/approvals.php';
+}
+$headerDashboardPath = ($headerDashboardFile !== null && is_file(__DIR__ . '/../' . $headerDashboardFile))
+    ? $basePath . $headerDashboardFile
+    : null;
+
 $pageTitle = isset($pageTitle) ? (string) $pageTitle : (isset($title) ? (string) $title : t('brand'));
 $activeNav = isset($activeNav) ? (string) $activeNav : '';
 $lang      = as_lang();
@@ -67,12 +90,9 @@ $asLinks = [
     'help'        => $basePath . 'modules/home/index.php#help',
     'contact'     => $basePath . 'modules/home/index.php#contact',
     /*
-     * Request New Tie-up: opens an email to support with the request fields filled in.
-     * Switch this to the tie-up request form page once Team G adds the
-     * tie-up requests table and the form exists.
+     * Request New Tie-up: points to the public tie-up request form page.
      */
-    'tie_up'      => 'mailto:support.aaplasarthi@gmail.com?subject=' . rawurlencode('New Tie-up Request')
-                   . '&body=' . rawurlencode("Name:\nMobile number:\nArea / PIN code:\nBusiness category needed:\nBusiness name (optional):\nSuggestions:\n"),
+    'tie_up'       => $basePath . 'modules/home/tie_up.php',
     'login'        => $basePath . 'modules/admin/login.php',
     'vendor_login' => $basePath . 'modules/vendors/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
@@ -82,12 +102,14 @@ $asLinks = [
  * Header Login dropdown (Shubham). Each role has its own login page.
  * A page that does not exist yet is shown greyed out as "coming soon",
  * and becomes a link automatically once that team adds the file.
+ * Service Provider: until Team C adds a provider login, it links to their
+ * "Apply as Service Provider" form (agreed with Tanmay, Team C, 17 Dec).
  */
 $loginOptions = [
     ['login_member',      'modules/cards/login.php'],
     ['login_vendor',      'modules/vendors/login.php'],
     ['login_distributor', 'modules/distributors/login.php'],
-    ['login_asp',         'modules/asp/login.php'],
+    ['login_asp',         'modules/asp/login.php', 'modules/asp/apply.php'],
     ['login_admin',       'modules/admin/login.php'],
 ];
 
@@ -159,6 +181,9 @@ $navItems = [
 
                 <div class="auth-actions">
                     <?php if ($headerIsLoggedIn): ?>
+                        <?php if ($headerDashboardPath !== null): ?>
+                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn"><?php echo as_e(t('my_dashboard')); ?></a>
+                        <?php endif; ?>
                         <form method="post" action="<?php echo as_e($headerLogoutPath); ?>" class="header-logout-form">
                             <?php echo csrf_input(); ?>
                             <button type="submit" class="btn btn-outline"><?php echo as_e(t('logout')); ?></button>
@@ -167,15 +192,18 @@ $navItems = [
 <details class="login-dropdown">
                             <summary class="btn btn-outline"><?php echo as_e(t('login')); ?> ▾</summary>
                             <div class="login-dropdown-menu">
-                                <?php foreach ($loginOptions as [$labelKey, $file]): ?>
+                                <?php foreach ($loginOptions as $option): ?>
+                                    <?php [$labelKey, $file] = $option; $fallback = $option[2] ?? null; ?>
                                     <?php if (is_file(__DIR__ . '/../' . $file)): ?>
                                         <a href="<?php echo as_e($basePath . $file); ?>"><?php echo as_e(t($labelKey)); ?></a>
+                                    <?php elseif ($fallback && is_file(__DIR__ . '/../' . $fallback)): ?>
+                                        <a href="<?php echo as_e($basePath . $fallback); ?>"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_apply')); ?></a>
                                     <?php else: ?>
                                         <span class="login-unavailable"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_soon')); ?></span>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             </div>
-                        </details>                      
+                        </details>
                         <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
                     <?php endif; ?>
                 </div>
