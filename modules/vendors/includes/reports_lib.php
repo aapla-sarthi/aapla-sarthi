@@ -307,7 +307,12 @@ function build_vendor_report_sql_parts(int $vendorId, array $filters): array
               AND cl2.vendor_id = ?
               AND (
                 cl2.source_registration_id = mr.id
-                OR (p.id IS NOT NULL AND cl2.source_payment_id = p.id)
+                OR EXISTS (
+                  SELECT 1
+                  FROM payments px
+                  WHERE px.registration_id = mr.id
+                    AND px.id = cl2.source_payment_id
+                )
               )
             ORDER BY cl2.id DESC
             LIMIT 1
@@ -381,9 +386,9 @@ function fetch_vendor_report_summary(PDO $pdo, int $vendorId, array $filters): a
             COALESCE(SUM(CASE WHEN mr.status = "successful" AND mr.card_type = "gold" THEN 1 ELSE 0 END), 0) AS gold_conversions,
             COALESCE(SUM(CASE WHEN mr.status = "successful" AND mr.card_type = "none" THEN 1 ELSE 0 END), 0) AS awareness_conversions,
             COALESCE(SUM(CASE WHEN mr.status = "successful" THEN COALESCE(cl.commissionable_amount, mr.amount) ELSE 0.00 END), 0.00) AS total_revenue,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> "cancelled" THEN cl.commission_amount ELSE 0.00 END), 0.00) AS total_commission,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> "cancelled" THEN cl.paid_amount ELSE 0.00 END), 0.00) AS commission_paid,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> "cancelled" THEN cl.pending_amount ELSE 0.00 END), 0.00) AS commission_pending
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> "cancelled" AND mr.status <> "refunded" AND COALESCE(p.status, "") <> "refunded" THEN cl.commission_amount ELSE 0.00 END), 0.00) AS total_commission,
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> "cancelled" AND mr.status <> "refunded" AND COALESCE(p.status, "") <> "refunded" THEN cl.paid_amount ELSE 0.00 END), 0.00) AS commission_paid,
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> "cancelled" AND mr.status <> "refunded" AND COALESCE(p.status, "") <> "refunded" THEN cl.pending_amount ELSE 0.00 END), 0.00) AS commission_pending
         ' . $sqlParts['from'] . $sqlParts['where'];
 
     $stmt = $pdo->prepare($sql);
@@ -439,9 +444,9 @@ function fetch_vendor_reporting_summary_rows(PDO $pdo, int $vendorId, array $fil
             COALESCE(SUM(CASE WHEN mr.status = 'successful' AND mr.card_type = 'gold' THEN 1 ELSE 0 END), 0) AS gold_cards,
             COALESCE(SUM(CASE WHEN mr.status = 'successful' AND mr.card_type = 'none' THEN 1 ELSE 0 END), 0) AS awareness_count,
             COALESCE(SUM(CASE WHEN mr.status = 'successful' THEN COALESCE(cl.commissionable_amount, mr.amount) ELSE 0.00 END), 0.00) AS total_revenue,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' THEN cl.commission_amount ELSE 0.00 END), 0.00) AS total_commission,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' THEN cl.paid_amount ELSE 0.00 END), 0.00) AS commission_paid,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' THEN cl.pending_amount ELSE 0.00 END), 0.00) AS commission_pending
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' AND mr.status <> 'refunded' AND COALESCE(p.status, '') <> 'refunded' THEN cl.commission_amount ELSE 0.00 END), 0.00) AS total_commission,
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' AND mr.status <> 'refunded' AND COALESCE(p.status, '') <> 'refunded' THEN cl.paid_amount ELSE 0.00 END), 0.00) AS commission_paid,
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' AND mr.status <> 'refunded' AND COALESCE(p.status, '') <> 'refunded' THEN cl.pending_amount ELSE 0.00 END), 0.00) AS commission_pending
         {$sqlParts['from']}
         {$sqlParts['where']}
         GROUP BY {$dateExpr}
@@ -451,6 +456,34 @@ function fetch_vendor_reporting_summary_rows(PDO $pdo, int $vendorId, array $fil
     $stmt = $pdo->prepare($sql);
     $stmt->execute($sqlParts['params']);
     return $stmt->fetchAll();
+}
+
+/**
+ * Decide whether the trend chart buckets by month instead of by day.
+ *
+ * Daily buckets are only used when the range fits in the chart's 31-bucket cap.
+ * Yearly / all-time ranges, and custom ranges longer than 31 days, are bucketed by month
+ * so the chart always covers the whole selected range.
+ *
+ * @param array<string, mixed> $range Range array from resolve_vendor_report_range().
+ */
+function vendor_report_chart_groups_by_month(array $range): bool
+{
+    $period = (string) ($range['period'] ?? '');
+    if (in_array($period, ['yearly', 'all'], true)) {
+        return true;
+    }
+    if ($period === 'custom' && !empty($range['start']) && !empty($range['end'])) {
+        try {
+            $days = (new DateTimeImmutable((string) $range['start']))
+                ->diff(new DateTimeImmutable((string) $range['end']))
+                ->days;
+            return $days >= 31; // 32+ calendar days
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+    return false;
 }
 
 /**
@@ -464,27 +497,30 @@ function fetch_vendor_reporting_summary_rows(PDO $pdo, int $vendorId, array $fil
 function fetch_vendor_report_charts(PDO $pdo, int $vendorId, array $filters): array
 {
     $sqlParts = build_vendor_report_sql_parts($vendorId, $filters);
-    $groupByMonth = in_array($filters['range']['period'], ['yearly', 'all'], true);
+    $groupByMonth = vendor_report_chart_groups_by_month($filters['range']);
+    $maxBuckets = $groupByMonth ? 60 : 31;
     $dateExpr = $groupByMonth
         ? 'DATE_FORMAT(COALESCE(cl.calculation_date, mr.registration_date), "%Y-%m")'
         : 'DATE(COALESCE(cl.calculation_date, mr.registration_date))';
 
+    // Newest buckets first so the LIMIT can never cut off the most recent activity;
+    // the rows are flipped back to chronological order below.
     $trendSql = "
         SELECT
             {$dateExpr} AS date_key,
             COUNT(*) AS total_count,
             COALESCE(SUM(CASE WHEN mr.status = 'successful' THEN COALESCE(cl.commissionable_amount, mr.amount) ELSE 0.00 END), 0.00) AS total_revenue,
-            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' THEN cl.commission_amount ELSE 0.00 END), 0.00) AS total_commission
+            COALESCE(SUM(CASE WHEN cl.id IS NOT NULL AND cl.status <> 'cancelled' AND mr.status <> 'refunded' AND COALESCE(p.status, '') <> 'refunded' THEN cl.commission_amount ELSE 0.00 END), 0.00) AS total_commission
         {$sqlParts['from']}
         {$sqlParts['where']}
         GROUP BY {$dateExpr}
-        ORDER BY date_key ASC
-        LIMIT 31
+        ORDER BY date_key DESC
+        LIMIT {$maxBuckets}
     ";
 
     $trendStmt = $pdo->prepare($trendSql);
     $trendStmt->execute($sqlParts['params']);
-    $trendRaw = $trendStmt->fetchAll();
+    $trendRaw = array_reverse($trendStmt->fetchAll());
 
     $trend = [];
     foreach ($trendRaw as $item) {
@@ -549,9 +585,9 @@ function fetch_vendor_report_rows(
             mr.amount AS registration_amount,
             COALESCE(cl.commissionable_amount, IF(mr.status = "successful", mr.amount, 0.00)) AS member_revenue,
             COALESCE(cl.commission_percent, 0.00) AS commission_percent,
-            COALESCE(cl.commission_amount, 0.00) AS total_commission,
-            COALESCE(cl.paid_amount, 0.00) AS commission_paid,
-            COALESCE(cl.pending_amount, 0.00) AS commission_pending,
+            CASE WHEN cl.status = "cancelled" OR mr.status = "refunded" OR COALESCE(p.status, "") = "refunded" THEN 0.00 ELSE COALESCE(cl.commission_amount, 0.00) END AS total_commission,
+            CASE WHEN cl.status = "cancelled" OR mr.status = "refunded" OR COALESCE(p.status, "") = "refunded" THEN 0.00 ELSE COALESCE(cl.paid_amount, 0.00) END AS commission_paid,
+            CASE WHEN cl.status = "cancelled" OR mr.status = "refunded" OR COALESCE(p.status, "") = "refunded" THEN 0.00 ELSE COALESCE(cl.pending_amount, 0.00) END AS commission_pending,
             COALESCE(cl.payment_status, p.status, mr.status) AS payment_status,
             mr.status AS registration_status,
             m.status AS member_status,

@@ -37,7 +37,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Vendor Offline Sync] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 // Resolve vendor strictly from authenticated session user ID (zero URL IDOR).
@@ -430,6 +431,24 @@ function os_log_sync_event(
 }
 
 /**
+ * Parse an offline transaction date. Only unambiguous or Indian (day-first) formats
+ * are accepted, so 03/12/2026 is read as 3 December and never as 12 March.
+ */
+function os_parse_txn_datetime(string $raw): DateTimeImmutable
+{
+    $raw = str_replace('T', ' ', trim($raw));
+    foreach (['Y-m-d H:i:s', 'Y-m-d H:i', 'Y-m-d', 'd-m-Y H:i', 'd-m-Y', 'd/m/Y H:i', 'd/m/Y'] as $format) {
+        $dt = DateTimeImmutable::createFromFormat('!' . $format, $raw);
+        $problems = DateTimeImmutable::getLastErrors();
+        $clean = $problems === false || ($problems['warning_count'] === 0 && $problems['error_count'] === 0);
+        if ($dt !== false && $clean && (int) $dt->format('Y') >= 2000) {
+            return $dt;
+        }
+    }
+    throw new InvalidArgumentException('Invalid Transaction Date/Time. Use YYYY-MM-DD HH:MM or DD/MM/YYYY HH:MM.');
+}
+
+/**
  * Validate, duplicate-check, match, and sync a single offline discount transaction.
  *
  * @return array{sync_status: string, message: string, audit_id: int, purchase_id: ?int, transaction_id: ?int}
@@ -463,8 +482,9 @@ function os_process_offline_discount_entry(
     if ($aspIdInput <= 0 && $partnerRef === '') {
         throw new InvalidArgumentException('Select a Partner (ASP) or enter Partner / Transaction details.');
     }
-    if (!is_numeric($billRaw) || (float) $billRaw <= 0.0) {
-        throw new InvalidArgumentException('Bill amount must be greater than zero.');
+    // Plain decimals only: rejects 1e400 (INF) and values that overflow DECIMAL(12,2).
+    if (!preg_match('/^\d{1,9}(\.\d{1,2})?$/', $billRaw) || (float) $billRaw <= 0.0) {
+        throw new InvalidArgumentException('Bill amount must be greater than zero, with at most 2 decimals and no commas.');
     }
 
     $billAmount = round((float) $billRaw, 2);
@@ -501,40 +521,61 @@ function os_process_offline_discount_entry(
 
     $txnTimestamp = date('Y-m-d H:i:s');
     if ($txnAtRaw !== '') {
-        $normalizedDt = str_replace('T', ' ', $txnAtRaw);
-        $ts = strtotime($normalizedDt);
-        if ($ts === false) {
-            throw new InvalidArgumentException('Invalid Transaction Date/Time format.');
-        }
-        if ($ts > time() + 300) {
+        $parsed = os_parse_txn_datetime($txnAtRaw);
+        if ($parsed->getTimestamp() > time() + 300) {
             throw new InvalidArgumentException('Offline transaction date/time cannot be in the future.');
         }
-        $txnTimestamp = date('Y-m-d H:i:s', $ts);
+        $txnTimestamp = $parsed->format('Y-m-d H:i:s');
     }
     $txnDateYmd = substr($txnTimestamp, 0, 10);
 
     $pdo->beginTransaction();
     try {
-        // 1. Resolve Partner (ASP)
+        // 0. Re-check: lock the pending row and refuse if a newer attempt already replaced it.
+        if ($recheckFromAudit !== null) {
+            $previousId = (int) $recheckFromAudit['id'];
+            $pdo->prepare('SELECT id FROM audit_logs WHERE id = :id FOR UPDATE')
+                ->execute([':id' => $previousId]);
+            $newerStmt = $pdo->prepare(
+                'SELECT id FROM audit_logs
+                 WHERE module = :mod AND record_id = :ref AND id > :after_id
+                   AND CAST(JSON_UNQUOTE(JSON_EXTRACT(previous_values, "$.previous_audit_id")) AS UNSIGNED) = :prev_id
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $newerStmt->execute([
+                ':mod' => OFFLINE_SYNC_MODULE,
+                ':ref' => $referenceId,
+                ':after_id' => $previousId,
+                ':prev_id' => $previousId,
+            ]);
+            if ($newerStmt->fetchColumn() !== false) {
+                throw new InvalidArgumentException('This pending entry was already re-checked. Refresh the page to see its latest status.');
+            }
+        }
+
+        // 1. Resolve Partner (ASP), who must have been inside the tie-up period on the transaction date.
+        $tieupSql = ' AND (tieup_start IS NULL OR tieup_start <= :txn_from)
+                      AND (tieup_end IS NULL OR tieup_end >= :txn_to)';
         $partnerRow = null;
         if ($aspIdInput > 0) {
             $spStmt = $pdo->prepare(
                 'SELECT id, asp_code, business_name
                  FROM service_providers
-                 WHERE id = :id AND approval_status = "approved" AND activation_status = "active"
+                 WHERE id = :id AND approval_status = "approved" AND activation_status = "active"' . $tieupSql . '
                  LIMIT 1'
             );
-            $spStmt->execute([':id' => $aspIdInput]);
+            $spStmt->execute([':id' => $aspIdInput, ':txn_from' => $txnDateYmd, ':txn_to' => $txnDateYmd]);
             $partnerRow = $spStmt->fetch() ?: null;
         }
         if ($partnerRow === null && $partnerRef !== '') {
             $spStmt2 = $pdo->prepare(
                 'SELECT id, asp_code, business_name
                  FROM service_providers
-                 WHERE UPPER(asp_code) = :code AND approval_status = "approved" AND activation_status = "active"
+                 WHERE UPPER(asp_code) = :code AND approval_status = "approved" AND activation_status = "active"' . $tieupSql . '
                  LIMIT 1'
             );
-            $spStmt2->execute([':code' => strtoupper($partnerRef)]);
+            $spStmt2->execute([':code' => strtoupper($partnerRef), ':txn_from' => $txnDateYmd, ':txn_to' => $txnDateYmd]);
             $partnerRow = $spStmt2->fetch() ?: null;
         }
 
@@ -547,7 +588,8 @@ function os_process_offline_discount_entry(
              WHERE m.vendor_id = :vid
                AND (UPPER(m.member_code) = :code_match OR UPPER(mc.card_number) = :card_match)
              ORDER BY mc.id DESC
-             LIMIT 1'
+             LIMIT 1
+             FOR UPDATE'
         );
         $memStmt->execute([
             ':vid' => $vendorId,
@@ -558,6 +600,33 @@ function os_process_offline_discount_entry(
 
         $memberMatched = $memberRow !== null && in_array((string) $memberRow['member_status'], ['approved', 'active'], true);
         $partnerMatched = $partnerRow !== null;
+
+        // 2b. A discount needs a paid card that was valid on the transaction date.
+        // If a card number was entered, that exact card must qualify.
+        $cardValid = false;
+        if ($memberMatched) {
+            $cardStmt = $pdo->prepare(
+                'SELECT mc.id
+                 FROM member_cards mc
+                 INNER JOIN member_registrations r ON r.id = mc.registration_id
+                 WHERE mc.member_id = :mid
+                   AND (:is_member_code = 1 OR UPPER(mc.card_number) = :card_no)
+                   AND r.status = "successful"
+                   AND mc.status NOT IN ("blocked", "cancelled")
+                   AND DATE(mc.activation_date) <= :txn_from
+                   AND (COALESCE(mc.expiry_date, r.expiry_date) IS NULL
+                        OR COALESCE(mc.expiry_date, r.expiry_date) >= :txn_to)
+                 LIMIT 1'
+            );
+            $cardStmt->execute([
+                ':mid' => (int) $memberRow['id'],
+                ':is_member_code' => strtoupper((string) $memberRow['member_code']) === $memberInput ? 1 : 0,
+                ':card_no' => $memberInput,
+                ':txn_from' => $txnDateYmd,
+                ':txn_to' => $txnDateYmd,
+            ]);
+            $cardValid = $cardStmt->fetchColumn() !== false;
+        }
 
         // 3. Duplicate Detection across discount_transactions & audit_logs
         $dupReasons = [];
@@ -573,13 +642,21 @@ function os_process_offline_discount_entry(
 
         // Check existing offline sync logs for same reference_id (excluding the pending entry being re-synced)
         $excludeAuditId = (int) ($recheckFromAudit['id'] ?? 0);
+        // A pending row replaced by a later re-check is history, not a second submission.
         $logDupStmt = $pdo->prepare(
-            'SELECT id, action
-             FROM audit_logs
-             WHERE module = :mod
-               AND UPPER(record_id) = :ref
-               AND action IN ("offline_discount_synced", "offline_discount_pending_match")
-               AND id <> :exclude_id
+            'SELECT al.id, al.action
+             FROM audit_logs al
+             WHERE al.module = :mod
+               AND al.record_id = :ref
+               AND al.action IN ("offline_discount_synced", "offline_discount_pending_match")
+               AND al.id <> :exclude_id
+               AND NOT EXISTS (
+                 SELECT 1 FROM audit_logs nx
+                 WHERE nx.module = al.module
+                   AND nx.record_id = al.record_id
+                   AND nx.id > al.id
+                   AND CAST(JSON_UNQUOTE(JSON_EXTRACT(nx.previous_values, "$.previous_audit_id")) AS UNSIGNED) = al.id
+               )
              LIMIT 1
              FOR UPDATE'
         );
@@ -620,21 +697,31 @@ function os_process_offline_discount_entry(
 
         // Semantic duplicate detection: same member + partner + bill + discount + same day (or invoice)
         if ($dupReasons === [] && $memberMatched && $partnerMatched) {
+            // Compare the slip's transaction date (kept in the sync log), not the upload date.
             $semStmt = $pdo->prepare(
                 'SELECT dt.id, dt.reference_id
                  FROM discount_transactions dt
                  INNER JOIN discount_purchases dp ON dp.purchase_id = dt.purchase_id
+                 LEFT JOIN audit_logs al ON al.module = :mod
+                   AND al.record_id = dt.reference_id
+                   AND al.action = "offline_discount_synced"
                  WHERE dp.member_id = :mid
                    AND dp.asp_id = :aid
                    AND dt.entry_mode = "member"
                    AND dt.status <> "rejected"
                    AND (
-                     (dt.bill_amount = :bill AND dt.discount_amount = :disc AND DATE(dt.created_at) IN (:tdate, CURDATE()))
+                     (dt.bill_amount = :bill AND dt.discount_amount = :disc
+                      AND COALESCE(
+                            LEFT(JSON_UNQUOTE(JSON_EXTRACT(al.new_values, "$.transaction_at")), 10),
+                            DATE_FORMAT(dt.created_at, "%Y-%m-%d")
+                          ) = :tdate)
                      OR (:inv_check <> "" AND dt.invoice_number = :inv_val)
                    )
-                 LIMIT 1'
+                 LIMIT 1
+                 FOR UPDATE'
             );
             $semStmt->execute([
+                ':mod' => OFFLINE_SYNC_MODULE,
                 ':mid' => (int) $memberRow['id'],
                 ':aid' => (int) $partnerRow['id'],
                 ':bill' => number_format($billAmount, 2, '.', ''),
@@ -696,15 +783,18 @@ function os_process_offline_discount_entry(
         }
 
         // 4B. Pending Admin/Member Match path (member or partner not yet matched/active)
-        if (!$memberMatched || !$partnerMatched) {
+        if (!$memberMatched || !$partnerMatched || !$cardValid) {
             $missingParts = [];
             if (!$memberMatched) {
                 $missingParts[] = $memberRow === null
                     ? 'Member ID "' . $memberInput . '" not found under your vendor register'
                     : 'Member "' . (string) $memberRow['member_code'] . '" is currently ' . (string) $memberRow['member_status'] . ' (not active/approved)';
             }
+            if ($memberMatched && !$cardValid) {
+                $missingParts[] = 'No paid, unblocked card valid on ' . $txnDateYmd . ' for "' . $memberInput . '"';
+            }
             if (!$partnerMatched) {
-                $missingParts[] = 'Partner (ASP) "' . $partnerRef . '" could not be matched to an active approved partner';
+                $missingParts[] = 'Partner (ASP) "' . $partnerRef . '" could not be matched to an approved partner with a valid tie-up on ' . $txnDateYmd;
             }
             $reasonText = implode('; ', $missingParts) . '. Queued for Admin/Member match.';
 
@@ -948,7 +1038,7 @@ if ($exportMode === 'sample_csv') {
             'discount_percent',
             'discount_amount',
             'notes',
-        ]);
+        ], ',', '"', '');
         fputcsv($out, [
             'OFF-' . date('Ymd') . '-001',
             'ASM-EXAMPLE1',
@@ -959,7 +1049,7 @@ if ($exportMode === 'sample_csv') {
             '15.00',
             '150.00',
             'Power outage manual slip entry',
-        ]);
+        ], ',', '"', '');
         fclose($out);
     }
     exit;
@@ -977,7 +1067,7 @@ if ($exportMode === 'register_csv') {
         fputcsv($out, [
             'POINT-IN-TIME NOTICE',
             'Snapshot Generated: ' . $snapshotTime . ' | Vendor: ' . $vendor['business_name'] . ' (' . $vendor['vendor_code'] . ') | Offline records reflect point-in-time status only and must be re-verified once online.',
-        ]);
+        ], ',', '"', '');
         fputcsv($out, [
             'Member ID',
             'Card Number',
@@ -989,7 +1079,7 @@ if ($exportMode === 'register_csv') {
             'Validity Date',
             'Card Status',
             'Last Updated Timestamp',
-        ]);
+        ], ',', '"', '');
         foreach ($exportRows as $row) {
             $cardType = (string) ($row['effective_card_type'] ?? 'none');
             $eligible = os_eligible_categories($cardType, (float) ($row['registration_amount'] ?? 0), $catalog);
@@ -1010,7 +1100,7 @@ if ($exportMode === 'register_csv') {
                 os_csv_safe($validity['validity_text']),
                 os_csv_safe($validity['state_label']),
                 os_csv_safe(date('d M Y, h:i:s A', strtotime((string) $row['last_updated_at']))),
-            ]);
+            ], ',', '"', '');
         }
         fclose($out);
     }
@@ -1236,6 +1326,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 } catch (Throwable $rowEx) {
                     $counts['error']++;
+                    if (!($rowEx instanceof InvalidArgumentException)) {
+                        error_log('[Vendor Offline Sync CSV row ' . $rowNum . '] ' . $rowEx->getMessage());
+                    }
                     if (count($rowErrors) < 5) {
                         $rowErrors[] = 'Row ' . $rowNum . ': ' . ($rowEx instanceof InvalidArgumentException ? $rowEx->getMessage() : 'Invalid data.');
                     }
@@ -1263,6 +1356,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'type' => 'danger',
                 'message' => $e instanceof InvalidArgumentException ? $e->getMessage() : 'Could not process CSV upload.',
             ];
+            if (!($e instanceof InvalidArgumentException)) {
+                error_log('[Vendor Offline Sync CSV] ' . $e->getMessage());
+            }
         }
         header('Location: ' . $redirectUrl . '#sync-history', true, 303);
         exit;
@@ -1313,6 +1409,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'type' => 'danger',
                 'message' => $e instanceof InvalidArgumentException ? $e->getMessage() : 'Re-sync failed.',
             ];
+            if (!($e instanceof InvalidArgumentException)) {
+                error_log('[Vendor Offline Sync Re-check] ' . $e->getMessage());
+            }
         }
         header('Location: ' . $redirectUrl . '#sync-history', true, 303);
         exit;

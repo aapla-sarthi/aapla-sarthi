@@ -22,7 +22,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Aapla Sarthi Vendor Reports] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 $vendor = require_authenticated_vendor($pdo);
@@ -69,7 +70,29 @@ if ($range['valid']) {
 
     if (($_GET['format'] ?? '') === 'print') {
         $printRows = fetch_vendor_report_rows($pdo, $vendorId, $filters, 2000, 0);
-        log_audit($pdo, 'vendor_print_report', 'commission_ledger', $vendorId, 'Printed vendor report: ' . $range['label']);
+        // Audit logging must never break the print view (log_audit() may not exist in every build).
+        try {
+            $auditNote = 'Printed vendor report: ' . $range['label'];
+            if (function_exists('log_audit')) {
+                log_audit($pdo, 'vendor_print_report', 'commission_ledger', $vendorId, $auditNote);
+            } else {
+                $pdo->prepare(
+                    'INSERT INTO audit_logs (user_id, action, module, record_id, new_values, ip_address, user_agent, request_method)
+                     VALUES (:uid, :act, :mod, :rid, :val, :ip, :ua, :m)'
+                )->execute([
+                    ':uid' => (int) $vendor['user_id'],
+                    ':act' => 'vendor_print_report',
+                    ':mod' => 'commission_ledger',
+                    ':rid' => (string) $vendorId,
+                    ':val' => json_encode(['note' => mb_substr($auditNote, 0, 500, 'UTF-8')], JSON_UNESCAPED_UNICODE),
+                    ':ip'  => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null,
+                    ':ua'  => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500) ?: null,
+                    ':m'   => substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'), 0, 10),
+                ]);
+            }
+        } catch (Throwable $auditErr) {
+            error_log('[vendor reports] print audit failed: ' . $auditErr->getMessage());
+        }
         ?>
 <!DOCTYPE html>
 <html lang="en">

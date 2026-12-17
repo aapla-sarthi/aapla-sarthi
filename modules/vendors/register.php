@@ -314,11 +314,22 @@ $hasAdSlider  = file_exists($adSliderFile);
 
 <main class="vr-page">
 
-    <?php if ($hasAdSlider): ?>
-        <section id="central-ad-slider-container" class="vr-ad-box" aria-label="Featured Advertisements">
-            <?php include $adSliderFile; ?>
-        </section>
-    <?php endif; ?>
+    <?php
+    if ($hasAdSlider) {
+        require_once $adSliderFile;
+        $adSliderHtml = '';
+        if (function_exists('as_render_ad_slider')) {
+            ob_start();
+            as_render_ad_slider('vendor_registration');
+            $adSliderHtml = trim((string) ob_get_clean());
+        }
+        if ($adSliderHtml !== '') {
+            echo '<section id="central-ad-slider-container" class="vr-ad-box" aria-label="Featured Advertisements">'
+                . $adSliderHtml
+                . '</section>';
+        }
+    }
+    ?>
 
     <div class="vr-card">
         <div class="vr-card-header">

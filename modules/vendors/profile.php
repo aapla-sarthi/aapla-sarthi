@@ -5,6 +5,13 @@ require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 
+if (!function_exists('as_e')) {
+    function as_e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
 $loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
 require_role(['vendor'], $loginTarget);
 
@@ -19,7 +26,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Aapla Sarthi Vendor Profile] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 $vendorStmt = $pdo->prepare(
@@ -107,6 +115,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $address = trim((string) ($_POST['address'] ?? ''));
     $pincode = trim((string) ($_POST['pincode'] ?? ''));
     $emailRaw = strtolower(trim((string) ($_POST['email'] ?? '')));
+    // Never trimmed and never stored in the session with the other old input.
+    $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
 
     $oldInput = [
         'contact_person' => $contactPerson,
@@ -123,14 +133,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $errors['contact_person'] = 'Contact person name must be between 2 and 150 characters.';
     }
 
-    if (preg_match('/^[0-9]{10}$/', $contactNumber) !== 1) {
-        $errors['contact_number'] = 'Contact number must be a valid 10-digit number.';
+    if (preg_match('/^[6-9][0-9]{9}$/', $contactNumber) !== 1) {
+        $errors['contact_number'] = 'Contact number must be a valid 10-digit mobile number starting with 6-9.';
     }
 
     $alternateNumber = null;
     if ($alternateNumberRaw !== '') {
-        if (preg_match('/^[0-9]{10}$/', $alternateNumberRaw) !== 1) {
-            $errors['alternate_number'] = 'Alternate contact number must be a valid 10-digit number.';
+        if (preg_match('/^[6-9][0-9]{9}$/', $alternateNumberRaw) !== 1) {
+            $errors['alternate_number'] = 'Alternate number must be a valid 10-digit mobile number starting with 6-9.';
         } else {
             $alternateNumber = $alternateNumberRaw;
         }
@@ -188,7 +198,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
 
         $lockUserStmt = $pdo->prepare(
-            'SELECT id, email, mobile, status FROM users WHERE id = :user_id LIMIT 1 FOR UPDATE'
+            'SELECT id, email, mobile, status, password_hash FROM users WHERE id = :user_id LIMIT 1 FOR UPDATE'
         );
         $lockUserStmt->execute([':user_id' => $userId]);
         $lockedUser = $lockUserStmt->fetch();
@@ -196,6 +206,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!$lockedUser || $lockedUser['status'] !== 'active') {
             $pdo->rollBack();
             deny_unauthorized_access(403, 'Your user login account is not active.');
+        }
+
+        // Login identifiers change only when the vendor actually edits them,
+        // and only after the current password is confirmed.
+        $mobileChanged = $contactNumber !== (string) $lockedVendor['contact_number'];
+        $emailChanged = $email !== ($lockedVendor['email'] !== null ? strtolower((string) $lockedVendor['email']) : null);
+
+        if (($mobileChanged || $emailChanged)
+            && !password_verify($currentPassword, (string) $lockedUser['password_hash'])
+        ) {
+            $pdo->rollBack();
+            // Slow down password guessing from a hijacked session.
+            sleep(1);
+            vendor_profile_redirect(
+                'danger',
+                'Confirm your password to change your login contact details.',
+                ['current_password' => 'Enter your current password to change your contact number or email.'],
+                $oldInput
+            );
         }
 
         $dupUserMobileStmt = $pdo->prepare(
@@ -308,17 +337,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             ':user_id' => $userId,
         ]);
 
-        $updateUserStmt = $pdo->prepare(
-            'UPDATE users
-             SET mobile = :mobile,
-                 email = :email
-             WHERE id = :user_id'
-        );
-        $updateUserStmt->execute([
-            ':mobile' => $contactNumber,
-            ':email' => $email,
-            ':user_id' => $userId,
-        ]);
+        if ($mobileChanged || $emailChanged) {
+            // Clearing the vendor email keeps the existing login email.
+            $updateUserStmt = $pdo->prepare(
+                'UPDATE users
+                 SET mobile = :mobile,
+                     email = :email
+                 WHERE id = :user_id'
+            );
+            $updateUserStmt->execute([
+                ':mobile' => $mobileChanged ? $contactNumber : $lockedUser['mobile'],
+                ':email' => ($emailChanged && $email !== null) ? $email : $lockedUser['email'],
+                ':user_id' => $userId,
+            ]);
+        }
 
         $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
         $userAgent = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
@@ -898,6 +930,14 @@ require_once __DIR__ . '/../../includes/header.php';
                 <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['pincode']); ?></div>
               <?php endif; ?>
             </div>
+          </div>
+
+          <div class="vp-field" style="margin-top:14px;">
+            <label for="current_password">Current Password (needed to change contact number or email)</label>
+            <input type="password" class="vp-control" id="current_password" name="current_password" autocomplete="current-password">
+            <?php if (isset($fieldErrors['current_password'])): ?>
+              <div class="vp-err-text"><?php echo as_e((string) $fieldErrors['current_password']); ?></div>
+            <?php endif; ?>
           </div>
 
           <div class="vp-actions">

@@ -5,6 +5,17 @@ require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 
+if (!function_exists('as_e')) {
+    function as_e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+}
+
 const VENDOR_LOGIN_MAX_ATTEMPTS = 5;
 const VENDOR_LOGIN_LOCK_SECONDS = 900;
 const VENDOR_LOGIN_DUMMY_HASH = '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
@@ -99,11 +110,13 @@ function vendor_login_remaining_lock_seconds(PDO $pdo, string $rateKey): int
                 'SELECT COALESCE(MAX(id), 0)
                  FROM audit_logs
                  WHERE module = "vendors"
-                   AND action = "vendor_login"
+                   AND action = "vendor_login_rl_reset"
+                   AND record_id = :rate_ok
                    AND ip_address = :ip_ok
                    AND created_at >= DATE_SUB(NOW(), INTERVAL 900 SECOND)'
             );
             $lastOkStmt->bindValue(':ip_ok', $ip, PDO::PARAM_STR);
+            $lastOkStmt->bindValue(':rate_ok', $rateKey, PDO::PARAM_STR);
             $lastOkStmt->execute();
             $lastSuccessId = (int) $lastOkStmt->fetchColumn();
 
@@ -237,15 +250,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             OR v.contact_number = :v_mobile
             OR LOWER(u.email) = :u_email
             OR u.mobile = :u_mobile
-         ORDER BY (v.approval_status = "approved") DESC, (v.activation_status = "active") DESC, v.id DESC
+         ORDER BY (v.vendor_code = :o_code) DESC,
+                  (LOWER(u.email) = :o_email OR u.mobile = :o_mobile) DESC,
+                  (v.approval_status = "approved") DESC, (v.activation_status = "active") DESC, v.id DESC
          LIMIT 1'
     );
+    // vendors.contact_number / vendors.email are not unique in the schema; unique identifiers
+    // (vendor code, users.email, users.mobile) are ranked first so a shared contact number
+    // can never resolve a login to the wrong vendor.
     $stmt->execute([
         ':v_code' => $identCode,
         ':v_email' => $identEmail,
         ':v_mobile' => $identMobile,
         ':u_email' => $identEmail,
         ':u_mobile' => $identMobile,
+        ':o_code' => $identCode,
+        ':o_email' => $identEmail,
+        ':o_mobile' => $identMobile,
     ]);
     $account = $stmt->fetch();
 
@@ -430,6 +451,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         'vendor_code' => (string) $account['vendor_code'],
         'event' => 'login_success',
     ]);
+    vendor_login_record_audit($pdo, $userId, 'vendor_login_rl_reset', $rateKey, ['event' => 'rate_limit_reset']);
 
     header('Location: dashboard.php', true, 303);
     exit;

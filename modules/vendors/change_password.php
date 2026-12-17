@@ -5,6 +5,22 @@ require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
+
+// Escaping helper fallback (some config files expose e(), others as_e()).
+if (!function_exists('as_e')) {
+    function as_e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+const VENDOR_CP_MAX_ATTEMPTS = 5;
+const VENDOR_CP_LOCK_SECONDS = 900;
+
 $loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
 require_role(['vendor'], $loginTarget);
 
@@ -19,7 +35,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Aapla Sarthi Vendor Change Password] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 $vendorStmt = $pdo->prepare(
@@ -83,10 +100,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     $errors = [];
 
+    // Brute-force throttle: stolen-session attackers must not be able to guess the current password.
+    $cpThrottle = $_SESSION['vendor_cp_throttle'] ?? ['count' => 0, 'since' => time()];
+    if (!is_array($cpThrottle) || (time() - (int) ($cpThrottle['since'] ?? 0)) > VENDOR_CP_LOCK_SECONDS) {
+        $cpThrottle = ['count' => 0, 'since' => time()];
+    }
+
+    if ((int) $cpThrottle['count'] >= VENDOR_CP_MAX_ATTEMPTS) {
+        $_SESSION['vendor_cp_throttle'] = $cpThrottle;
+        vendor_cp_redirect(
+            'danger',
+            'Too many incorrect attempts. Please wait 15 minutes before trying again.'
+        );
+    }
+
     if ($currentPassword === '') {
         $errors['current_password'] = 'Please enter your current password.';
+    } elseif (strlen($currentPassword) > 256) {
+        $errors['current_password'] = 'Your current password is incorrect.';
     } elseif (!verify_user_password($currentPassword, (string) $vendor['password_hash'])) {
         $errors['current_password'] = 'Your current password is incorrect.';
+        $cpThrottle['count'] = (int) $cpThrottle['count'] + 1;
+        $_SESSION['vendor_cp_throttle'] = $cpThrottle;
     }
 
     if ($newPassword === '') {
@@ -194,7 +229,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 
     regenerate_session_safely();
-    unset($_SESSION['_csrf_token']);
+    unset($_SESSION['vendor_cp_throttle'], $_SESSION['_csrf_token']);
     generate_csrf_token();
 
     vendor_cp_redirect('success', 'Your Vendor Portal password has been updated securely.');

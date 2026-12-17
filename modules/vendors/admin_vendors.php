@@ -25,6 +25,20 @@ require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 require_once __DIR__ . '/../../config/mail.php';
 
+// This page can display one-time credentials: never let browsers/proxies cache it.
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
+
+// Escaping helper fallback (some config files expose e(), others as_e()).
+if (!function_exists('e')) {
+    function e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
 $configuredLogin = (string) env_value('AUTH_LOGIN_PATH', '');
 $loginTarget = $configuredLogin !== '' ? app_url($configuredLogin) : null;
 require_role(['admin'], $loginTarget);
@@ -40,7 +54,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Aapla Sarthi Admin Vendors] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 // Verify the authenticated session user is an active Admin in MySQL RBAC tables.
@@ -203,6 +218,35 @@ function db_table_exists(PDO $pdo, string $tableName): bool
     $exists = $stmt->fetchColumn() !== false;
     $cache[$tableName] = $exists;
     return $exists;
+}
+
+/**
+ * Safety guard: a vendor application must never be able to reset, block or
+ * reject a login that belongs to another platform role (e.g. an admin) just
+ * because vendors.user_id / email / mobile points at it.
+ */
+function assert_user_is_vendor_only(PDO $pdo, int $userId): void
+{
+    $stmt = $pdo->prepare(
+        'SELECT r.name
+         FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = :uid AND r.name <> "vendor"
+         LIMIT 1'
+    );
+    $stmt->execute([':uid' => $userId]);
+    $other = $stmt->fetchColumn();
+    if ($other !== false) {
+        throw new RuntimeException(
+            'The linked login account belongs to another platform role (' . (string) $other . '); action blocked.'
+        );
+    }
+}
+
+function format_admin_date(?string $value, string $format): string
+{
+    $ts = $value !== null && $value !== '' ? strtotime($value) : false;
+    return $ts === false ? '-' : date($format, $ts);
 }
 
 function record_vendor_admin_audit(
@@ -453,6 +497,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$existingUser) {
                     $linkedUserId = null;
                 } else {
+                    assert_user_is_vendor_only($pdo, $linkedUserId);
                     $updateUser = $pdo->prepare(
                         'UPDATE users
                          SET password_hash = :password_hash,
@@ -609,6 +654,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
 
             if ($vendor['user_id'] !== null) {
+                assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "rejected" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
             }
@@ -645,6 +691,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
 
             if ($vendor['user_id'] !== null) {
+                assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "blocked" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
             }
@@ -677,6 +724,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             )->execute([':id' => $vendorId]);
 
             if ($vendor['user_id'] !== null) {
+                assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "active" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
             }
@@ -717,10 +765,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        $publicError = $e instanceof RuntimeException
+        $publicError = ($e instanceof RuntimeException && !($e instanceof PDOException))
             ? $e->getMessage()
             : 'Unable to update vendor status due to a database error.';
-        if (!($e instanceof RuntimeException)) {
+        if (!($e instanceof RuntimeException) || $e instanceof PDOException) {
             error_log('[Aapla Sarthi Admin Vendors] ' . $e->getMessage());
         }
         set_admin_vendor_flash('danger', $publicError);
@@ -1351,7 +1399,7 @@ if ($hasCentralHeader) {
         </div>
         <div class="av-gap-2">
           <span class="av-pill av-pill-blue">RBAC: Admin Restricted</span>
-          <span class="av-pill av-pill-gold">20% Member Commission Role</span>
+          <span class="av-pill av-pill-gold">Commission-Based Vendor Role</span>
         </div>
       </div>
     </div>
@@ -1525,8 +1573,8 @@ if ($hasCentralHeader) {
                   </td>
                   <td><strong><?php echo e((string) $v['pincode']); ?></strong></td>
                   <td style="white-space:nowrap;">
-                    <div><?php echo e(date('d M Y', strtotime((string) $v['application_date']))); ?></div>
-                    <div class="av-muted"><?php echo e(date('h:i A', strtotime((string) $v['application_date']))); ?></div>
+                    <div><?php echo e(format_admin_date($v['application_date'] ?? null, 'd M Y')); ?></div>
+                    <div class="av-muted"><?php echo e(format_admin_date($v['application_date'] ?? null, 'h:i A')); ?></div>
                   </td>
                   <td>
                     <span class="av-badge <?php echo e($state['badge_class']); ?>"><?php echo e($state['label']); ?></span>
@@ -1631,7 +1679,7 @@ if ($hasCentralHeader) {
             <tbody>
               <?php foreach ($recentAudits as $audit): ?>
                 <tr>
-                  <td style="white-space:nowrap;"><?php echo e(date('d M Y, H:i:s', strtotime((string) $audit['created_at']))); ?></td>
+                  <td style="white-space:nowrap;"><?php echo e(format_admin_date($audit['created_at'] ?? null, 'd M Y, H:i:s')); ?></td>
                   <td><span class="av-pill av-pill-blue"><?php echo e((string) $audit['action']); ?></span></td>
                   <td>Vendor #<?php echo e((string) ($audit['record_id'] ?? '-')); ?></td>
                   <td style="word-break:break-word;"><?php echo e((string) ($audit['actor_email'] ?? $audit['actor_mobile'] ?? 'Admin')); ?></td>

@@ -20,6 +20,16 @@ require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 require_once __DIR__ . '/ledger_query.php';
 
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+}
+if (!function_exists('e')) {
+    function e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
 $commissionHelper = __DIR__ . '/commission_helper.php';
 if (is_file($commissionHelper)) {
     require_once $commissionHelper;
@@ -52,6 +62,7 @@ $vendorStmt = $pdo->prepare(
      FROM vendors v
      INNER JOIN users u ON u.id = v.user_id
      WHERE v.user_id = :user_id
+       AND u.status = "active"
      LIMIT 1'
 );
 $vendorStmt->execute([':user_id' => (int) $userId]);
@@ -90,8 +101,8 @@ $paidSharePercent = $totalCommission > 0.0
     : 0.0;
 
 // Validate optional GET date filter (used for filtered view & trend breakdown; keeps fixed 9 KPIs accurate)
-$rawFrom = trim((string) ($_GET['from_date'] ?? ''));
-$rawTo = trim((string) ($_GET['to_date'] ?? ''));
+$rawFrom = isset($_GET['from_date']) && is_string($_GET['from_date']) ? trim($_GET['from_date']) : '';
+$rawTo = isset($_GET['to_date']) && is_string($_GET['to_date']) ? trim($_GET['to_date']) : '';
 $dateFilterError = null;
 
 $isValidYmd = static function (string $value): bool {
@@ -125,13 +136,13 @@ $buildRegDateFilter = static function (string $from, string $to, int $vId, bool 
     ];
     $params = [':vendor_id' => $vId];
     if ($from !== '') {
-        $conditions[] = 'DATE(mr.registration_date) >= :from_date';
+        $conditions[] = 'mr.registration_date >= :from_date';
         $params[':from_date'] = $from;
     } elseif ($defaultSixMonths) {
         $conditions[] = 'mr.registration_date >= DATE_SUB(DATE_FORMAT(CURDATE(), "%Y-%m-01"), INTERVAL 5 MONTH)';
     }
     if ($to !== '') {
-        $conditions[] = 'DATE(mr.registration_date) <= :to_date';
+        $conditions[] = 'mr.registration_date < DATE_ADD(:to_date, INTERVAL 1 DAY)';
         $params[':to_date'] = $to;
     }
     return [$conditions, $params];
@@ -148,11 +159,12 @@ $trendStmt = $pdo->prepare(
      FROM member_registrations mr
      WHERE ' . implode(' AND ', $trendConditions) . '
      GROUP BY DATE_FORMAT(mr.registration_date, "%Y-%m"), DATE_FORMAT(mr.registration_date, "%b %Y")
-     ORDER BY ym ASC
+     ORDER BY ym DESC
      LIMIT 12'
 );
 $trendStmt->execute($trendParams);
-$trendRows = $trendStmt->fetchAll();
+// Newest 12 months fetched (DESC) so long ranges keep the latest data; flip back for display.
+$trendRows = array_reverse($trendStmt->fetchAll());
 
 // Card Type Distribution (Health Card vs Gold Card vs Other / Unassigned)
 [$cardConditions, $cardParams] = $buildRegDateFilter($rawFrom, $rawTo, $vendorId, false);
@@ -213,8 +225,11 @@ $adStmt = $pdo->prepare(
      ORDER BY alm.display_order ASC, a.display_order ASC, a.id DESC
      LIMIT 10'
 );
-$adStmt->execute();
-$centralAds = $adStmt->fetchAll();
+$centralAds = [];
+if ($centralSliderAds === [] || !function_exists('as_render_ad_slider')) {
+    $adStmt->execute();
+    $centralAds = $adStmt->fetchAll();
+}
 
 $resolveSafeAdImage = static function (?string $rawPath): ?string {
     $path = trim((string) $rawPath);
@@ -236,7 +251,13 @@ $resolveSafeAdUrl = static function (?string $rawUrl): ?string {
     if (preg_match('#^https?://#i', $url)) {
         return $url;
     }
-    if (!preg_match('#^[a-zA-Z][a-zA-Z0-9+.-]*:#', $url) && !str_contains($url, '..')) {
+    // Plain relative paths only: reject protocol-relative ("//evil.com") and backslash tricks.
+    if (
+        !preg_match('#^[a-zA-Z][a-zA-Z0-9+.-]*:#', $url)
+        && !str_starts_with($url, '//')
+        && !str_contains($url, '\\')
+        && !str_contains($url, '..')
+    ) {
         return $url;
     }
     return null;

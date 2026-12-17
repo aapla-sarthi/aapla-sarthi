@@ -23,7 +23,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Aapla Sarthi Vendor Export CSV] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 $vendor = require_authenticated_vendor($pdo);
@@ -95,7 +96,7 @@ if ($exportType === 'summary') {
         'Commission Paid (INR)',
         'Commission Pending (INR)',
     ];
-    fputcsv($output, array_map('sanitize_csv_cell', $headers));
+    fputcsv($output, array_map('sanitize_csv_cell', $headers), ',', '"', '');
 
     foreach ($rows as $row) {
         $total = (int) ($row['total_enrolments'] ?? 0);
@@ -117,7 +118,7 @@ if ($exportType === 'summary') {
             number_format((float) ($row['commission_paid'] ?? 0), 2, '.', ''),
             number_format((float) ($row['commission_pending'] ?? 0), 2, '.', ''),
         ];
-        fputcsv($output, array_map('sanitize_csv_cell', $csvRow));
+        fputcsv($output, array_map('sanitize_csv_cell', $csvRow), ',', '"', '');
     }
 } else {
     $headers = [
@@ -135,7 +136,7 @@ if ($exportType === 'summary') {
         'Payment Status',
         'Registration Status',
     ];
-    fputcsv($output, array_map('sanitize_csv_cell', $headers));
+    fputcsv($output, array_map('sanitize_csv_cell', $headers), ',', '"', '');
 
     foreach ($rows as $row) {
         $cardLabel = match ((string) ($row['card_type'] ?? 'none')) {
@@ -145,7 +146,9 @@ if ($exportType === 'summary') {
         };
 
         $csvRow = [
-            $row['report_date'] ? date('Y-m-d H:i:s', strtotime((string) $row['report_date'])) : '',
+            (!empty($row['report_date']) && ($ts = strtotime((string) $row['report_date'])) !== false)
+                ? date('Y-m-d H:i:s', $ts)
+                : '',
             (string) ($row['transaction_id'] ?? ''),
             (string) ($row['member_name'] ?? ''),
             (string) ($row['member_code'] ?? ''),
@@ -160,7 +163,7 @@ if ($exportType === 'summary') {
             ucfirst((string) ($row['registration_status'] ?? 'pending')),
         ];
 
-        fputcsv($output, array_map('sanitize_csv_cell', $csvRow));
+        fputcsv($output, array_map('sanitize_csv_cell', $csvRow), ',', '"', '');
     }
 }
 

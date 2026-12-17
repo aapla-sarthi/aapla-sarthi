@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/commission_helper.php';
 
 $razorpayLib = __DIR__ . '/includes/razorpay.php';
 if (!is_file($razorpayLib)) {
@@ -32,7 +33,6 @@ if (!headers_sent()) {
     header('Pragma: no-cache');
 }
 
-const VP_COMMISSION_PERCENT = 20.00;
 const VP_MAX_PHOTO_BYTES    = 2 * 1024 * 1024;
 const VP_MAX_PHOTO_PIXELS   = 16000000;   // blocks decompression-bomb images
 const VP_MAX_REGS_PER_HOUR  = 30;         // per vendor, abuse / spam throttle
@@ -45,13 +45,15 @@ class VpUserError extends RuntimeException
 $pdo = get_db_connection();
 
 $vStmt = $pdo->prepare(
-    'SELECT id, vendor_code, business_name, approval_status, activation_status
-     FROM vendors WHERE user_id = :uid LIMIT 1'
+    'SELECT v.id, v.vendor_code, v.business_name, v.approval_status, v.activation_status, u.status AS user_status
+     FROM vendors v
+     INNER JOIN users u ON u.id = v.user_id
+     WHERE v.user_id = :uid LIMIT 1'
 );
 $vStmt->execute([':uid' => $vendorUserId]);
 $vendor = $vStmt->fetch();
 
-if (!$vendor || $vendor['approval_status'] !== 'approved' || $vendor['activation_status'] !== 'active') {
+if (!$vendor || $vendor['user_status'] !== 'active' || $vendor['approval_status'] !== 'approved' || $vendor['activation_status'] !== 'active') {
     deny_unauthorized_access(403, 'Active approved vendor account required.');
 }
 $vendorId = (int) $vendor['id'];
@@ -81,6 +83,26 @@ function vp_redirect_self(): never
     exit;
 }
 
+function vp_razorpay_env_mismatch(): bool
+{
+    if (!function_exists('env_value')) {
+        return false;
+    }
+    $kid = trim((string) env_value('RAZORPAY_KEY_ID', ''));
+    if ($kid === '') {
+        return false;
+    }
+    $rawEnv = strtolower(trim((string) env_value('APP_ENV', 'production')));
+    $isProd = !in_array($rawEnv, ['local', 'development', 'dev'], true);
+    if ($isProd && str_starts_with($kid, 'rzp_test_')) {
+        return true;
+    }
+    if (!$isProd && str_starts_with($kid, 'rzp_live_')) {
+        return true;
+    }
+    return false;
+}
+
 function vp_has_razorpay_keys(): bool
 {
     if (!function_exists('env_value') || !function_exists('cards_api') || !function_exists('cards_key')) {
@@ -88,7 +110,14 @@ function vp_has_razorpay_keys(): bool
     }
     $kid  = trim((string) env_value('RAZORPAY_KEY_ID', ''));
     $ksec = trim((string) env_value('RAZORPAY_KEY_SECRET', ''));
-    return $kid !== '' && $ksec !== '';
+    if ($kid === '' || $ksec === '') {
+        return false;
+    }
+    if (vp_razorpay_env_mismatch()) {
+        error_log('[register_customer] Razorpay key prefix does not match APP_ENV; disabling online gateway.');
+        return false;
+    }
+    return true;
 }
 
 function vp_is_test_key(string $keyId): bool
@@ -102,7 +131,7 @@ function vp_is_test_key(string $keyId): bool
  */
 function vp_manual_verify_allowed(): bool
 {
-    if (vp_has_razorpay_keys() || !function_exists('env_value')) {
+    if (vp_has_razorpay_keys() || vp_razorpay_env_mismatch() || !function_exists('env_value')) {
         return false;
     }
     $env = strtolower(trim((string) env_value('APP_ENV', 'production')));
@@ -272,8 +301,8 @@ function vp_validate_photo(array $file): string
 }
 
 /**
- * Stores the photo. When GD is available the image is re-encoded, which strips EXIF/GPS data
- * and any payload hidden inside the file. Falls back to a plain move if GD can't handle it.
+ * Stores the photo by re-encoding with GD (strips EXIF/GPS, fixes orientation, rejects corrupt files).
+ * Never falls back to a raw move_uploaded_file().
  */
 function vp_store_photo(string $tmp, string $mime, string $dest): void
 {
@@ -282,39 +311,60 @@ function vp_store_photo(string $tmp, string $mime, string $dest): void
         throw new RuntimeException('Photo storage directory is not writable.');
     }
 
-    $ok = false;
-    if (extension_loaded('gd')) {
-        $img = false;
-        if ($mime === 'image/jpeg') {
-            $img = @imagecreatefromjpeg($tmp);
-        } elseif ($mime === 'image/png') {
-            $img = @imagecreatefrompng($tmp);
-        } elseif ($mime === 'image/webp' && function_exists('imagecreatefromwebp')) {
-            $img = @imagecreatefromwebp($tmp);
-        }
+    if (!extension_loaded('gd')) {
+        error_log('[register_customer] PHP GD extension is not loaded; refusing raw photo upload.');
+        throw new VpUserError('Photo processing is temporarily unavailable. Please contact support.');
+    }
 
-        if ($img !== false) {
-            if ($mime !== 'image/jpeg') {
-                imagealphablending($img, false);
-                imagesavealpha($img, true);
-            }
-            if ($mime === 'image/jpeg') {
-                $ok = imagejpeg($img, $dest, 88);
-            } elseif ($mime === 'image/png') {
-                $ok = imagepng($img, $dest, 6);
-            } elseif (function_exists('imagewebp')) {
-                $ok = imagewebp($img, $dest, 85);
+    $img = false;
+    if ($mime === 'image/jpeg') {
+        $img = @imagecreatefromjpeg($tmp);
+    } elseif ($mime === 'image/png') {
+        $img = @imagecreatefrompng($tmp);
+    } elseif ($mime === 'image/webp' && function_exists('imagecreatefromwebp')) {
+        $img = @imagecreatefromwebp($tmp);
+    }
+
+    if ($img === false) {
+        throw new VpUserError('The uploaded photo is corrupted or unreadable. Please upload a valid image.');
+    }
+
+    if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($tmp);
+        $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+        $angle = match ($orientation) {
+            3 => 180,
+            6 => -90,
+            8 => 90,
+            default => 0,
+        };
+        if ($angle !== 0) {
+            $rotated = @imagerotate($img, $angle, 0);
+            if ($rotated !== false) {
+                $img = $rotated;
             }
         }
+    }
+
+    if ($mime !== 'image/jpeg') {
+        imagealphablending($img, false);
+        imagesavealpha($img, true);
+    }
+
+    $ok = false;
+    if ($mime === 'image/jpeg') {
+        $ok = imagejpeg($img, $dest, 88);
+    } elseif ($mime === 'image/png') {
+        $ok = imagepng($img, $dest, 6);
+    } elseif (function_exists('imagewebp')) {
+        $ok = imagewebp($img, $dest, 85);
     }
 
     if (!$ok) {
         if (is_file($dest)) {
             @unlink($dest);
         }
-        if (!move_uploaded_file($tmp, $dest)) {
-            throw new RuntimeException('Failed to save photo.');
-        }
+        throw new RuntimeException('Failed to save photo.');
     }
     @chmod($dest, 0644);
 }
@@ -473,7 +523,7 @@ function vp_settle_registration_payment(
     try {
         $rStmt = $pdo->prepare(
             'SELECT mr.id, mr.member_id, mr.vendor_id, mr.card_type, mr.amount, mr.status AS reg_status,
-                    mr.registration_date, m.full_name, m.member_code, m.distributor_id
+                    mr.registration_date, m.full_name, m.member_code, m.mobile, m.distributor_id
              FROM member_registrations mr
              INNER JOIN members m ON m.id = mr.member_id
              WHERE mr.id = :rid AND mr.vendor_id = :vid
@@ -488,8 +538,27 @@ function vp_settle_registration_payment(
         if ($regRow['reg_status'] === 'successful') {
             throw new VpUserError('Registration is already paid/successful. Duplicate payment is blocked.');
         }
-        if ($regRow['reg_status'] !== 'pending') {
+        $allowLateGateway = $viaGateway && $nextStatus === 'successful' && $regRow['reg_status'] === 'failed';
+        if ($regRow['reg_status'] !== 'pending' && !$allowLateGateway) {
             throw new VpUserError('Only pending registrations can be updated.');
+        }
+        if ($allowLateGateway) {
+            $dupChk = $pdo->prepare(
+                'SELECT 1 FROM members m
+                 INNER JOIN member_registrations mr ON mr.member_id = m.id
+                 WHERE m.mobile = :mob AND mr.card_type = :ct
+                   AND mr.status IN ("pending","successful")
+                   AND mr.id <> :rid
+                 LIMIT 1 FOR UPDATE'
+            );
+            $dupChk->execute([
+                ':mob' => (string) $regRow['mobile'],
+                ':ct'  => (string) $regRow['card_type'],
+                ':rid' => $regId,
+            ]);
+            if ($dupChk->fetchColumn() !== false) {
+                throw new VpUserError('Another pending or active registration exists for this mobile and card type. Please contact admin to refund this payment.');
+            }
         }
 
         $pStmt = $pdo->prepare(
@@ -594,30 +663,12 @@ function vp_settle_registration_payment(
                 $paymentId = (int) $pdo->lastInsertId();
             }
 
-            // Record vendor commission once per verified payment (if not already recorded).
+            // Record vendor commission via centralized commission_helper.php (uses commission_rules + idempotent commission_key).
             $amtFloat = (float) $regRow['amount'];
             if ($amtFloat > 0) {
-                $chkComm = $pdo->prepare(
-                    'SELECT 1 FROM commission_ledger
-                     WHERE recipient_type = "vendor" AND vendor_id = :vid AND source_payment_id = :pid
-                     LIMIT 1'
-                );
-                $chkComm->execute([':vid' => $vendorId, ':pid' => $paymentId]);
-                if ($chkComm->fetchColumn() === false) {
-                    $commAmt = round($amtFloat * (VP_COMMISSION_PERCENT / 100), 2);
-                    $pdo->prepare(
-                        'INSERT INTO commission_ledger
-                           (recipient_type, vendor_id, distributor_id, source_type, source_payment_id,
-                            commission_percent, commissionable_amount, commission_amount, paid_amount, pending_amount, payment_status, status)
-                         VALUES ("vendor", :vid, NULL, "payment", :pid, :pct, :base_amt, :comm_amt, 0.00, :pend_amt, "pending", "approved")'
-                    )->execute([
-                        ':vid'      => $vendorId,
-                        ':pid'      => $paymentId,
-                        ':pct'      => VP_COMMISSION_PERCENT,
-                        ':base_amt' => $amtFloat,
-                        ':comm_amt' => $commAmt,
-                        ':pend_amt' => $commAmt,
-                    ]);
+                $commRes = record_vendor_registration_commission($pdo, $regId, $vendorUserId);
+                if (empty($commRes['success'])) {
+                    throw new RuntimeException((string) ($commRes['message'] ?? 'Unable to record vendor commission.'));
                 }
             }
 
@@ -658,7 +709,7 @@ $plans = [
 
 $errors = [];
 $old = [
-    'pincode'   => substr((string) preg_replace('/\D/', '', (string) ($_GET['pin'] ?? '')), 0, 6),
+    'pincode'   => preg_replace('/\D/', '', is_string($_GET['pin'] ?? null) ? $_GET['pin'] : '') ?? '',
     'plan_key'  => '',
     'full_name' => '',
     'mobile'    => '',
@@ -669,11 +720,12 @@ $old = [
 $savedMsg = (string) ($_SESSION['vcr_saved'] ?? '');
 unset($_SESSION['vcr_saved']);
 
-$rzpEnabled  = vp_has_razorpay_keys();
-$rzpKeyId    = $rzpEnabled ? trim((string) env_value('RAZORPAY_KEY_ID', '')) : '';
-$rzpIsTest   = $rzpEnabled && vp_is_test_key($rzpKeyId);
-$manualOk    = vp_manual_verify_allowed();
-$canCheckPay = $rzpEnabled || $manualOk;
+$rzpEnvMismatch = vp_razorpay_env_mismatch();
+$rzpEnabled     = vp_has_razorpay_keys();
+$rzpKeyId       = $rzpEnabled ? trim((string) env_value('RAZORPAY_KEY_ID', '')) : '';
+$rzpIsTest      = $rzpEnabled && vp_is_test_key($rzpKeyId);
+$manualOk       = vp_manual_verify_allowed();
+$canCheckPay    = $rzpEnabled || $manualOk;
 
 // ---------------------------------------------------------------------------
 // POST handling
@@ -703,8 +755,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pInfo = vp_get_vendor_payment($pdo, $regId, $vendorId);
-                if (($pInfo['reg_status'] ?? '') !== 'pending') {
-                    throw new VpUserError('Only pending registrations can be verified.');
+                if (!in_array((string) ($pInfo['reg_status'] ?? ''), ['pending', 'failed'], true)) {
+                    throw new VpUserError('Only pending or failed registrations can be verified.');
                 }
 
                 // The order ID must be EXACTLY the one we created for this registration.
@@ -758,12 +810,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif (isset($_POST['submit_customer_reg'])) {
             // ----- New customer registration -----
-            $old['pincode']   = substr((string) preg_replace('/\D/', '', (string) ($_POST['pincode'] ?? '')), 0, 6);
-            $old['plan_key']  = vp_clean_line((string) ($_POST['plan_key'] ?? ''), 50);
-            $old['full_name'] = vp_clean_line((string) ($_POST['full_name'] ?? ''), 100);
-            $old['mobile']    = substr((string) preg_replace('/\D/', '', (string) ($_POST['mobile'] ?? '')), 0, 10);
-            $old['email']     = vp_clean_line((string) ($_POST['email'] ?? ''), 254);
-            $old['address']   = vp_clean_multiline((string) ($_POST['address'] ?? ''), 500);
+            $old['pincode']   = preg_replace('/\D/', '', is_string($_POST['pincode'] ?? null) ? $_POST['pincode'] : '') ?? '';
+            $old['plan_key']  = vp_clean_line(is_string($_POST['plan_key'] ?? null) ? $_POST['plan_key'] : '', 50);
+            $old['full_name'] = vp_clean_line(is_string($_POST['full_name'] ?? null) ? $_POST['full_name'] : '', 100);
+            $old['mobile']    = preg_replace('/\D/', '', is_string($_POST['mobile'] ?? null) ? $_POST['mobile'] : '') ?? '';
+            $old['email']     = vp_clean_line(is_string($_POST['email'] ?? null) ? $_POST['email'] : '', 254);
+            $old['address']   = vp_clean_multiline(is_string($_POST['address'] ?? null) ? $_POST['address'] : '', 500);
             $agreed           = !empty($_POST['terms_accepted']);
 
             $chosen = null;
@@ -813,11 +865,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($errors === [] && $chosen !== null && $photoTmp !== null && $photoMime !== null) {
                 $savedPhotoAbs = null;
+                $lockName = 'vp_reg_' . substr(hash('sha256', $old['mobile'] . '|' . $chosen['card_type']), 0, 56);
+                $gotLock = false;
                 try {
                     $extMap     = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
                     $photoName  = 'cust_' . $vendorId . '_' . bin2hex(random_bytes(12)) . '.' . $extMap[$photoMime];
                     $photoAbs   = __DIR__ . '/../../storage/vendor_member_photos/' . $photoName;
                     $photoPath  = 'storage/vendor_member_photos/' . $photoName;
+
+                    $lockStmt = $pdo->prepare('SELECT GET_LOCK(:lk, 5)');
+                    $lockStmt->execute([':lk' => $lockName]);
+                    $gotLock = ((int) $lockStmt->fetchColumn()) === 1;
+                    if (!$gotLock) {
+                        throw new VpUserError('Another registration for this mobile and card type is currently being processed. Please try again.');
+                    }
 
                     $pdo->beginTransaction();
 
@@ -913,6 +974,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $savedPhotoAbs = $photoAbs;
 
                     $pdo->commit();
+                    if ($gotLock) {
+                        $pdo->prepare('SELECT RELEASE_LOCK(:lk)')->execute([':lk' => $lockName]);
+                        $gotLock = false;
+                    }
                     $_SESSION['vcr_saved'] = 'Saved ' . $memberCode . ' for ' . $old['full_name'] . ' | Order: ' . $orderId . ' | Payable: ₹' . number_format((float) $chosen['amount'], 2);
                     vp_redirect_self();
                 } catch (Throwable $e) {
@@ -922,7 +987,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($savedPhotoAbs !== null && is_file($savedPhotoAbs)) {
                         @unlink($savedPhotoAbs);
                     }
-                    $errors[] = vp_error_message($e, 'Could not save the registration. Please try again.');
+                    if ($e instanceof PDOException && ((string) $e->getCode() === '40001' || (int) ($e->errorInfo[1] ?? 0) === 1213)) {
+                        $errors[] = 'Another registration for this mobile and card type is already being processed. Please try again.';
+                    } else {
+                        $errors[] = vp_error_message($e, 'Could not save the registration. Please try again.');
+                    }
+                } finally {
+                    if ($gotLock) {
+                        try {
+                            $relStmt = $pdo->prepare('SELECT RELEASE_LOCK(:lk)');
+                            $relStmt->execute([':lk' => $lockName]);
+                        } catch (Throwable $relErr) {
+                            error_log('[register_customer] RELEASE_LOCK failed: ' . $relErr->getMessage());
+                        }
+                    }
                 }
             }
         }
@@ -1014,7 +1092,9 @@ if (is_file($header)) require_once $header;
     </div>
   <?php endif; ?>
 
-  <?php if ($rzpIsTest): ?>
+  <?php if ($rzpEnvMismatch): ?>
+    <div class="vcr-err">Payment gateway configuration mismatch (key mode does not match APP_ENV). Online payments are paused until corrected.</div>
+  <?php elseif ($rzpIsTest): ?>
     <div class="vcr-note">
       <strong>Razorpay TEST mode.</strong> In the UPI section enter <code>success@razorpay</code> to simulate a successful payment or <code>failure@razorpay</code> to simulate a failure.
     </div>
@@ -1132,6 +1212,15 @@ if (is_file($header)) require_once $header;
               $ordId = (string) ($r['gateway_order_id'] ?? '');
               $hasRealOrder = $rzpEnabled && preg_match('/^order_[a-zA-Z0-9]+$/D', $ordId) === 1;
               $paiseAmt = (int) round(((float) $r['amount']) * 100);
+              // The auto status (Active / Expired ...) only applies once payment succeeded.
+              $schedStatus = '';
+              if ($sched !== null) {
+                  $schedStatus = ((string) $r['reg_status'] === 'successful')
+                      ? $sched['auto_status']
+                      : (((string) $r['reg_status'] === 'pending')
+                          ? 'Awaiting Payment'
+                          : 'Not Active (' . ucfirst((string) $r['reg_status']) . ')');
+              }
           ?>
             <tr>
               <td><strong><?= h((string) $r['member_code']) ?></strong></td>
@@ -1152,7 +1241,7 @@ if (is_file($header)) require_once $header;
                 <?php if ($sched !== null): ?>
                   Reg: <?= h($sched['reg_dmy']) ?><br>
                   Act: <?= h($sched['act_dmy']) ?> &rarr; Exp: <?= h($sched['exp_dmy']) ?><br>
-                  <strong><?= h($sched['auto_status']) ?></strong>
+                  <strong><?= h($schedStatus) ?></strong>
                 <?php else: ?>
                   <span style="color:#64748b;">N/A (Free/Non-paid)</span>
                 <?php endif; ?>
@@ -1186,6 +1275,13 @@ if (is_file($header)) require_once $header;
                               onclick="return confirm('Mark this registration as failed? This cannot be undone.');">Mark Failed</button>
                     </form>
                   </div>
+                <?php elseif ($r['reg_status'] === 'failed' && $rzpEnabled && $hasRealOrder && ($r['pay_status'] ?? '') !== 'successful'): ?>
+                  <form method="post" style="display:inline-flex; gap:6px; flex-wrap:wrap;">
+                    <?= csrf_input() ?>
+                    <input type="hidden" name="update_payment_status" value="1">
+                    <input type="hidden" name="reg_id" value="<?= (int) $r['reg_id'] ?>">
+                    <button type="submit" name="next_status" value="successful" class="vcr-btn-ok">Check Payment Status</button>
+                  </form>
                 <?php else: ?>
                   <span style="color:#64748b;">Settled</span>
                 <?php endif; ?>

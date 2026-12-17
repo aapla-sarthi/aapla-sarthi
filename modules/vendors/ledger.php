@@ -11,6 +11,16 @@ require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 require_once __DIR__ . '/ledger_query.php';
 
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+}
+if (!function_exists('as_e')) {
+    function as_e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
 $loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
 require_role(['vendor'], $loginTarget);
 
@@ -23,9 +33,11 @@ $pdo = get_db_connection();
 
 // Resolve vendor profile from the authenticated session. Never accept vendor IDs from the URL.
 $vendorStmt = $pdo->prepare(
-    'SELECT id, user_id, vendor_code, business_name, approval_status, activation_status
-     FROM vendors
-     WHERE user_id = :user_id
+    'SELECT v.id, v.user_id, v.vendor_code, v.business_name, v.approval_status, v.activation_status,
+            u.status AS user_status
+     FROM vendors v
+     INNER JOIN users u ON u.id = v.user_id
+     WHERE v.user_id = :user_id
      LIMIT 1'
 );
 $vendorStmt->execute([':user_id' => (int) $userId]);
@@ -34,19 +46,23 @@ $vendor = $vendorStmt->fetch();
 if (!$vendor) {
     deny_unauthorized_access(403, 'Authorised Vendor profile not found for this account.');
 }
-if ($vendor['approval_status'] !== 'approved' || $vendor['activation_status'] !== 'active') {
+if (
+    $vendor['approval_status'] !== 'approved'
+    || $vendor['activation_status'] !== 'active'
+    || $vendor['user_status'] !== 'active'
+) {
     deny_unauthorized_access(403, 'Your Authorised Vendor account is not approved and active.');
 }
 
 // Validate filters before passing them to the shared query layer.
 $allowedPeriods = ['all', 'daily', 'weekly', 'monthly', 'yearly', 'custom'];
-$period = strtolower(trim((string) ($_GET['period'] ?? 'all')));
+$period = strtolower(trim(is_string($_GET['period'] ?? null) ? $_GET['period'] : 'all'));
 if (!in_array($period, $allowedPeriods, true)) {
     $period = 'all';
 }
 
-$fromDate = trim((string) ($_GET['from_date'] ?? ''));
-$toDate = trim((string) ($_GET['to_date'] ?? ''));
+$fromDate = isset($_GET['from_date']) && is_string($_GET['from_date']) ? trim($_GET['from_date']) : '';
+$toDate = isset($_GET['to_date']) && is_string($_GET['to_date']) ? trim($_GET['to_date']) : '';
 $dateError = null;
 $isValidDate = static function (string $value): bool {
     if ($value === '') {
@@ -65,11 +81,15 @@ if ($fromDate !== '' && $toDate !== '' && $fromDate > $toDate) {
     [$fromDate, $toDate] = [$toDate, $fromDate];
     $dateError = 'The date range was adjusted because the start date was later than the end date.';
 }
+// Dates typed while "All Time" is selected were silently ignored: treat them as a custom range.
+if ($period === 'all' && ($fromDate !== '' || $toDate !== '')) {
+    $period = 'custom';
+}
 if ($period === 'custom' && $fromDate === '' && $toDate === '') {
     $dateError = $dateError ?? 'Select at least one date for a custom range.';
 }
 
-$paymentStatus = strtolower(trim((string) ($_GET['payment_status'] ?? '')));
+$paymentStatus = strtolower(trim(is_string($_GET['payment_status'] ?? null) ? $_GET['payment_status'] : ''));
 $allowedStatuses = ['', 'pending', 'paid', 'partially_paid', 'cancelled'];
 if (!in_array($paymentStatus, $allowedStatuses, true)) {
     $paymentStatus = '';

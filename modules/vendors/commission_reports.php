@@ -13,39 +13,63 @@ require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 require_once __DIR__ . '/ledger_query.php';
 
+if (!function_exists('as_e')) {
+    function as_e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+// Explicit RBAC guard (do not rely only on the helper in ledger_query.php).
+$loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
+require_role(['vendor'], $loginTarget);
+
 $pdo = get_db_connection();
 $vendorId = get_authenticated_vendor_id($pdo);
 
 $vendorStmt = $pdo->prepare(
-    'SELECT id, vendor_code, business_name
-     FROM vendors
-     WHERE id = :id
+    'SELECT v.id, v.vendor_code, v.business_name, v.approval_status, v.activation_status, u.status AS user_status
+     FROM vendors v
+     INNER JOIN users u ON u.id = v.user_id
+     WHERE v.id = :id
      LIMIT 1'
 );
 $vendorStmt->execute([':id' => $vendorId]);
-$vendor = $vendorStmt->fetch() ?: [
-    'vendor_code' => 'VENDOR',
-    'business_name' => 'Authorised Vendor',
-];
+$vendor = $vendorStmt->fetch();
+
+if (
+    !$vendor
+    || $vendor['approval_status'] !== 'approved'
+    || $vendor['activation_status'] !== 'active'
+    || $vendor['user_status'] !== 'active'
+) {
+    deny_unauthorized_access(403, 'Your Authorised Vendor account is not active.');
+}
+
+$qs = static fn(string $key): string => isset($_GET[$key]) && is_string($_GET[$key]) ? trim($_GET[$key]) : '';
 
 $allowedPeriods = ['all', 'daily', 'weekly', 'monthly', 'yearly', 'custom'];
-$period = isset($_GET['period']) && in_array($_GET['period'], $allowedPeriods, true)
-    ? $_GET['period']
-    : 'all';
+$period = in_array($qs('period'), $allowedPeriods, true) ? $qs('period') : 'all';
 
-$fromDate = isset($_GET['from_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['from_date'])
-    ? $_GET['from_date']
-    : null;
-$toDate = isset($_GET['to_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['to_date'])
-    ? $_GET['to_date']
-    : null;
+$isRealDate = static function (string $v): bool {
+    $dt = DateTimeImmutable::createFromFormat('Y-m-d', $v);
+    return $dt !== false && $dt->format('Y-m-d') === $v;
+};
+$fromDate = $isRealDate($qs('from_date')) ? $qs('from_date') : null;
+$toDate = $isRealDate($qs('to_date')) ? $qs('to_date') : null;
+if ($fromDate !== null && $toDate !== null && $fromDate > $toDate) {
+    [$fromDate, $toDate] = [$toDate, $fromDate];
+}
 
 $allowedPayStatuses = ['pending', 'paid', 'partially_paid', 'cancelled'];
-$paymentStatus = isset($_GET['payment_status']) && in_array($_GET['payment_status'], $allowedPayStatuses, true)
-    ? $_GET['payment_status']
-    : null;
+$paymentStatus = in_array($qs('payment_status'), $allowedPayStatuses, true) ? $qs('payment_status') : null;
 
-$page = max(1, (int) ($_GET['page'] ?? 1));
+// Dates typed while "All Time" is selected were silently ignored: treat them as a custom range.
+if ($period === 'all' && ($fromDate !== null || $toDate !== null)) {
+    $period = 'custom';
+}
+
+$page = max(1, (int) $qs('page'));
 $perPage = 20;
 
 $summary = get_vendor_report_summary($pdo, $period, $fromDate, $toDate);
@@ -54,12 +78,13 @@ $range = resolve_date_filter_range($period, $fromDate, $toDate);
 $revWhere = "WHERE recipient_type = 'vendor' AND vendor_id = :vendor_id AND status = 'cancelled'";
 $revParams = [':vendor_id' => $vendorId];
 if ($range['start'] !== null) {
-    $revWhere .= " AND calculation_date >= :start_date";
-    $revParams[':start_date'] = $range['start'];
+    $revWhere .= " AND DATE(calculation_date) >= :start_date";
+    $revParams[':start_date'] = substr((string) $range['start'], 0, 10);
 }
 if ($range['end'] !== null) {
-    $revWhere .= " AND calculation_date <= :end_date";
-    $revParams[':end_date'] = $range['end'];
+    // DATE() so a DATETIME column still includes the whole end day.
+    $revWhere .= " AND DATE(calculation_date) <= :end_date";
+    $revParams[':end_date'] = substr((string) $range['end'], 0, 10);
 }
 $revStmt = $pdo->prepare("
     SELECT
@@ -80,8 +105,12 @@ $ledgerData = get_vendor_ledger_paginated(
     $toDate,
     $paymentStatus
 );
-$rows = $ledgerData['rows'];
 $totalPages = max(1, (int) $ledgerData['total_pages']);
+if ($page > $totalPages) {
+    $page = $totalPages;
+    $ledgerData = get_vendor_ledger_paginated($pdo, $page, $perPage, $period, $fromDate, $toDate, $paymentStatus);
+}
+$rows = $ledgerData['rows'];
 
 $filterQuery = http_build_query(array_filter([
     'period'         => $period,
@@ -545,7 +574,7 @@ require_once __DIR__ . '/../../includes/header.php';
                   : ucwords(str_replace('_', ' ', $pStatus));
               ?>
               <tr>
-                <td><?= as_e(date('d-M-Y', strtotime((string) $row['ledger_date']))) ?></td>
+                <td><?= as_e(($ts = strtotime((string) ($row['ledger_date'] ?? ''))) !== false ? date('d-M-Y', $ts) : '-') ?></td>
                 <td><strong><?= as_e((string) $row['transaction_id']) ?></strong></td>
                 <td><?= as_e((string) ($row['member_name'] ?? 'N/A')) ?></td>
                 <td><?= as_e((string) ($row['member_id'] ?? 'N/A')) ?></td>
@@ -566,7 +595,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
       <?php if ($totalPages > 1): ?>
         <div class="no-print" style="display:flex; gap:8px; justify-content:center; margin-top:18px; flex-wrap:wrap;">
-          <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+          <?php for ($p = max(1, $page - 3); $p <= min($totalPages, $page + 3); $p++): ?>
             <?php $pageUrl = 'commission_reports.php?' . ($filterQuery !== '' ? $filterQuery . '&' : '') . 'page=' . $p; ?>
             <a href="<?= as_e($pageUrl) ?>" class="<?= $p === $page ? 'vp-btn-primary' : 'vp-btn-sec' ?>">
               <?= (int) $p ?>

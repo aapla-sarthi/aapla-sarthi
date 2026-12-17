@@ -12,6 +12,13 @@ require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
 
+if (!function_exists('as_e')) {
+    function as_e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
 $loginTarget = is_file(__DIR__ . '/login.php') ? 'login.php' : null;
 require_role(['vendor'], $loginTarget);
 
@@ -31,6 +38,7 @@ $vendorStmt = $pdo->prepare(
      FROM vendors v
      INNER JOIN users u ON u.id = v.user_id
      WHERE v.user_id = :user_id
+       AND u.status = "active"
      LIMIT 1'
 );
 $vendorStmt->execute([':user_id' => (int) $userId]);
@@ -68,7 +76,8 @@ $params = [':vendor_id' => $vendorId];
 
 if ($search !== '') {
     $where[] = '(m.full_name LIKE :search_name OR m.member_code LIKE :search_code OR m.mobile LIKE :search_mobile)';
-    $searchValue = '%' . $search . '%';
+    // Escape LIKE wildcards so % and _ are searched literally.
+    $searchValue = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
     $params[':search_name'] = $searchValue;
     $params[':search_code'] = $searchValue;
     $params[':search_mobile'] = $searchValue;
