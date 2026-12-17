@@ -79,12 +79,14 @@ $asLinks = [
  * Header Login dropdown (Shubham). Each role has its own login page.
  * A page that does not exist yet is shown greyed out as "coming soon",
  * and becomes a link automatically once that team adds the file.
+ * Service Provider: until Team C adds a provider login, it links to their
+ * "Apply as Service Provider" form (agreed with Tanmay, Team C, 17 Dec).
  */
 $loginOptions = [
     ['login_member',      'modules/cards/login.php'],
     ['login_vendor',      'modules/vendors/login.php'],
     ['login_distributor', 'modules/distributors/login.php'],
-    ['login_asp',         'modules/asp/login.php'],
+    ['login_asp',         'modules/asp/login.php', 'modules/asp/apply.php'],
     ['login_admin',       'modules/admin/login.php'],
 ];
 
@@ -164,15 +166,18 @@ $navItems = [
 <details class="login-dropdown">
                             <summary class="btn btn-outline"><?php echo as_e(t('login')); ?> ▾</summary>
                             <div class="login-dropdown-menu">
-                                <?php foreach ($loginOptions as [$labelKey, $file]): ?>
+                                <?php foreach ($loginOptions as $option): ?>
+                                    <?php [$labelKey, $file] = $option; $fallback = $option[2] ?? null; ?>
                                     <?php if (is_file(__DIR__ . '/../' . $file)): ?>
                                         <a href="<?php echo as_e($basePath . $file); ?>"><?php echo as_e(t($labelKey)); ?></a>
+                                    <?php elseif ($fallback && is_file(__DIR__ . '/../' . $fallback)): ?>
+                                        <a href="<?php echo as_e($basePath . $fallback); ?>"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_apply')); ?></a>
                                     <?php else: ?>
                                         <span class="login-unavailable"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_soon')); ?></span>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             </div>
-                        </details>                      
+                        </details>
                         <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
                     <?php endif; ?>
                 </div>
