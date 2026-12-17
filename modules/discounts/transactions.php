@@ -1,56 +1,8 @@
 <?php
 declare(strict_types=1);
 
-// Load the central Admin database connection and access control.
-require_once __DIR__ . '/../admin/includes/bootstrap.php';
-require_once __DIR__ . '/../admin/includes/discounts_lib.php';
-
-// Only authenticated administrators can view these records.
-$me = require_admin();
-
-// Load actual discount purchase records.
-$transactions = [];
-
-$sql = 'SELECT d.*
-        FROM ' . DISCOUNT_PURCHASES_SQL . '
-        ORDER BY d.created_at DESC, d.purchase_id DESC';
-
-$stmt = $pdo->query($sql);
-
-foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $purchase) {
-
-    // Member submission
-    if (!empty($purchase['me_id'])) {
-        $transactions[] = [
-            'ref'      => $purchase['purchase_reference'],
-            'person'   => $purchase['full_name'] ?: 'Member',
-            'type'     => 'Member',
-            'bill'     => (float) $purchase['me_bill'],
-            'discount' => (float) $purchase['me_disc'],
-            'status'   => ucfirst((string)($purchase['me_status'] ?? 'pending')),
-        ];
-    }
-
-    // ASP submission
-    if (!empty($purchase['ae_id'])) {
-        $transactions[] = [
-            'ref'      => $purchase['purchase_reference'],
-            'person'   => $purchase['business_name'] ?: 'ASP',
-            'type'     => 'ASP',
-            'bill'     => (float) $purchase['ae_bill'],
-            'discount' => (float) $purchase['ae_disc'],
-            'status'   => ucfirst((string)($purchase['ae_status'] ?? 'pending')),
-        ];
-    }
-}
-
-function h(string|int|float|null $value): string {
-    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
-
-function money(float|int $amount): string {
-    return '₹' . number_format((float)$amount, 2);
-}
+require_once __DIR__ . '/workflow/admin_page.php';
+$transactions = \AaplaSarthi\Discounts\discount_admin_transactions($records);
 
 $basePath = '../../';
 $pageTitle = 'Discount Transactions | Aapla Sarthi';
@@ -175,6 +127,7 @@ tbody tr:hover{background:#f8fbff}
   <div><div class="eyebrow">DISCOUNT MANAGEMENT / RECORDS</div><h1>Transactions</h1><p>Monitor, search and review discount submissions.</p></div>
   <a href="index.php" class="back-link">← <span>Dashboard</span></a>
  </header>
+<?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 
  <div class="notice">
     <div>
@@ -183,7 +136,7 @@ tbody tr:hover{background:#f8fbff}
     </div>
 </div>
  <section class="panel">
-  <div class="panel-header"><div><h2>All Discount Transactions</h2><p>Search by reference or name, then narrow the list by status or entry type.</p></div><span class="record-count" id="recordCount"><?= count($transactions) ?> RECORDS</span></div>
+  <div class="panel-header"><div><h2>Discount transactions</h2><p>Search by reference or name, then narrow the list by status or entry type.</p></div><span class="record-count" id="recordCount"><?= count($transactions) ?> RECORDS</span></div>
   <div class="filters">
    <div class="search-wrap"><span>⌕</span><input type="search" id="search" placeholder="Search reference ID or Member / ASP name..." aria-label="Search transactions"></div>
    <select id="statusFilter" aria-label="Filter by status">
@@ -196,15 +149,15 @@ tbody tr:hover{background:#f8fbff}
   </div>
   <div class="table-wrap">
    <table>
-    <thead><tr><th>REFERENCE ID</th><th>MEMBER / ASP</th><th>ENTRY TYPE</th><th>BILL AMOUNT</th><th>DISCOUNT</th><th>PAYABLE</th><th>STATUS</th><th>ACTION</th></tr></thead>
+    <thead><tr><th>PURCHASE / RECEIPT</th><th>MEMBER / ASP</th><th>ENTRY TYPE</th><th>BILL AMOUNT</th><th>DISCOUNT</th><th>PAYABLE</th><th>STATUS</th><th>ACTION</th></tr></thead>
     <tbody id="transactionRows">
     <?php foreach ($transactions as $t): ?>
      <tr data-status="<?= h($t['status']) ?>" data-type="<?= h($t['type']) ?>">
-      <td class="ref"><?= h($t['ref']) ?></td><td class="person"><?= h($t['person']) ?></td>
+      <td class="ref"><?= h($t['ref']) ?><br><small><?= h($t['receipt']) ?></small></td><td class="person"><?= h($t['person']) ?></td>
       <td><span class="type-pill <?= strtolower(h($t['type'])) ?>"><?= h($t['type']) ?></span></td>
-      <td class="amount"><?= h(money($t['bill'])) ?></td><td class="amount"><?= h(money($t['discount'])) ?></td><td class="amount"><?= h(money($t['bill']-$t['discount'])) ?></td>
+      <td class="amount"><?= h(money($t['bill'])) ?></td><td class="amount"><?= h(money($t['discount'])) ?></td><td class="amount"><?= h(money($t['payable'])) ?></td>
       <td><span class="status <?= strtolower(h($t['status'])) ?>"><?= h($t['status']) ?></span></td>
-      <td><button type="button" class="view-btn" data-ref="<?= h($t['ref']) ?>" data-person="<?= h($t['person']) ?>" data-type="<?= h($t['type']) ?>" data-bill="<?= h(money($t['bill'])) ?>" data-discount="<?= h(money($t['discount'])) ?>" data-payable="<?= h(money($t['bill']-$t['discount'])) ?>" data-status="<?= h($t['status']) ?>">View Details</button></td>
+      <td><button type="button" class="view-btn" data-ref="<?= h($t['ref'].' / '.$t['receipt']) ?>" data-person="<?= h($t['person']) ?>" data-type="<?= h($t['type']) ?>" data-bill="<?= h(money($t['bill'])) ?>" data-discount="<?= h(money($t['discount'])) ?>" data-payable="<?= h(money($t['payable'])) ?>" data-status="<?= h($t['status']) ?>" data-review-url="comparison.php?reference=<?= h(rawurlencode($t['ref'])) ?>">View Details</button></td>
      </tr>
     <?php endforeach; ?>
     </tbody>
@@ -218,14 +171,14 @@ tbody tr:hover{background:#f8fbff}
 <div class="modal" id="detailsModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
  <div class="modal-box">
   <div class="modal-head"><h2 id="modalTitle">Transaction Details</h2><button type="button" class="close-btn" id="closeModal" aria-label="Close">×</button></div>
-  <div class="detail-row"><span>Reference ID</span><strong id="dRef"></strong></div>
+  <div class="detail-row"><span>Purchase / receipt</span><strong id="dRef"></strong></div>
   <div class="detail-row"><span>Member / ASP</span><strong id="dPerson"></strong></div>
   <div class="detail-row"><span>Entry Type</span><strong id="dType"></strong></div>
   <div class="detail-row"><span>Bill Amount</span><strong id="dBill"></strong></div>
   <div class="detail-row"><span>Discount Amount</span><strong id="dDiscount"></strong></div>
   <div class="detail-row"><span>Payable Amount</span><strong id="dPayable"></strong></div>
   <div class="detail-row"><span>Status</span><strong id="dStatus"></strong></div>
-  <div class="modal-note">Demo record only. This view is read-only and does not verify, reject or modify the transaction.</div>
+  <div class="modal-note"><a id="dReview">Review purchase</a> · Inspect the linked submissions. Saving a rejection or audited correction requires approved storage.</div>
  </div>
 </div>
 <script>
@@ -255,6 +208,7 @@ function filterTransactions() {
 search.addEventListener('input', filterTransactions);
 statusFilter.addEventListener('change', filterTransactions);
 typeFilter.addEventListener('change', filterTransactions);
+filterTransactions();
 
 const modal = document.getElementById('detailsModal');
 const closeButton = document.getElementById('closeModal');
@@ -267,6 +221,7 @@ document.querySelectorAll('.view-btn').forEach(button => {
   document.getElementById('dDiscount').textContent = button.dataset.discount;
   document.getElementById('dPayable').textContent = button.dataset.payable;
   document.getElementById('dStatus').textContent = button.dataset.status;
+  document.getElementById('dReview').href = button.dataset.reviewUrl;
   modal.classList.add('show');
   closeButton.focus();
  });

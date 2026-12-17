@@ -1,12 +1,12 @@
 # Member 6 → Member 5 | Admin review and reminders
 
-**Aapla Sarthi · Team D · 14 December 2026**
+**Aapla Sarthi · Team D · updated 16 December 2026**
 
-Build the two-column review screen, missing-party indicator and reminder preview now. Member 3's live reads and writes are pending. Get the workflow, validation library and tests together from [`team-d`](https://github.com/aapla-sarthi/aapla-sarthi/tree/team-d/modules/discounts).
+The two-column review screen, missing-party indicator, attempt history and reminder draft are integrated. The same draft supplies the preview and copy action. Admin writes, reminder reservation and delivery still require the approved integration. See the [branch integration guide](../INTEGRATION.md).
 
 ## Access and setup
 
-For sections 1–4 and history, require Team G's authenticated Admin access before retrieving or displaying records. Recheck permission and CSRF on every Admin change. For sections 5–6 use an authorised server worker for delivery. The PHP helpers below perform no login, permissions check, SQL or email delivery. Keep retry tokens and digests private.
+For sections 1–4 and history, require Team G's authenticated Admin access before retrieving or displaying records. Recheck permission and CSRF on every Admin change. For sections 5–6 use an authorised server worker for delivery. The pure decision helpers require an authorised caller. The storage readers use PDO. Admin screens recheck active role membership in `workflow/admin_review.php`. Keep retry tokens and digests private.
 
 Combine the active blocks in order from the repository root with PHP 8.2+. These fictional values are for isolated tests. Never substitute them after a failed lookup. The imports below cover all working helpers. `D` aliases `AaplaSarthi\Discounts`. `reminders.php` loads `matching.php` and `status.php`. The status functions are global.
 
@@ -44,18 +44,18 @@ $refs = new D\DiscountReferences();
 if (!$refs->acceptsPurchase($ref)) {
     throw new InvalidArgumentException('Invalid reference.');
 }
-// Future Admin read only:
-// $p = D\get_discount_review($ref);
+// In a protected Admin read with an authorised PDO connection
+// $p = D\get_discount_review($pdo, $ref);
 // if ($p === null) { return; }
 ```
 
-**Proposed interface awaiting Member 3.** Future import `modules/discounts/storage/review.php`. `D\get_discount_review(string $purchaseReference): ?array` should return one fresh, authorised purchase snapshot shaped like the example above. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop. Use `determine_submission_status()`, `assess_discount_match()` and `missing_submission()` on that snapshot to derive progress, comparison and the missing party.
+**Implemented and tested in isolation.** Load `modules/discounts/storage/review.php`. `D\get_discount_review(PDO $pdo, string $purchaseReference): ?array` returns one fresh, authorised purchase snapshot shaped like the example above. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop. Use `determine_submission_status()`, `assess_discount_match()` and `missing_submission()` on that snapshot to derive progress, comparison and the missing party.
 
-This file and function do not exist. `DiscountStore::lockPurchase` in `modules/discounts/workflow/submission.php` is a transaction-only interface. Keep it out of Admin page reads.
+Storage returns `reconciliation_required` as null. The Admin read model adds authoritative evidence when available. Never treat null as clearance. `DiscountStore::lockPurchase` in `modules/discounts/workflow/submission.php` is a transaction-only interface. Keep it out of Admin page reads.
 
 ## 2. Separate Member and ASP entries — Partially implemented
 
-Use the same proposed read. Member 3 must return both keys. Explicit null means absent. Missing keys or inconsistent rows require investigation.
+This reader returns both keys. Explicit null means absent. Missing keys or inconsistent rows require investigation.
 
 **Implemented and tested** in `modules/discounts/workflow/matching.php`. `D\discount_entry_belongs(array $purchase, array $entry, string $mode): bool` checks purchase ID, role, submitting profile and an explicitly null opposite profile.
 
@@ -80,7 +80,7 @@ Show each receipt, time, amounts and review status separately. Display “Awaiti
 
 - `\determine_submission_status(bool $memberSubmitted, bool $aspSubmitted): string` in `modules/discounts/workflow/status.php` returns the progress in section 4.
 - `D\assess_discount_match(array $purchase, ?array $member, ?array $asp): string` in `modules/discounts/workflow/matching.php` compares bill and discount. Results are `matched`, `mismatch` or `unresolved`. Missing, held or inconsistent entries can be unresolved.
-- Both helpers are implemented and tested. Live verification requires the proposed Admin read. Each present row has its own `pending`, `verified` or `rejected` status. Treat anything else as unavailable. Refresh after changes. A match never verifies a row.
+- Both helpers are implemented and tested. Live verification still needs an approved Admin transition. Each present row has its own `pending`, `verified` or `rejected` status. Treat anything else as unavailable. Refresh after changes. A match never verifies a row.
 
 ```php
 $progress = \determine_submission_status($m !== null, $a !== null);
@@ -90,7 +90,7 @@ $aspReview = $a === null ? null : ($a['status'] ?? 'unknown');
 // asp_pending, unresolved, pending, null
 ```
 
-Member 6 has no Admin write function. Team G's `origin/main` Admin action permits one-sided verification. Reviewing the sole entry blocks the other submission and suppresses reminders. We propose waiting for both entries before ordinary verification. Agree exceptions, correction, reopening, locks and audit ownership with Team G.
+Team G confirmed that verification needs both linked submissions and matching amounts. Individual rejection and an audited correction target one receipt. `discount_plan_admin_review()` prepares intent only. On fetched main, the shared verify action now requires both parties. Shared rejection, preservation of originals and atomic audit writes still need alignment.
 
 ## 4. Missing party — Implemented and tested
 
@@ -138,30 +138,30 @@ The result contains `eligible: bool`, `reason: string`, `recipient_type: ?string
 
 An initial pending row can have integer count zero and both timestamps explicitly null. A repeat needs a rearmed pending row with valid last and next times. A decision alone sends nothing.
 
-## 6. Reminder history — Proposed interface awaiting Member 3
+## 6. Reminder history — Implemented reads and proposed writes
 
-Future import `modules/discounts/storage/reminders.php`. The file and these functions do not exist. Use `D` as above.
+Load `modules/discounts/storage/reminders.php`. The first two functions exist and have isolated tests. Reservation and recording are proposals pending Team G and Member 3. Use `D` as above.
 
-| Proposed signature | Result |
+| Signature | Result |
 |---|---|
-| `get_discount_reminder_schedule(string $purchaseId, string $recipientType): ?array` | Section 5 fields plus `reminder_id` for `member` or `ASP`, or null for confirmed absence |
-| `list_discount_reminder_attempts(string $reminderId): array` | Rows with `attempt_number`, `attempt_status`, `attempted_at` and nullable `sent_at`. Empty means none |
+| `get_discount_reminder_schedule(PDO $pdo, string $purchaseId, string $recipientType): ?array` | Section 5 fields plus `reminder_id` for `member` or `ASP`, or null for confirmed absence |
+| `list_discount_reminder_attempts(PDO $pdo, string $reminderId): array` | Rows with `attempt_number`, `attempt_status`, `attempted_at` and nullable `sent_at`. Empty means none |
 | `reserve_discount_reminder(string $purchaseId, string $recipientType, string $eventKey): ?string` | Atomic reservation ID, or null if stale or claimed |
 | `record_discount_reminder_attempt(string $reservationId, string $outcome, int $attemptedAt, ?int $sentAt): bool` | True after saving a confirmed `sent` or `failed` outcome and schedule update |
 
 ```php
-// Proposed calls only
-// $s = D\get_discount_reminder_schedule('42', 'ASP');
+// Available reads with authorised PDO
+// $s = D\get_discount_reminder_schedule($pdo, '42', 'ASP');
 // if ($s !== null) {
-//     $history = D\list_discount_reminder_attempts((string) $s['reminder_id']);
+//     $history = D\list_discount_reminder_attempts($pdo, (string) $s['reminder_id']);
 // }
-// Only for a fresh eligible decision:
+// Proposed writes only, after a fresh eligible decision
 // $claim = D\reserve_discount_reminder('42', 'ASP', $first['event_key']);
 // if ($claim === null) { return; }
 // After rechecking and confirming delivery:
 // $saved = D\record_discount_reminder_attempt($claim, 'sent', 1060, 1061);
 ```
 
-Team G's `origin/main@15569bd` includes schedule and attempt tables. Member 3 must agree durable reservations and retries with Team G. Member 5 must reserve each purchase/role/occurrence once, reread both records and suppress stale events. Resolve the missing party's address server-side and send outside the transaction. Count successful reminders separately from attempts. On storage failure or uncertain delivery, reconcile before retrying. Keep organisation emails separate.
+The shared schema includes schedule and attempt tables. Member 3 and Team G still own the durable reservation and attempt contract. Member 5 still needs the server-only worker that rechecks the missing role, resolves the recipient through the approved account source, hands the draft to the approved mail transport and records the result. Keep the separate submission notification on its own committed trigger. A status without a consistent sent timestamp appears as unconfirmed.
 
 **Test now** with both submission orders, neither, both, mismatches, holds, reviewed entries, timing boundaries and an entry arriving during queueing. Live Admin, database and delivery tests remain pending.

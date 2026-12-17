@@ -158,3 +158,27 @@ function assess_discount_match(array $purchase, ?array $member, ?array $asp): st
     }
     return $left === $right ? 'matched' : 'mismatch';
 }
+
+/** Compare all four stored financial values for a linked, canonical pair. */
+function discount_stored_amounts_comparison(array $purchase, ?array $member, ?array $asp): string
+{
+    if ($member === null || $asp === null || !discount_entry_belongs($purchase, $member, 'member')
+        || !discount_entry_belongs($purchase, $asp, 'ASP')) {
+        return 'unresolved';
+    }
+    try {
+        return discount_canonical_amounts($member) === discount_canonical_amounts($asp) ? 'matched' : 'mismatch';
+    } catch (InvalidArgumentException) {
+        return 'unresolved';
+    }
+}
+
+/**
+ * Reporting projection for the fixed, role-scoped Member and ASP joins in History.
+ * The schema permits one linked row per role and purchase. The caller supplies each alias in SQL.
+ */
+function discount_stored_amounts_match_sql(): string
+{
+    return 'm.id IS NOT NULL AND a.id IS NOT NULL AND m.bill_amount=a.bill_amount AND m.discount_amount=a.discount_amount'
+        . ' AND m.payable_amount=a.payable_amount AND m.discount_percent=a.discount_percent';
+}

@@ -86,6 +86,26 @@ interface DiscountTransactionStore extends DiscountStore
 final class ReferenceCollision extends RuntimeException {}
 final class SubmissionRace extends RuntimeException {}
 final class SubmissionRejected extends RuntimeException {}
+final class DiscountRolledBack extends RuntimeException {}
+final class DiscountOutcomeUnknown extends RuntimeException {}
+
+enum DiscountAttemptStatus
+{
+    case BeforeWrite;
+    case RolledBack;
+    case Rejected;
+    case Uncertain;
+    case Accepted;
+    case Replayed;
+}
+
+/** Internal recovery evidence. Never serialise this into the public result. */
+final class DiscountAttempt
+{
+    public DiscountAttemptStatus $status = DiscountAttemptStatus::BeforeWrite;
+    public bool $receiptAbsent = false;
+    public bool $writeStarted = false;
+}
 
 /** Store only the original acknowledgement. Replays must never trigger new writes or emails. */
 final readonly class DiscountReceipt
@@ -130,12 +150,38 @@ function discount_failure(string $code): array
 }
 
 /**
+ * Technical decoded request limits. These are independent of approved business field lengths.
+ * The same limits bound each saved recovery request. Count bytes and reject without truncating.
+ */
+function discount_request_within_limits(array $request): bool
+{
+    if (count($request) > 16) {
+        return false;
+    }
+    $bytes = 0;
+    foreach ($request as $key => $value) {
+        if (strlen((string) $key) > 64 || (!is_string($value) && !is_int($value) && $value !== null)) {
+            return false;
+        }
+        $size = strlen((string) $value);
+        $bytes += strlen((string) $key) + $size;
+        if ($size > 4096 || $bytes > 8192) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Allow only entry fields. The server supplies account, role, profile IDs, status and derived amounts.
  * @return array{member_code:?string,card_number:?string,asp_code:?string,invoice_number:?string,
  *   service_delivered:?string,bill_amount:string,discount_amount:string}
  */
 function discount_request_details(array $request): array
 {
+    if (!discount_request_within_limits($request)) {
+        throw new InvalidArgumentException('Request exceeds transport limits.');
+    }
     $details = [];
     foreach (['member_code', 'card_number', 'asp_code', 'invoice_number', 'service_delivered'] as $key) {
         $value = $request[$key] ?? null;
@@ -178,25 +224,29 @@ function submit_discount(
     ?DiscountValidator $validator = null,
     ?DiscountStore $store = null,
     ?DiscountReferences $references = null,
+    ?DiscountAttempt $attempt = null,
 ): array {
-    if ($boundary === null || $validator === null || $store === null) {
+    if ($boundary === null) {
         return discount_failure('UNAVAILABLE');
     }
     $workflow = new DiscountWorkflow($boundary, $validator, $store, $references ?? new DiscountReferences());
-    return $workflow->submit($request);
+    return $workflow->submit($request, $attempt ?? new DiscountAttempt());
 }
 
 final readonly class DiscountWorkflow
 {
     public function __construct(
         private DiscountRequestBoundary $boundary,
-        private DiscountValidator $validator,
-        private DiscountStore $store,
+        private ?DiscountValidator $validator,
+        private ?DiscountStore $store,
         private DiscountReferences $references,
     ) {}
 
-    public function submit(array $request): array
+    public function submit(array $request, ?DiscountAttempt $attempt = null): array
     {
+        $attempt ??= new DiscountAttempt();
+        $attempt->status = DiscountAttemptStatus::BeforeWrite;
+        $attempt->receiptAbsent = $attempt->writeStarted = false;
         try {
             $actor = $this->authorise($request);
             $token = $request['form_token'];
@@ -208,6 +258,13 @@ final readonly class DiscountWorkflow
                     return discount_failure('INVALID_REQUEST');
                 }
                 return discount_failure('CLARIFICATION_REQUIRED');
+            }
+            if (!discount_request_within_limits($request)) {
+                return discount_failure('INVALID_INPUT');
+            }
+            // A protected clarification requires no storage or eligibility provider.
+            if ($this->validator === null || $this->store === null) {
+                return discount_failure('UNAVAILABLE');
             }
             if ($action === 'initiate' && ($reference === null || $reference === '')) {
                 $reference = null;
@@ -225,26 +282,38 @@ final readonly class DiscountWorkflow
                 return discount_failure('INVALID_INPUT');
             }
 
-            for ($attempt = 1; $attempt <= $this->references->maxAttempts; $attempt++) {
+            for ($number = 1; $number <= $this->references->maxAttempts; $number++) {
+                $attempt->receiptAbsent = $attempt->writeStarted = false;
                 try {
-                    return $this->store->atomic(function () use ($actor, $details, $reference, $token, $digest): array {
+                    $result = $this->store->atomic(function () use ($actor, $details, $reference, $token, $digest, $attempt): array {
                         $previous = $this->store->lockReceipt($token);
                         if ($previous !== null) {
                             return $this->replay($previous, $digest, $reference);
                         }
-                        return $this->record($actor, $details, $reference, $token, $digest);
+                        $attempt->receiptAbsent = true;
+                        return $this->record($actor, $details, $reference, $token, $digest, $attempt);
                     });
+                    $attempt->status = $result['code'] === 'REPLAYED'
+                        ? DiscountAttemptStatus::Replayed : DiscountAttemptStatus::Accepted;
+                    return $result;
                 } catch (ReferenceCollision | SubmissionRace) {
-                    // Restart the whole operation with the original token after a confirmed rollback.
-                    if ($attempt === $this->references->maxAttempts) {
-                        return discount_failure('UNAVAILABLE');
-                    }
+                    $attempt->status = DiscountAttemptStatus::RolledBack;
+                    // A race can have a winner. Recheck the receipt under a fresh lock.
+                    $attempt->receiptAbsent = false;
                 }
             }
         } catch (SubmissionRejected $e) {
+            $attempt->status = $e->getMessage() === 'UNAVAILABLE'
+                ? ($attempt->writeStarted ? DiscountAttemptStatus::RolledBack : DiscountAttemptStatus::BeforeWrite)
+                : DiscountAttemptStatus::Rejected;
             return discount_failure($e->getMessage());
+        } catch (DiscountOutcomeUnknown) {
+            $attempt->status = DiscountAttemptStatus::Uncertain;
+        } catch (DiscountRolledBack) {
+            $attempt->status = $attempt->writeStarted ? DiscountAttemptStatus::RolledBack : DiscountAttemptStatus::BeforeWrite;
         } catch (Throwable) {
-            return discount_failure('UNAVAILABLE');
+            // Unclassified stores cannot establish rollback after a write was attempted.
+            $attempt->status = $attempt->writeStarted ? DiscountAttemptStatus::Uncertain : DiscountAttemptStatus::BeforeWrite;
         }
         return discount_failure('UNAVAILABLE');
     }
@@ -284,6 +353,7 @@ final readonly class DiscountWorkflow
         ?string $reference,
         string $token,
         string $digest,
+        DiscountAttempt $attempt,
     ): array {
         // Only initiate has a null reference here. Keep server context out of the retry digest.
         $validation = $details + [
@@ -324,6 +394,7 @@ final readonly class DiscountWorkflow
         $mode = $actor->entryMode;
         if ($reference === null) {
             $reference = $this->references->purchase();
+            $attempt->writeStarted = true;
             $id = $this->store->createPurchase($reference, $memberId, $aspId);
             $association = 'initiated';
             $purchase = [
@@ -348,6 +419,7 @@ final readonly class DiscountWorkflow
         if ($own !== null) {
             $winner = $this->store->lockReceipt($token);
             if ($winner !== null) {
+                $attempt->receiptAbsent = false;
                 return $this->replay($winner, $digest, $reference);
             }
             throw new SubmissionRejected('DUPLICATE_SUBMISSION');
@@ -379,11 +451,12 @@ final readonly class DiscountWorkflow
         } else {
             $asp = $entry;
         }
-        $comparison = assess_discount_match($purchase, $member, $asp);
+        $comparison = discount_stored_amounts_comparison($purchase, $member, $asp);
         if ($member !== null && $asp !== null && $comparison === 'unresolved') {
             throw new SubmissionRejected('ASSOCIATION_UNRESOLVED');
         }
         $receipt = new DiscountReceipt($digest, $reference, $entry['reference_id']);
+        $attempt->writeStarted = true;
         $stored = $this->store->saveSubmission($entry, $context, $receipt);
         if ($stored === false || discount_canonical_amounts($stored) !== $amounts) {
             throw new SubmissionRejected('UNAVAILABLE');

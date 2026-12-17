@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/../../../config/auth.php';
+ini_set('display_errors', '0');
 require_once __DIR__.'/../../../config/db.php';
 require_once __DIR__.'/history_service.php';
 use function AaplaSarthi\Discounts\History\{filters,loadHistory,h,displayMoney};

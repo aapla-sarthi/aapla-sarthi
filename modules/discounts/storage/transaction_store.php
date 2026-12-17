@@ -91,11 +91,11 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
                     : $error instanceof PDOException && self::mysqlCode($error) === 1213;
             } catch (Throwable $rollbackError) {
                 $this->usable = false;
-                throw new RuntimeException('Discount rollback could not be confirmed.', 0, $rollbackError);
+                throw new DiscountOutcomeUnknown('Discount rollback could not be confirmed.', 0, $rollbackError);
             }
             if ($committing || !$rolledBack) {
                 $this->usable = false;
-                throw new RuntimeException('Discount transaction outcome is unavailable.', 0, $error);
+                throw new DiscountOutcomeUnknown('Discount transaction outcome is unavailable.', 0, $error);
             }
             if ($error instanceof DiscountWriteConflict) {
                 throw $error->isReferenceCollision
@@ -105,7 +105,10 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
             if ($error instanceof PDOException && in_array(self::mysqlCode($error), [1205, 1213], true)) {
                 throw new SubmissionRace('Concurrent discount transaction.', 0, $error);
             }
-            throw $error;
+            if ($error instanceof SubmissionRejected) {
+                throw $error;
+            }
+            throw new DiscountRolledBack('Discount transaction rolled back.', 0, $error);
         } finally {
             $this->active = false;
             $this->purchase = null;

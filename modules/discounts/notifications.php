@@ -1,102 +1,14 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../admin/includes/bootstrap.php';
-require_once __DIR__ . '/../admin/includes/discounts_lib.php';
-require_once __DIR__ . '/storage/review.php';
-require_once __DIR__ . '/storage/reminders.php';
-require_once __DIR__ . '/workflow/status.php';
-require_once __DIR__ . '/workflow/reminders.php';
-
-use function AaplaSarthi\Discounts\get_discount_reminder_schedule;
-use function AaplaSarthi\Discounts\list_discount_reminder_attempts;
-use function AaplaSarthi\Discounts\evaluate_discount_reminder;
-
-$me = require_admin();
-
-function h(string|int|float|null $value): string
-{
-    return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
-
-$notifications = [];
-$reminderHistory = [];
-$loadError = null;
-
-try {
-    $stmt = $pdo->query("
-        SELECT d.*
-        FROM " . DISCOUNT_PURCHASES_SQL . "
-        WHERE (d.me_id IS NULL AND d.ae_id IS NOT NULL) OR (d.me_id IS NOT NULL AND d.ae_id IS NULL)
-        ORDER BY d.created_at DESC
-    ");
-
-    $purchases = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-    foreach ($purchases as $purchase) {
-        $missing = $purchase['me_id'] === null ? 'Member' : 'ASP';
-        $recipientType = $missing === 'Member' ? 'member' : 'ASP';
-
-        $schedule = get_discount_reminder_schedule(
-            $pdo,
-            (string) $purchase['purchase_id'],
-            $recipientType
-        );
-
-        $lastSent = 'Not sent';
-        $reminderStatus = 'Not scheduled';
-        $reminderId = null;
-
-        if ($schedule !== null) {
-            $reminderId = $schedule['reminder_id'];
-            $reminderStatus = ucfirst($schedule['reminder_status']);
-
-            if ($schedule['last_reminder_sent_at'] !== null) {
-                $lastSent = date(
-                    'd M Y H:i',
-                    $schedule['last_reminder_sent_at']
-                );
-            }
-
-            foreach (list_discount_reminder_attempts($pdo, (string) $reminderId) as $attempt) {
-                $reminderHistory[] = [
-                    'ref' => $purchase['purchase_reference'],
-                    'recipient' => $recipientType,
-                    'date' => date('d M Y H:i', $attempt['attempted_at']),
-                    'status' => ucfirst($attempt['attempt_status']),
-                ];
-            }
-        }
-
-        $notifications[] = [
-            'purchase_id' => (string) $purchase['purchase_id'],
-            'ref' => $purchase['purchase_reference'],
-            'member' => $purchase['full_name'] ?: 'Member',
-            'asp' => $purchase['business_name'] ?: 'ASP',
-            'missing' => $missing,
-            'status' => $reminderStatus,
-            'last_sent' => $lastSent,
-        ];
-    }
-} catch (Throwable $exception) {
-    error_log('Discount notification dashboard error: ' . $exception->getMessage());
-    $loadError = 'Reminder records are temporarily unavailable. Please try again later.';
-}
-
+$loadReminders = true;
+require_once __DIR__ . '/workflow/admin_page.php';
 $total = count($notifications);
-$pending = count(array_filter(
-    $notifications,
-    fn($n) => $n['status'] === 'Pending'
-));
-$sent = count(array_filter(
-    $notifications,
-    fn($n) => $n['status'] === 'Sent'
-));
-
-$previewData = json_encode(
-    $notifications,
-    JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
-);
+$pending = count(array_filter($notifications, static fn(array $n) => $n['status'] === 'Pending'));
+$sent = count(array_filter($reminderHistory, static fn(array $attempt) => $attempt['status'] === 'Sent'));
+$previewData = json_encode(array_map(static fn(array $n) => array_intersect_key($n,
+    array_flip(['ref','missing','status','last_sent','draft'])), $notifications),
+    JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
 
 $basePath = '../../';
 $pageTitle = 'Email Notifications | Aapla Sarthi';
@@ -282,7 +194,7 @@ require_once __DIR__ . '/../../includes/header.php';
 .welcome-strip p {margin-top:5px;color:#dceafb;font-size:12px;}
 .welcome-mark {color:var(--mint);font-size:27px;font-weight:800;}
 
-.sample-notice {
+.review-notice {
     margin-bottom:22px;
     padding:12px 15px;
     border:1px solid #c9ecdc;
@@ -488,6 +400,7 @@ td:first-child {color:var(--blue);font-weight:750;}
         <span>Team D</span>
     </div>
 </header>
+<?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 
 <section class="welcome-strip">
     <div>
@@ -497,19 +410,11 @@ td:first-child {color:var(--blue);font-weight:750;}
     <div class="welcome-mark" aria-hidden="true">✉</div>
 </section>
 
-<?php if ($loadError !== null): ?>
-    <div class="sample-notice"><?= h($loadError) ?></div>
-<?php else: ?>
-    <div class="sample-notice">
-        <strong>Live Database:</strong>
-        Missing submissions and existing reminder schedules are loaded from the central database.
-        This page does not send emails or create reminder schedules.
-    </div>
-<?php endif; ?>
+<div class="review-notice">Read-only reminder history. Dispatch requires confirmed clearance, approved timing and a durable reservation. No email is sent here.</div>
 <section class="stats-grid">
     <div class="stat-card">
         <div class="stat-top">
-            <span class="stat-label">Missing Submission Records</span>
+            <span class="stat-label">Missing Submissions on This Page</span>
             <span class="stat-icon">▤</span>
         </div>
         <div class="stat-value"><?= $total ?></div>
@@ -518,7 +423,7 @@ td:first-child {color:var(--blue);font-weight:750;}
 
     <div class="stat-card orange">
         <div class="stat-top">
-            <span class="stat-label">Pending Reminder Schedules</span>
+            <span class="stat-label">Pending Schedules for Missing Submissions</span>
             <span class="stat-icon">◷</span>
         </div>
         <div class="stat-value"><?= $pending ?></div>
@@ -527,11 +432,11 @@ td:first-child {color:var(--blue);font-weight:750;}
 
     <div class="stat-card green">
         <div class="stat-top">
-            <span class="stat-label">Sent Reminder Schedules</span>
+            <span class="stat-label">Successful Reminder Attempts on This Page</span>
             <span class="stat-icon">✓</span>
         </div>
-        <div class="stat-value"><?= $sent ?></div>
-        <div class="stat-caption">Successfully sent reminder schedules</div>
+        <div class="stat-value" id="successfulReminderAttempts"><?= $sent ?></div>
+        <div class="stat-caption">Includes previous attempts for completed purchases</div>
     </div>
 </section>
 
@@ -573,7 +478,7 @@ td:first-child {color:var(--blue);font-weight:750;}
             </p>
         </div>
 
-        <button type="button" id="copyEmail" style="margin-top:16px;padding:11px 18px;background:#0A3D8F;color:white;border:0;border-radius:8px;font-weight:700;cursor:pointer;">
+        <button type="button" id="copyEmail" disabled style="margin-top:16px;padding:11px 18px;background:#0A3D8F;color:white;border:0;border-radius:8px;font-weight:700;cursor:pointer;">
             Copy Email
         </button>
 
@@ -605,6 +510,9 @@ td:first-child {color:var(--blue);font-weight:750;}
             <option value="all">All Statuses</option>
             <option value="pending">Pending</option>
             <option value="sent">Sent</option>
+            <option value="paused">Paused</option>
+            <option value="failed">Failed</option>
+            <option value="not scheduled">Not scheduled</option>
         </select>
     </div>
 
@@ -617,13 +525,13 @@ td:first-child {color:var(--blue);font-weight:750;}
                     <th>ASP</th>
                     <th>MISSING SUBMISSION</th>
                     <th>STATUS</th>
-                    <th>LAST SENT</th>
+                    <th>LAST SENT</th><th>ELIGIBILITY</th>
                 </tr>
             </thead>
 
             <tbody>
                 <?php if (!$notifications): ?>
-                    <tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No missing submission records found.</td></tr>
+                    <tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">No missing submission records found.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($notifications as $notification): ?>
                 <tr class="reminder-row"
@@ -639,7 +547,7 @@ td:first-child {color:var(--blue);font-weight:750;}
                             <?= h($notification['status']) ?>
                         </span>
                     </td>
-                    <td><?= h($notification['last_sent']) ?></td>
+                    <td><?= h($notification['last_sent']) ?></td><td><?= h(str_replace('_', ' ', $notification['reason'])) ?></td>
                 </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -665,12 +573,12 @@ td:first-child {color:var(--blue);font-weight:750;}
 
             <tbody>
                 <?php if (!$reminderHistory): ?>
-                    <tr><td colspan="4" style="text-align:center;padding:24px;color:#64748b;">No reminder delivery attempts recorded yet.</td></tr>
+                    <tr><td colspan="4" style="text-align:center;padding:24px;color:#64748b;">No reminder delivery attempts for purchases on this page.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($reminderHistory as $history): ?>
                 <tr>
                     <td><?= h($history['ref']) ?></td>
-                    <td><?= h($history['recipient']) ?></td>
+                    <td><?= h($history['recipient'].' · attempt '.$history['number']) ?></td>
                     <td><?= h($history['date']) ?></td>
                     <td>
                         <span class="status <?= strtolower(h($history['status'])) ?>">
@@ -698,7 +606,8 @@ const purchaseSelect = document.getElementById('purchaseSelect');
 function updateEmailPreview() {
     const copyButton = document.getElementById('copyEmail');
 
-    if (!notifications.length) {
+    const selected = purchaseSelect.value === '' ? null : notifications[Number(purchaseSelect.value)];
+    if (!selected) {
         document.getElementById('recipient').textContent = 'No recipient';
         document.getElementById('missingParty').textContent = 'No pending submissions';
         document.getElementById('reminderStatus').textContent = 'No records';
@@ -714,41 +623,29 @@ function updateEmailPreview() {
         return;
     }
 
-    copyButton.disabled = false;
-    const selected = notifications[Number(purchaseSelect.value)];
-
-    const recipient = selected.missing;
-    const reference = selected.ref;
-    const recipientName = recipient === 'ASP' ? 'ASP' : 'Member';
-
-    let message;
-    let request;
-
-    if (recipient === 'ASP') {
-        message = 'Our records indicate that the ASP submission for purchase reference ' +
-            reference + ' is still pending.';
-
-        request = 'Please submit the ASP bill and discount details so that the Admin can compare them with the Member submission.';
-    } else {
-        message = 'Our records indicate that the Member submission for purchase reference ' +
-            reference + ' is still pending.';
-
-        request = 'Please submit your bill and discount details so that the Admin can compare them with the ASP submission.';
+    copyButton.disabled = true;
+    if (!selected.draft) {
+        document.getElementById('recipient').textContent = selected.missing;
+        document.getElementById('missingParty').textContent = selected.missing;
+        document.getElementById('reminderStatus').textContent = selected.status;
+        document.getElementById('lastSent').textContent = selected.last_sent;
+        document.getElementById('emailSubject').textContent = 'Reminder unavailable';
+        document.getElementById('emailGreeting').textContent = '';
+        document.getElementById('emailMessage').textContent = 'Check the eligibility column before preparing a reminder.';
+        document.getElementById('emailRequest').textContent = '';
+        document.getElementById('copyMessage').textContent = '';
+        return;
     }
-
-    document.getElementById('recipient').textContent = recipientName;
-    document.getElementById('missingParty').textContent = recipientName;
+    copyButton.disabled = false;
+    const draft = selected.draft;
+    document.getElementById('recipient').textContent = selected.missing;
+    document.getElementById('missingParty').textContent = selected.missing;
     document.getElementById('reminderStatus').textContent = selected.status;
     document.getElementById('lastSent').textContent = selected.last_sent;
-
-    document.getElementById('emailSubject').textContent =
-        'Subject: Reminder – Pending Discount Submission (' + reference + ')';
-
-    document.getElementById('emailGreeting').textContent =
-        'Dear ' + recipientName + ',';
-
-    document.getElementById('emailMessage').textContent = message;
-    document.getElementById('emailRequest').textContent = request;
+    document.getElementById('emailSubject').textContent = 'Subject: ' + draft.subject;
+    document.getElementById('emailGreeting').textContent = draft.greeting;
+    document.getElementById('emailMessage').textContent = draft.message;
+    document.getElementById('emailRequest').textContent = draft.request;
 
     document.getElementById('copyMessage').textContent = '';
 }
@@ -756,31 +653,9 @@ function updateEmailPreview() {
 purchaseSelect.addEventListener('change', updateEmailPreview);
 
 document.getElementById('copyEmail').addEventListener('click', async function () {
-    const selected = notifications[Number(purchaseSelect.value)];
-    const recipient = selected.missing;
-    const recipientName = recipient === 'ASP' ? 'ASP' : 'Member';
-
-    let message;
-    let request;
-
-    if (recipient === 'ASP') {
-        message = 'Our records indicate that the ASP submission for purchase reference ' +
-            selected.ref + ' is still pending.';
-
-        request = 'Please submit the ASP bill and discount details so that the Admin can compare them with the Member submission.';
-    } else {
-        message = 'Our records indicate that the Member submission for purchase reference ' +
-            selected.ref + ' is still pending.';
-
-        request = 'Please submit your bill and discount details so that the Admin can compare them with the ASP submission.';
-    }
-
-    const emailText =
-        'Subject: Reminder – Pending Discount Submission (' + selected.ref + ')\n\n' +
-        'Dear ' + recipientName + ',\n\n' +
-        message + '\n\n' +
-        request + '\n\n' +
-        'Thank you,\nAapla Sarthi Admin Team';
+    const draft = purchaseSelect.value === '' ? null : notifications[Number(purchaseSelect.value)]?.draft;
+    if (!draft) return;
+    const emailText = 'Subject: ' + draft.subject + '\n\n' + draft.body;
 
     try {
         await navigator.clipboard.writeText(emailText);
@@ -816,6 +691,7 @@ function filterReminders() {
 
 reminderSearch.addEventListener('input', filterReminders);
 statusFilter.addEventListener('change', filterReminders);
+filterReminders();
 
 </script>
 

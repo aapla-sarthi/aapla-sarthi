@@ -15,6 +15,12 @@ $summary=['purchases'=>1,'verified_count'=>1,'bill_total'=>'1000.00','discount_t
 $row=['purchase_reference'=>'PUR-001','purchase_date'=>'2026-12-14 10:00:00','counterparty_name'=>$role==='asp'?null:'Clinic <script>','counterparty_code'=>$role==='asp'?'MEM01':'ASP01','submission_reference'=>'SUB-001','submission_date'=>'2026-12-14 11:00:00','invoice_number'=>'<img src=x onerror=alert(1)>','bill_amount'=>'1000.00','discount_amount'=>'200.00','discount_percent'=>'20.00','payable_amount'=>'800.00','own_verification'=>'verified','progress'=>'both_submitted','review'=>'verified'];
 $result=['summary'=>$summary,'rows'=>$mode==='empty'?[]:[$row],'pagination'=>['page'=>1,'pages'=>2,'size'=>15,'offset'=>0]];
 if ($mode==='empty') { $summary=['purchases'=>0,'verified_count'=>0,'bill_total'=>'0.00','discount_total'=>'0.00','payable_total'=>'0.00']; $result['summary']=$summary; $result['pagination']['pages']=1; }
+// Keep shared header/footer rendering offline. No application session, .env or social-link query.
+if (isset($argv[2])) {
+    define('AAPLA_SARTHI_ROOT', __DIR__);
+    function is_logged_in(): bool { return false; }
+    function as_db(): ?PDO { return null; }
+}
 $useSharedLayout=false;
 if (isset($argv[2])) { $layoutRoot=$argv[2]; $useSharedLayout=true; function app_url(string $path=''):string{return '/aapla-sarthi/'.ltrim($path,'/');} $_SERVER['REQUEST_URI']=$self; }
 ob_start();require __DIR__.'/../history/history_view.php';$html=ob_get_clean();

@@ -1,138 +1,147 @@
-/* modules/discounts/assets/discount.js (Team D)
-   Live percentage and payable amount, plus basic checks before submit.
-   Display only: the SERVER recalculates and validates everything again.
-   All maths is in whole paise (integers), the same as the PHP side. */
+/* Team D, Member 1 entry interface. The server independently validates all fields and amounts. */
 (function () {
     'use strict';
 
-    var form = document.getElementById('discount-form');
-    if (!form) { return; }
+    const form = document.getElementById('discount-form');
+    if (!form) return;
 
-    var billInput = form.elements['bill_amount'];
-    var discInput = form.elements['discount_amount'];
-    var outPercent = document.getElementById('out-percent');
-    var outPayable = document.getElementById('out-payable');
-    var submitBtn = form.querySelector('.disc-submit');
-    var DASH = '\u2014';
-    var MAX_PAISE = 9999999999; // 99999999.99, the size of the database column
+    const fields = form.elements;
+    const details = document.getElementById('discount-details');
+    const status = document.getElementById('grant-status');
+    const submit = form.querySelector('.disc-submit');
+    const maxPaise = 999999999999n;
+    const ready = form.dataset.ready === '1';
+    let submitting = false;
+    let revision = 0;
 
-    // "1234.50" -> 123450. Returns null if the text is not a valid amount.
     function toPaise(text) {
-        text = String(text).trim();
-        if (!/^\d+(\.\d{1,2})?$/.test(text)) { return null; }
-        var parts = text.split('.');
-        var paise = parts[1] ? parseInt((parts[1] + '0').slice(0, 2), 10) : 0;
-        return parseInt(parts[0], 10) * 100 + paise;
+        const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+        if (!match) return null;
+        const whole = match[1].replace(/^0+/, '');
+        if (whole.length > 10) return maxPaise + 1n;
+        return BigInt(whole || '0') * 100n + BigInt((match[2] || '').padEnd(2, '0'));
     }
 
-    // 123450 -> "1234.50"
-    function fromPaise(p) {
-        return Math.floor(p / 100) + '.' + ('0' + (p % 100)).slice(-2);
+    function formatPaise(amount) {
+        return (amount / 100n) + '.' + String(amount % 100n).padStart(2, '0');
     }
 
-    function setError(name, message) {
-        var el = form.querySelector('.disc-error[data-for="' + name + '"]');
-        if (el) { el.textContent = message || ''; }
+    function setError(field, message) {
+        form.querySelector('.disc-error[data-for="' + field + '"]').textContent = message;
     }
 
-    // Checks the two amounts. Returns {ok, bill, disc} (paise).
-    // showEmpty = true on submit, so empty fields are reported too.
     function checkAmounts(showEmpty) {
-        var ok = true;
-        var billText = billInput.value.trim();
-        var discText = discInput.value.trim();
-        var bill = toPaise(billText);
-        var disc = toPaise(discText);
-        var msgBill = '';
-        var msgDisc = '';
-
-        if (billText === '') {
-            if (showEmpty) { msgBill = 'Enter the bill amount.'; }
-            ok = false;
-        } else if (bill === null) {
-            msgBill = 'Enter a valid amount: digits only, up to 2 decimals.';
-            ok = false;
-        } else if (bill <= 0) {
-            msgBill = 'Bill amount must be greater than 0.';
-            ok = false;
-        } else if (bill > MAX_PAISE) {
-            msgBill = 'Bill amount is too large.';
-            ok = false;
-        }
-
-        if (discText === '') {
-            if (showEmpty) { msgDisc = 'Enter the discount amount (0 if none).'; }
-            ok = false;
-        } else if (disc === null) {
-            msgDisc = 'Enter a valid amount: digits only, up to 2 decimals.';
-            ok = false;
-        } else if (bill !== null && bill > 0 && disc > bill) {
-            msgDisc = 'Discount cannot be more than the bill amount.';
-            ok = false;
-        }
-
-        setError('bill_amount', msgBill);
-        setError('discount_amount', msgDisc);
-        return { ok: ok, bill: bill, disc: disc };
+        const bill = toPaise(fields.bill_amount.value);
+        const discount = toPaise(fields.discount_amount.value);
+        const billError = bill === null ? 'Enter a valid bill amount with up to two decimal places.'
+            : bill === 0n ? 'Bill amount must be greater than zero.'
+            : bill > maxPaise ? 'Bill amount is too large.' : '';
+        const discountError = discount === null ? 'Enter a valid discount amount, or 0 if none.'
+            : bill !== null && discount > bill ? 'Discount cannot be more than the bill amount.' : '';
+        setError('bill_amount', showEmpty || fields.bill_amount.value.trim() ? billError : '');
+        setError('discount_amount', showEmpty || fields.discount_amount.value.trim() ? discountError : '');
+        const valid = !billError && !discountError;
+        const percentage = valid ? (discount * 20000n + bill) / (2n * bill) : null;
+        document.getElementById('out-percent').textContent = valid ? formatPaise(percentage) + ' %' : '—';
+        document.getElementById('out-payable').textContent = valid ? '₹ ' + formatPaise(bill - discount) : '—';
+        return billError ? fields.bill_amount : discountError ? fields.discount_amount : null;
     }
 
-    // Updates the two live lines.
-    function updateLive() {
-        var r = checkAmounts(false);
-        if (!r.ok) {
-            outPercent.textContent = DASH;
-            outPayable.textContent = DASH;
-            return;
+    function showAction() {
+        const action = fields.action.value;
+        const write = action === 'initiate' || action === 'join';
+        details.hidden = !write;
+        details.disabled = !write || !ready;
+        fields.purchase_reference.disabled = action !== 'join';
+        submit.textContent = write ? 'Submit Discount' : 'Continue';
+        for (const field of ['action', 'purchase_reference', 'member_code', 'asp_code']) {
+            setError(field, '');
         }
-        // percent = disc / bill * 100, rounded half up to 2 decimals, integers only
-        var hundredths = Math.floor((r.disc * 20000 + r.bill) / (2 * r.bill));
-        outPercent.textContent = fromPaise(hundredths) + ' %';
-        outPayable.textContent = '\u20B9 ' + fromPaise(r.bill - r.disc);
     }
 
-    billInput.addEventListener('input', updateLive);
-    discInput.addEventListener('input', updateLive);
-
-    // Clear errors when the purchase choice changes (initiate / join)
-    var modes = form.querySelectorAll('input[name="action"]');
-    for (var i = 0; i < modes.length; i++) {
-        modes[i].addEventListener('change', function () {
-            setError('asp_code', '');
-            setError('member_code', '');
-            setError('purchase_reference', '');
+    async function requestGrant() {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json'},
+            body: new URLSearchParams({action: 'issue_form_token', csrf_token: fields.csrf_token.value})
         });
+        if (response.status === 401 || response.status === 403 || response.redirected) {
+            status.textContent = 'Your session changed. Sign in again and reopen discount entry.';
+            return false;
+        }
+        const result = await response.json();
+        if (response.ok && result.code === 'FORM_READY' && /^[a-f0-9]{64}$/.test(result.form_token)) {
+            fields.form_token.value = result.form_token;
+            return true;
+        }
+        status.textContent = result.code === 'FORM_LIMIT'
+            ? result.message : 'The secure form is unavailable. Please try again later.';
+        return false;
     }
 
-    form.addEventListener('submit', function (e) {
-        var r = checkAmounts(true);
-        var firstBad = r.ok ? null : (billInput.value.trim() === '' || toPaise(billInput.value) === null ? billInput : discInput);
+    form.addEventListener('input', () => { revision += 1; });
 
-        var mode = form.elements['action'].value;           // "initiate" or "join"
-        var other = form.elements['asp_code'] || form.elements['member_code'];
-        setError('asp_code', '');
-        setError('member_code', '');
-        setError('purchase_reference', '');
+    fields.bill_amount.addEventListener('input', () => checkAmounts(false));
+    fields.discount_amount.addEventListener('input', () => checkAmounts(false));
+    for (const choice of form.querySelectorAll('input[name="action"]')) {
+        choice.addEventListener('change', showAction);
+    }
+    form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (!ready || submitting) return;
 
-        if (mode === 'join') {
-            var sel = form.elements['purchase_reference'];
-            if (!sel.value) {
-                setError('purchase_reference', 'Select a pending purchase.');
-                firstBad = sel;
-            }
-        } else if (other && other.value.trim() === '') {
-            setError(other.name, 'This field is required.');
-            firstBad = other;
-        }
-
-        if (firstBad) {
-            e.preventDefault();
-            firstBad.focus();
+        const action = fields.action.value;
+        if (!action) {
+            setError('action', 'Choose how to identify the purchase.');
+            form.querySelector('input[name="action"]').focus();
             return;
         }
-        // Stop double clicks (the server also blocks duplicates with form_token)
-        setTimeout(function () { submitBtn.disabled = true; }, 0);
-    });
 
-    // If the user comes back with the Back button, enable the button again
-    window.addEventListener('pageshow', function () { submitBtn.disabled = false; });
+        showAction();
+        if (action !== 'clarify') {
+            let firstBad = checkAmounts(true);
+            for (const field of ['asp_code', 'member_code']) {
+                if (!fields[field].value.trim()) {
+                    setError(field, 'Enter the code for this participant.');
+                    firstBad = fields[field];
+                }
+            }
+            if (action === 'join' && !fields.purchase_reference.value) {
+                setError('purchase_reference', 'Select a pending purchase.');
+                firstBad = fields.purchase_reference;
+            }
+            if (firstBad) {
+                firstBad.focus();
+                return;
+            }
+        }
+
+        const submittedRevision = revision;
+        submitting = true;
+        submit.disabled = true;
+        status.textContent = '';
+        try {
+            if (fields.form_token.value || await requestGrant()) {
+                // Ask for confirmation again if a field changed while the grant was loading.
+                if (fields.action.value === action && revision === submittedRevision) {
+                    form.submit();
+                    return;
+                }
+                status.textContent = 'Your entry changed. Review the details and submit again.';
+            }
+        } catch {
+            status.textContent = 'The secure form is unavailable. Please try again later.';
+        }
+
+        submitting = false;
+        submit.disabled = false;
+    });
+    window.addEventListener('pageshow', function () {
+        submitting = false;
+        submit.disabled = !ready;
+        showAction();
+    });
+    showAction();
+    submit.disabled = !ready;
 })();

@@ -7,6 +7,9 @@ use InvalidArgumentException;
 use RuntimeException;
 use DateTimeImmutable;
 use Throwable;
+use function AaplaSarthi\Discounts\{discount_profile_sql,discount_stored_amounts_match_sql};
+
+require_once __DIR__.'/../workflow/participant_resolver.php';
 
 const STATUSES = ['all'=>'All purchases','member_pending'=>'Member submission pending','asp_pending'=>'ASP submission pending','both_submitted'=>'Both submitted','neither_submitted'=>'Neither submitted'];
 const REVIEWS = ['all'=>'All review states','pending'=>'Pending / incomplete','verified'=>'Both verified, amounts match','rejected'=>'At least one rejected','disputed'=>'Amounts differ'];
@@ -49,9 +52,7 @@ function filters(array $input, ?DateTimeImmutable $now = null): array {
 }
 /** No role or profile comes from URL parameters. Account scope is repeated in every query. */
 function profileSql(string $role): string {
-    $profile=match($role){'member'=>'members','asp'=>'service_providers',default=>throw new InvalidArgumentException('Unsupported role.')};
-    $active=$role==='member' ? "p.status IN ('approved','active')" : "p.approval_status='approved' AND p.activation_status='active'";
-    return "SELECT p.id FROM $profile p JOIN users u ON u.id=p.user_id JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=:account AND u.status='active' AND r.name=:role AND r.is_active=1 AND $active";
+    return discount_profile_sql($role, false);
 }
 /** Build one row per purchase. Opposite-side financial values are used only for comparison, never returned. */
 function queryPlan(string $role, mixed $account, array $f): array {
@@ -60,7 +61,7 @@ function queryPlan(string $role, mixed $account, array $f): array {
     $own=$role==='member'?'m':'a'; $party=$role==='member'?'member_id':'asp_id';
     $name=$role==='member'?'sp.business_name':'NULL'; // ASP view intentionally exposes member code, not name/contact.
     $code=$role==='member'?'sp.asp_code':'mem.member_code';
-    $match="m.id IS NOT NULL AND a.id IS NOT NULL AND m.bill_amount=a.bill_amount AND m.discount_amount=a.discount_amount AND m.payable_amount=a.payable_amount AND m.discount_percent=a.discount_percent";
+    $match=discount_stored_amounts_match_sql();
     $progress="CASE WHEN m.id IS NOT NULL AND a.id IS NOT NULL THEN 'both_submitted' WHEN m.id IS NOT NULL THEN 'asp_pending' WHEN a.id IS NOT NULL THEN 'member_pending' ELSE 'neither_submitted' END";
     // Before one's own submission, no opposite-side amounts or comparison result are revealed.
     $review="CASE WHEN $own.id IS NULL THEN 'pending' WHEN m.status='rejected' OR a.status='rejected' THEN 'rejected' WHEN m.id IS NOT NULL AND a.id IS NOT NULL AND NOT ($match) THEN 'disputed' WHEN ($match) AND m.status='verified' AND a.status='verified' THEN 'verified' ELSE 'pending' END";
@@ -105,8 +106,9 @@ function h(mixed $v): string {return htmlspecialchars((string)($v??''),ENT_QUOTE
 function loadHistory(PDO $pdo,string $role,mixed $account,array $f): array {
     $plan=queryPlan($role,$account,$f);
     if ($pdo->inTransaction()) throw new RuntimeException('History requires its own read snapshot.');
-    $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    $pdo->beginTransaction();
+    if ($pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION ||
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY') === false ||
+        !$pdo->beginTransaction()) throw new RuntimeException('History snapshot unavailable.');
     try {
         $auth=$pdo->prepare($plan['profile']); $auth->execute($plan['profile_params']);
         if (count($auth->fetchAll(PDO::FETCH_COLUMN))!==1) throw new HistoryDenied('History is not available for this account.');
@@ -115,7 +117,16 @@ function loadHistory(PDO $pdo,string $role,mixed $account,array $f): array {
         $bounds=pageBounds((int)$summary['purchases'],$f['page']);
         $q=$pdo->prepare($plan['page']); foreach($plan['params'] as $k=>$v) $q->bindValue(':'.$k,$v,PDO::PARAM_STR);
         $q->bindValue(':lim',$bounds['size'],PDO::PARAM_INT);$q->bindValue(':off',$bounds['offset'],PDO::PARAM_INT);$q->execute();
-        $rows=$q->fetchAll(PDO::FETCH_ASSOC); $pdo->commit();
+        $rows=$q->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$row) {
+            $row['missing_party'] = \missing_submission(
+                in_array($row['progress'], ['asp_pending','both_submitted'],true),
+                in_array($row['progress'], ['member_pending','both_submitted'],true)
+            );
+            $row['comparison'] = 'unresolved'; // This read has no authoritative hold evidence.
+        }
+        unset($row);
+        if (!$pdo->commit()) throw new RuntimeException('History snapshot unavailable.');
         return ['summary'=>$summary,'rows'=>$rows,'pagination'=>$bounds];
     } catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }

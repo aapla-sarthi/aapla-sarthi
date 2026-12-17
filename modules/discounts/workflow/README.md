@@ -1,8 +1,8 @@
 # Team D · Member 6 discount workflow
 
-This PHP 8.2+ library for 64-bit runtimes coordinates one purchase and up to two independent submissions. It has no production endpoint, shared login adapter, PDO implementation, Admin action, scheduler or mail sender. All adapters in `tests/integration/` are CLI fixtures.
+This PHP 8.2+ library for 64-bit runtimes coordinates one purchase and up to two independent submissions. See [Team D integration and live test guide](../INTEGRATION.md) for the current controller, session, storage, history and Admin paths. Live writes are disabled while evidence and eligibility providers are missing.
 
-**Current handoffs** · [Member 3 storage contract](MEMBER6_TO_MEMBER3_HANDOFF.md) · [Member 5 Admin and reminders](MEMBER6_TO_MEMBER5_HANDOFF.md). Get the workflow, validation library and tests together from [`team-d`](https://github.com/aapla-sarthi/aapla-sarthi/tree/team-d/modules/discounts). For a fresh checkout, run `git clone --branch team-d --single-branch https://github.com/aapla-sarthi/aapla-sarthi.git`. Live authentication, storage and delivery are still pending.
+**Current handoffs** · [Member 3 storage](MEMBER6_TO_MEMBER3_HANDOFF.md) · [Member 5 Admin and reminders](MEMBER6_TO_MEMBER5_HANDOFF.md) · [Branch integration and verification](../INTEGRATION.md). The integrated contribution is scoped to [`team-d`](https://github.com/aapla-sarthi/aapla-sarthi/tree/team-d/modules/discounts).
 
 ## Client decision and implementation review
 
@@ -23,11 +23,11 @@ This PHP 8.2+ library for 64-bit runtimes coordinates one purchase and up to two
 
 **Remaining decisions.** The shared reference approach is approved. The exact selection or sharing screen, identifier format, reconciliation process, comparison convention, retry lifetime, reminder timing and exceptional Admin policy remain open. The client did not specify a digits-only format. The current implementation uses alphanumeric references.
 
-**Repository baseline.** [Team G PR #5](https://github.com/aapla-sarthi/aapla-sarthi/pull/5) merged at `e855609`. The `origin/main` snapshot at `15569bd` contains that foundation. The [discount schema](https://github.com/aapla-sarthi/aapla-sarthi/blob/15569bd45ed2eb0ec9d71652811f361138d85563/database/schema.sql#L361-L441) includes unique reference and token constraints plus one row per purchase and role. The integration baseline `team-d@41dd749` includes Member 2 and has the older schema and `SCHEMA_PENDING` login. Only the isolated workflow has been tested.
+**Repository baseline.** [Team G PR #5](https://github.com/aapla-sarthi/aapla-sarthi/pull/5) merged at `e855609`. The [discount schema](../../../database/schema.sql) and Team G's authentication foundation are present on `team-d@7ff108c`. This verifies repository content only. See [approval and test requirements](../INTEGRATION.md).
 
 ## Files and entry points
 
-Load `member2_adapter.php` for purchase validation and submissions and `reminders.php` for reminder decisions. Use strict PHP callers. New functions and classes use `AaplaSarthi\Discounts` except the global status helpers.
+Load `entry_controller.php` for the entry flow and `admin_review.php` for read-only review. Use strict PHP callers. Workflow functions and classes use `AaplaSarthi\Discounts` except the global status helpers.
 
 | File | Main interface | Responsibility |
 |---|---|---|
@@ -66,7 +66,7 @@ Public purchase and submission candidates use distinct prefixes (defaults `PUR` 
 2. Use one transaction and one PDO connection. Serialise the form token first, including when a receipt is absent. A matching previous digest returns `REPLAYED` without another write. Different content returns `RETRY_CONFLICT`. Recheck access before any replay.
 3. Validate both participant identities, eligibility and amounts. Create a confirmed purchase or lock the selected purchase and both slots in a consistent order. If the caller's slot is occupied, re-read the latest committed receipt under the held token lock. A matching winner replays, a conflicting winner fails and an unrelated token is a duplicate.
 4. Save the entry, context, acknowledgement and required audit/event records together. Read back canonical values after triggers, before commit. Reject any disagreement and roll back. Acknowledge success only after commit.
-5. Signal `ReferenceCollision` or `SubmissionRace` only after confirmed rollback. Retry the full transaction with the same token, by default up to three attempts, configurable from one to five. An uncertain commit returns `UNAVAILABLE`. Recover through the same authorised request. Do not blindly resubmit with a new token.
+5. Retry collisions and submission races only after confirmed rollback. Preserve recovery when commit or rollback cannot be confirmed. A locked lookup confirming receipt absence followed by a definite rejection or rollback clears obsolete recovery.
 
 **Minimum durable information** — A unique lookup by form token, trusted request digest and immutable purchase and submission references. The token grant and ownership must also be verifiable. `DiscountReceipt` contains only the digest and two references. There is no historical snapshot requirement. Team G and Member 3 must approve how these facts are persisted and retained. The merged discount tables provide unique tokens and references but do not specify durable digest storage.
 
@@ -76,7 +76,7 @@ Public purchase and submission candidates use distinct prefixes (defaults `PUR` 
 
 ## Financial and storage contracts
 
-Comparison is provisionally limited to independently entered bill and discount. Check explicit association, both role-specific foreign keys and the review decision first. Results are `matched`, `mismatch` or `unresolved`. Equivalent representations such as `10`, `10.00` and `010.000` agree. Reject binary floats, excess nonzero precision, over-capacity values, nonpositive bills and discounts outside zero through bill. Keep discrepancies down to one paisa.
+The submission workflow and Admin verification compare canonical bill, discount, payable and percentage for both linked entries. A financial match leaves submission review pending. The independent-input helper remains available for bill and discount normalisation.
 
 Member 2 owns payable and percentage calculations. Team G's [insert and update triggers](https://github.com/aapla-sarthi/aapla-sarthi/blob/e85560928f53a7ea3af55ed6c98c404dd0a4c4a3/database/schema.sql#L698-L744) recalculate both. Member 3 must return the actual persisted amounts inside the transaction. Simply echoing inputs defeats this check. The workflow requires exact agreement on all four amounts before acceptance. It does not implement a second discount calculator.
 
@@ -95,7 +95,7 @@ Normalise external values in adapters. The following describe PHP data contracts
 
 Progress is `neither_submitted`, `asp_pending`, `member_pending` or `both_submitted`. The missing role is `ASP`, `member` or null. An accepted entry starts `pending`. Agreement never verifies a purchase.
 
-**Admin blocker** — [The merged Admin action](https://github.com/aapla-sarthi/aapla-sarthi/blob/e85560928f53a7ea3af55ed6c98c404dd0a4c4a3/modules/admin/discounts.php#L29-L45) can verify a one-sided purchase. This blocks the outstanding entry and suppresses reminders here. The proposed policy defers ordinary verification until both submit, routes mismatches to Admin and requires explicit exceptional rules for one-sided review. Agree correction, reopening, audit and shared purchase locking with Member 5 and Team G. No Admin policy is enforced externally by this library.
+**Admin integration** — Team D requires both linked entries and matching amounts for verification. Individual rejection and correction target one receipt. Latest main also blocks one-sided verification. The shared rejection and correction writers and the report projection still need alignment. Team D saving requires approved review and audit storage.
 
 Only one pending side with a known missing participant and trusted clearance can qualify for reminders. Supply the entry's `created_at` and explicit initial delay, limit and any repeat delay. Null schedule means confirmed absence. A pending schedule with zero count and both timestamps explicitly null uses the same initial delay. A scheduled next time may defer delivery. Repeats require a rearmed pending row, valid last and next times and a positive repeat interval. Count successful occurrences separately from delivery attempts. Suppress completed, held, reviewed, malformed, exhausted and inactive states.
 
@@ -111,11 +111,11 @@ These are handoff agreements for work in progress. **Existing** identifies PHP a
 
 - **Input** — Send `action`, `csrf_token` and `form_token`. For a new entry or join, include `bill_amount` and `discount_amount`, both `member_code` and `asp_code`, applicable `card_number` and `service_delivered` and optional `invoice_number`. Only `join` requires `purchase_reference`. Follow the [action table](#purchase-selection-and-targeted-review).
 - **Output** — Show the shared number and the caller's own receipt on `ACCEPTED` or `REPLAYED`. Refresh current status after a replay. For `CLARIFICATION_REQUIRED` or `ASSOCIATION_UNRESOLVED`, ask the user to select the purchase. For `DUPLICATE_SUBMISSION`, show the existing entry through authorised history. Never silently issue another token after an uncertain response.
-- **Selection dependency** — A proposed read `list_pending_purchases(DiscountParticipant $actor): array` would return only the actor's joinable purchases with `purchase_reference`, safe counterpart label and `created_at`. Agree the selector with Members 3 and 6 and Team G. Keep the first party's amounts hidden. The server must check ownership again when joining.
+- **Selection** — The integrated entry screen uses the Member 3 pending-purchase query. It displays only reference and creation time. A GET allocates no grant. The form requests one when the user submits a purchase choice. See the [entry screen contract](../INTEGRATION.md#entry-screen-contract).
 
 ### Member 2 · Eligibility and calculations
 
-**Implemented and tested in isolation.** `Member2DiscountValidator` implements `DiscountValidator::validate(DiscountParticipant $actor, array $details): ?array`. It calls [Member 2's real validation library](../validation/purchase_validation.php) using the [purchase handoff](../validation/MEMBER2_PURCHASE_HANDOFF.md). Load shared authentication and `member2_adapter.php` in a trusted server controller. The latter includes `submission.php`. Create `new Member2DiscountValidator($resolveFacts)` and inject it plus the request boundary and a `DiscountTransactionStore` into `submit_discount`. No live endpoint or database adapter is installed.
+**Implemented and tested in isolation.** `Member2DiscountValidator` implements `DiscountValidator::validate(DiscountParticipant $actor, array $details): ?array` and calls [Member 2’s purchase validator](../validation/purchase_validation.php). The integrated `entry_process.php` uses this adapter and the PDO transaction store once trusted providers are available. The branch keeps the production write gate closed.
 
 1. The form sends `action` and, for a join, the exact `purchase_reference`. It must currently provide both codes, independent bill and discount, optional invoice and applicable card and service. Keep server-owned mode, callbacks, PDO and IDs out of the request. The workflow resolves `clarify` without starting a transaction.
 2. After locking the token and checking replay, the workflow adds the already checked action/reference, `pdo` and a lazy `resolve_purchase` closure to validation details. These server dependencies stay outside the request digest. The adapter translates `initiate` to `new` and `join` to `existing`. The same PDO must be in an active transaction throughout. Member 2 checks shared session, account, active role, profiles and codes. The adapter checks user, mode and linked profile against the trusted actor.
@@ -138,7 +138,7 @@ Keep policy changes in the resolver or the agreed Member 2 policy layer. Percent
 
 ### Member 3 · Transactional storage
 
-**Interface** — Implement `DiscountTransactionStore`, extending `DiscountStore`, on one shared PDO connection. See the [standalone contract](MEMBER6_TO_MEMBER3_HANDOFF.md). Use prepared statements and the [storage mappings](#financial-and-storage-contracts).
+**Implementation** — Member 3 supplies `PdoDiscountTransactionStore` on one shared PDO connection. It requires an approved `DiscountStorageEvidence` implementation. See the [standalone contract](MEMBER6_TO_MEMBER3_HANDOFF.md) and the [storage mappings](#financial-and-storage-contracts).
 
 | Required method | Inputs and expected result |
 |---|---|
@@ -153,7 +153,7 @@ The entry contains `purchase_id`, `reference_id`, `form_token`, `invoice_number`
 
 ### Member 4 · History and reporting
 
-**Proposed read** — `list_discount_history(DiscountParticipant $actor, int $limit, int $offset): array`. Agree the name and paging rules with Member 3.
+**Available reads** — `list_discount_history(PDO $pdo, DiscountParticipant $actor, int $limit = 25, int $offset = 0, array $filters = []): array` returns `items` and `has_more`. Member 4's `History\loadHistory` also supports scoped search and totals across all matching pages.
 
 - **Input** — The current trusted participant and paging controls. Scope reads to that participant's profile.
 - **Output** — One item per purchase with `purchase_reference`, the caller's `reference_id`, `entry_mode`, `created_at`, own financial fields and current `submission_status`, `missing_party`, `comparison` and review status. Use explicit nulls when the caller has yet to submit. Exclude the other party's private inputs.
@@ -161,9 +161,9 @@ The entry contains `purchase_id`, `reference_id`, `form_token`, `invoice_number`
 
 ### Member 5 · Admin review and reminders
 
-**Proposed Admin read** — Member 3's `get_discount_review(string $purchaseReference): ?array` should return one fresh, authorised purchase snapshot after Team G's Admin access check. Include both `member_entry` and `asp_entry` with their receipt references, amounts, timestamps and review states. Use explicit `null` for an absent entry. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop.
+**Available Admin read** — Member 3's `get_discount_review(PDO $pdo, string $purchaseReference): ?array` returns one fresh, authorised purchase snapshot after Team G's Admin access check. Include both `member_entry` and `asp_entry` with their receipt references, amounts, timestamps and review states. Use explicit `null` for an absent entry. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop.
 
-Use `determine_submission_status()`, `assess_discount_match()` and `missing_submission()` on that snapshot to derive progress, comparison and the missing party. Keep corrections and verification under one agreed Admin owner.
+Use `determine_submission_status()`, `discount_purchase_review_policy()` and `missing_submission()` to present submission progress, amounts and the recorded review separately. The review planner prepares intent without changing transaction state.
 
 **Existing reminder decision** — `evaluate_discount_reminder(array $purchase, ?array $schedule, int $now, int $initialDelay, int $maxReminders, ?int $repeatDelay = null): array`.
 
@@ -172,12 +172,12 @@ Use `determine_submission_status()`, `assess_discount_match()` and `missing_subm
 
 ## Questions for Team G
 
-1. **Identity and tokens** — Who provides the server-side account-to-profile lookup, access recheck, form-token issuance, expiry and recovery after a session change? The existing `DiscountRequestBoundary` needs `isPost(): bool`, `currentParticipant(): ?DiscountParticipant`, `verifyCsrf(string $csrfToken): bool` and `acceptsFormToken(DiscountParticipant $actor, string $formToken): bool`.
-2. **Shared purchase lookup** — Which authenticated screen or lookup supplies the pending reference to the other party? Which fields may it reveal? Are the current prefixes, length and display format acceptable?
+1. **Identity and tokens** — Team G must generate a fresh server-side `auth_user.login_instance_id` at every new authentication and preserve it across routine session rotation. Use 32 random bytes encoded as 64 lowercase hexadecimal characters. Confirm the cross-session recovery and retention policy.
+2. **Shared purchase lookup** — Approve the reference and creation time shown by the pending selector. Are the current prefixes, length and display format acceptable?
 3. **Reliable retries** — Where will the digest and token ownership be retained? How will Member 3 serialise a first request, recover a concurrent winner and distinguish a confirmed rollback from an uncertain commit?
 4. **Targeted review** — Where will holds and their audit history live? Who can link or resolve separately initiated records for one sale, release a hold or resolve a missing profile?
 5. **Card and service** — Where will the selected H/G card and service be preserved per entry? Which inputs must Members 1 and 2 require with Teams B and C?
-6. **Admin and reporting** — Can Admin verify a one-sided purchase? Agree on late entries, correction, reopening, mismatches, comparison fields, reporting totals and a shared lock order. Escalate exceptions that change client behaviour for business approval.
+6. **Admin and reporting** — Approve the shared writer changes, original-value retention, auditable corrections, late entries after individual review and rejected-entry resubmission policy. Reports count each verified, financially matched purchase once.
 7. **Reminders** — Which component reserves each occurrence, handles uncertain delivery and records retries? Confirm the business-approved schedule, limits and mail configuration with Member 5.
 8. **Environment** — Which upgrade or fresh isolated database, scoped permissions and test accounts are approved for integration?
 
@@ -199,6 +199,6 @@ foreach ($case in 'validation','eligibility','submission_eligibility','wrapper',
 }
 ```
 
-The sprint run passed 175 unit, 411 isolated workflow, 196 adapter and 181 standalone Member 2 assertions (963 total). [Adapter tests](../tests/integration/member2_bridge.php) exercise the real validator in both directions, including A01–A27 where feasible. A07 and A26 describe current refusal behaviour only. A22–A24 simulate competing attempts, rollback, a new hold and trigger drift. A25 tests malformed envelopes directly at the response mapper. Auth, PDO, trusted facts and persistence are CLI doubles. Expected exception tests emit class-only diagnostics.
+The original Member 2 integration sprint passed 175 unit, 411 isolated workflow, 196 adapter and 181 standalone Member 2 assertions (963 total). [Adapter tests](../tests/integration/member2_bridge.php) exercise the real validator in both directions, including A01–A27 where feasible. A07 and A26 describe current refusal behaviour only. A22–A24 simulate competing attempts, rollback, a new hold and trigger drift. A25 tests malformed envelopes directly at the response mapper. Auth, PDO, trusted facts and persistence are CLI doubles. Expected exception tests emit class-only diagnostics.
 
 The runner exits nonzero on failure. Regression expectations changed deliberately. Overlapping starts remain independent, a replay returns immutable identifiers only, cross-actor grants fail at authentication, and calculated discrepancies fail the storage check separately from comparison. In-memory doubles simulate races and trigger readback using independent fixtures. Real SQL, browser, mobile, session and email behaviour require the separate integration stage.

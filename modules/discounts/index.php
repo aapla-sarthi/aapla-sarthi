@@ -1,74 +1,17 @@
 <?php
 declare(strict_types=1);
 
-// Central database connection and Admin access control.
-require_once __DIR__ . '/../admin/includes/bootstrap.php';
-require_once __DIR__ . '/../admin/includes/discounts_lib.php';
-
-$me = require_admin();
-
-// Actual submission statistics.
-$counts = $pdo->query("
-    SELECT
-        COUNT(*) AS total,
-        COALESCE(SUM(status = 'pending'), 0) AS pending,
-        COALESCE(SUM(status = 'verified'), 0) AS verified,
-        COALESCE(SUM(status = 'rejected'), 0) AS rejected
-    FROM discount_transactions
-")->fetch(PDO::FETCH_ASSOC);
-
+$loadDashboard = true;
+require_once __DIR__ . '/workflow/admin_page.php';
 $stats = [
     ['label' => 'Total Submissions', 'value' => (int) $counts['total'], 'icon' => '▤', 'color' => 'blue'],
     ['label' => 'Pending Review', 'value' => (int) $counts['pending'], 'icon' => '◷', 'color' => 'orange'],
-    ['label' => 'Verified', 'value' => (int) $counts['verified'], 'icon' => '✓', 'color' => 'green'],
-    ['label' => 'Rejected', 'value' => (int) $counts['rejected'], 'icon' => '×', 'color' => 'red'],
+    ['label' => 'Verified Submissions', 'value' => (int) $counts['verified'], 'icon' => '✓', 'color' => 'green'],
+    ['label' => 'Rejected Submissions', 'value' => (int) $counts['rejected'], 'icon' => '×', 'color' => 'red'],
 ];
 
-// Load recent purchases using the shared Admin query.
-$recentQuery = $pdo->query(
-    'SELECT d.* FROM ' . DISCOUNT_PURCHASES_SQL .
-    ' ORDER BY d.created_at DESC, d.purchase_id DESC LIMIT 10'
-);
+$transactions = array_slice(\AaplaSarthi\Discounts\discount_admin_transactions($records), 0, 5);
 
-$transactions = [];
-
-foreach ($recentQuery->fetchAll(PDO::FETCH_ASSOC) as $purchase) {
-
-    if (!empty($purchase['me_id'])) {
-        $transactions[] = [
-            'ref' => $purchase['purchase_reference'],
-            'person' => $purchase['full_name'] ?: 'Member',
-            'type' => 'Member',
-            'bill' => (float) $purchase['me_bill'],
-            'discount' => (float) $purchase['me_disc'],
-            'status' => ucfirst($purchase['me_status']),
-        ];
-    }
-
-    if (!empty($purchase['ae_id'])) {
-        $transactions[] = [
-            'ref' => $purchase['purchase_reference'],
-            'person' => $purchase['business_name'] ?: 'ASP',
-            'type' => 'ASP',
-            'bill' => (float) $purchase['ae_bill'],
-            'discount' => (float) $purchase['ae_disc'],
-            'status' => ucfirst($purchase['ae_status']),
-        ];
-    }
-}
-
-// Show at most five recent submissions.
-$transactions = array_slice($transactions, 0, 5);
-
-function h(string|int|float|null $value): string
-{
-    return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
-
-function money(float|int $amount): string
-{
-    return '₹' . number_format((float) $amount, 2);
-}
 $basePath = '../../';
 $pageTitle = 'Discount Management | Aapla Sarthi';
 $activeNav = '';
@@ -226,7 +169,7 @@ require_once __DIR__ . '/../../includes/header.php';
         .welcome-strip p { position: relative; z-index: 1; margin-top: 5px; color: #dceafb; font-size: 12px; }
         .welcome-mark { position: relative; z-index: 1; color: var(--mint); font-size: 27px; font-weight: 800; padding-right: 8px; }
 
-        .sample-notice {
+        .dashboard-notice {
             margin-bottom: 22px;
             padding: 12px 15px;
             border: 1px solid #c9ecdc;
@@ -384,9 +327,9 @@ require_once __DIR__ . '/../../includes/header.php';
             <div class="welcome-mark" aria-hidden="true">✦</div>
         </section>
 
-        <div class="sample-notice">
-            <strong>Live Database:</strong>
-            Dashboard statistics and transactions are loaded from the central database.
+        <div class="dashboard-notice">
+            <strong>Submission counts</strong>
+            Counts cover all entries. The table shows entries from the newest purchases.
 
         </div>
 
@@ -410,8 +353,8 @@ require_once __DIR__ . '/../../includes/header.php';
 
             <div class="panel-header">
                 <div>
-                    <h2>Recent Transactions</h2>
-                    <p>Latest discount submissions</p>
+                    <h2>Entries on Recent Purchases</h2>
+                    <p>Up to five submissions from the newest purchases</p>
                 </div>
 
                 <a href="transactions.php" class="view-all">
@@ -423,7 +366,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <table>
                     <thead>
                         <tr>
-                            <th>REFERENCE ID</th>
+                            <th>PURCHASE / RECEIPT</th>
                             <th>MEMBER / ASP</th>
                             <th>ENTRY TYPE</th>
                             <th>BILL AMOUNT</th>
@@ -433,9 +376,10 @@ require_once __DIR__ . '/../../includes/header.php';
                     </thead>
 
                     <tbody>
+                        <?php if (!$transactions): ?><tr><td colspan="6">No submissions found.</td></tr><?php endif; ?>
                         <?php foreach ($transactions as $transaction): ?>
                             <tr>
-                                <td><?= h($transaction['ref']) ?></td>
+                                <td><?= h($transaction['ref']) ?><br><small><?= h($transaction['receipt']) ?></small></td>
 
                                 <td>
                                     <span class="person-name">

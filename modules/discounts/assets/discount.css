@@ -66,9 +66,10 @@
 .disc-hint { display: block; margin-top: 4px; color: #555; font-size: 0.85rem; }
 .disc-error { display: block; min-height: 1.1em; margin-top: 4px; color: var(--disc-error); font-size: 0.875rem; }
 
-/* New / existing purchase: show only the matching block */
-.disc-form:has(#mode-existing:checked) .disc-only-new      { display: none; }
-.disc-form:not(:has(#mode-existing:checked)) .disc-only-existing { display: none; }
+.disc-fields { padding: 0; border: 0; margin: 14px 0 0; }
+.disc-fields legend { font-weight: bold; margin-bottom: 8px; }
+.disc-fields[hidden] { display: none; }
+.disc-pages { display: flex; gap: 1rem; }
 
 .disc-calc {
     display: grid;

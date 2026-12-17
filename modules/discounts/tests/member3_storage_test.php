@@ -496,7 +496,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         [$pdo, , $store] = fixture();
         $pdo->expect('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $pdo->expect('SELECT GET_LOCK', lockName($token), [[0]]);
-        raises(RuntimeException::class, static fn() => start($store, $entry));
+        raises(D\DiscountRolledBack::class, static fn() => start($store, $entry));
         same(['SELECT GET_LOCK', 'rollback'], array_slice($pdo->events, -2), 'lock timeout stops before purchase access');
         same([], $pdo->steps, 'a timed-out attempt has no lock to release');
 
@@ -512,7 +512,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
             scriptPurchase($pdo);
             scriptSave($pdo, $entry, $readback);
             $pdo->expect('SELECT RELEASE_LOCK', lockName($token), [[1]]);
-            raises(RuntimeException::class, static fn() => start($store, $entry));
+            raises(D\DiscountRolledBack::class, static fn() => start($store, $entry));
             same(['rollback', 'SELECT RELEASE_LOCK'], array_slice($pdo->events, -2), $fault);
             same([], $pdo->evidence, 'failed save leaves no acknowledgement or context');
             same([], $pdo->steps, 'failed save stops at rollback');
@@ -521,7 +521,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         [$pdo, , $store] = fixture();
         scriptToken($pdo, $token, true);
         $pdo->expect('SELECT RELEASE_LOCK', lockName($token), [[1]]);
-        raises(RuntimeException::class, static fn() => $store->atomic(static fn() => [$store->lockReceipt($token)]));
+        raises(D\DiscountRolledBack::class, static fn() => $store->atomic(static fn() => [$store->lockReceipt($token)]));
         same(['rollback', 'SELECT RELEASE_LOCK'], array_slice($pdo->events, -2), 'existing token without evidence fails safely');
 
         [$pdo, $evidence, $store] = fixture();
@@ -532,7 +532,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
             purchaseRow(dbEntry(submission('ASP'), '90')),
         ]);
         $pdo->expect('SELECT RELEASE_LOCK', lockName($token), [[1]]);
-        raises(RuntimeException::class, static fn() =>
+        raises(D\DiscountRolledBack::class, static fn() =>
             $store->atomic(static function () use ($store, $token): array {
                 $store->lockReceipt($token);
                 return [$store->lockPurchase(PURCHASE_REFERENCE)];
@@ -564,7 +564,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         scriptPurchase($pdo);
         scriptSave($pdo, $entry, dbEntry($entry, '90'));
         $pdo->expect('SELECT RELEASE_LOCK', lockName($token), [[1]]);
-        raises(RuntimeException::class, static fn() => start($store, $entry));
+        raises(D\DiscountOutcomeUnknown::class, static fn() => start($store, $entry));
         raises(RuntimeException::class, static fn() => $store->atomic(static fn() => []));
         same(['commit', 'SELECT RELEASE_LOCK'], array_slice($pdo->events, -2), 'lost commit acknowledgement never retries');
 

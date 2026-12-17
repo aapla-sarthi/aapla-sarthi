@@ -1,8 +1,8 @@
 # Member 6 → Member 3 | Discount storage contract
 
-**Aapla Sarthi · Team D · 14 December 2026**
+**Aapla Sarthi · Team D · updated 16 December 2026**
 
-Member 6 coordinates submissions and calls Member 2's validator. Member 3 owns storage and transaction guarantees. Get the workflow, validation library and tests together from [`team-d`](https://github.com/aapla-sarthi/aapla-sarthi/tree/team-d/modules/discounts). Production storage is pending. Tests use simulated PDO and storage.
+Member 6 coordinates submissions and calls Member 2's validator. Member 3 owns storage and transaction guarantees. Get the workflow, validation library and tests together from [`team-d`](https://github.com/aapla-sarthi/aapla-sarthi/tree/team-d/modules/discounts). The six methods now exist in `storage/transaction_store.php`. Production needs `DiscountStorageEvidence` and an approved database. See the [integration guide](../INTEGRATION.md).
 
 ## Required PHP interface
 
@@ -36,19 +36,19 @@ IDs are positive integers or canonical decimal strings through `1844674407370955
 4. Enforce unique references, tokens and one row per `(purchase_id, entry_mode)`. Never overwrite a competing entry. Agree consistent purchase and slot locking with Admin and reminder workers. Save and verify all data before commit.
 5. Only after confirmed rollback signal `AaplaSarthi\Discounts\ReferenceCollision` for a generated reference collision or `AaplaSarthi\Discounts\SubmissionRace` for a retryable competing write. The workflow restarts with the same token, by default up to three attempts. Uncertain commit or unknown failure must surface as unavailable. Recover with the original token.
 
-## Proposed reads and reminder writes
+## Implemented reads and proposed reminder writes
 
-These names await agreement. All use `AaplaSarthi\Discounts`. Protect Admin reads and restrict writes to authorised server operations. Never return private tokens, digests or raw database errors.
+The first three reads exist and have isolated tests. Reservation and attempt writes remain proposals. All use `AaplaSarthi\Discounts`. Protect Admin reads and restrict writes to authorised server operations. Never return private tokens, digests or raw database errors.
 
-- `modules/discounts/storage/review.php` — `get_discount_review(string $purchaseReference): ?array` should return one fresh, authorised purchase snapshot. Include both `member_entry` and `asp_entry` with receipts, amounts, timestamps and review states. Use explicit `null` for an absent entry. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop. Use a consistent read without retaining transaction locks for the screen. Use `determine_submission_status()`, `assess_discount_match()` and `missing_submission()` on that snapshot to derive progress, comparison and the missing party.
-- `modules/discounts/storage/reminders.php` — `get_discount_reminder_schedule(string $purchaseId, string $recipientType): ?array` returns `reminder_id`, `purchase_id`, `recipient_type` (`member` or `ASP`), `reminder_status`, integer `reminder_count` and nullable Unix seconds `last_reminder_sent_at` and `next_reminder_at`. Null means confirmed absence.
-- `list_discount_reminder_attempts(string $reminderId): array` returns rows with `attempt_number`, `attempt_status`, `attempted_at` and nullable `sent_at`.
+- `modules/discounts/storage/review.php` — `get_discount_review(PDO $pdo, string $purchaseReference): ?array` returns one fresh, authorised purchase snapshot. Include both `member_entry` and `asp_entry` with receipts, amounts, timestamps and review states. Use explicit `null` for an absent entry. Return `null` only for a confirmed missing or inaccessible purchase. Throw on infrastructure failure so the caller can report the service as unavailable and stop. Use a consistent read without retaining transaction locks for the screen. Use `determine_submission_status()`, `assess_discount_match()` and `missing_submission()` on that snapshot to derive progress, comparison and the missing party.
+- `modules/discounts/storage/reminders.php` — `get_discount_reminder_schedule(PDO $pdo, string $purchaseId, string $recipientType): ?array` returns `reminder_id`, `purchase_id`, `recipient_type` (`member` or `ASP`), `reminder_status`, integer `reminder_count` and nullable Unix seconds `last_reminder_sent_at` and `next_reminder_at`. Null means confirmed absence.
+- `list_discount_reminder_attempts(PDO $pdo, string $reminderId): array` returns rows with `attempt_number`, `attempt_status`, `attempted_at` and nullable `sent_at`.
 - `reserve_discount_reminder(string $purchaseId, string $recipientType, string $eventKey): ?string` atomically claims `discount:<purchase_id>:<recipient_type>:<occurrence>`. Return a reservation ID or null when stale or already claimed.
 - `record_discount_reminder_attempt(string $reservationId, string $outcome, int $attemptedAt, ?int $sentAt): bool` records confirmed `sent` or `failed` attempts and updates the schedule consistently. Only successful occurrences increase the reminder count. Reconcile uncertain outcomes before rearming. Member 5 rechecks eligibility and handles mail outside transactions.
 
 ## Schema boundary and acceptance
 
-**Available in Git** — `origin/main@15569bd`, `database/schema.sql` lines 361–441, 660–695 and 698–744 contain purchases, role-specific entries, unique keys, optional invoice, reminder schedules and attempts, progress view and participant/financial triggers. The schema allows a purchase with one unknown party. The current join contract requires both. The integration baseline `team-d@41dd749` has the older schema and pending login. No live database was inspected.
+**Available in Git** — `team-d@7ff108c`, `database/schema.sql` lines 361–441, 660–695 and 698–744 contain purchases, role-specific entries, unique keys, optional invoice, reminder schedules and attempts, progress view and participant/financial triggers. The schema allows a purchase with one unknown party. The current join contract requires both. The shared authentication foundation is now present. No live database was inspected.
 
 **Team G approval needed** — upgrade path, token grant and durable digest storage, lock order and collision mapping, card/service and offer evidence, reconciliation holds, Admin exceptions, eligibility sources, reminder reservations and uncertain delivery handling. Unique attempt numbers alone cannot prevent duplicate emails.
 

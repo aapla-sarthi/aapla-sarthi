@@ -1,41 +1,9 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/../admin/includes/bootstrap.php';
-require_once __DIR__ . '/../admin/includes/discounts_lib.php';
 
-$me = require_admin();
-
-// Load real purchase and submission records.
-$sql = 'SELECT d.*
-        FROM ' . DISCOUNT_PURCHASES_SQL . '
-        ORDER BY d.created_at DESC, d.purchase_id DESC';
-
-$stmt = $pdo->query($sql);
-$reports = [];
-
-foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-    $reports[] = [
-        'ref' => $row['purchase_reference'],
-        'member' => $row['full_name'] ?: 'Member',
-        'asp' => $row['business_name'] ?: 'ASP',
-        'date' => date('Y-m-d', strtotime($row['created_at'])),
-        'bill' => (float)($row['bill'] ?? 0),
-        'discount' => (float)($row['discount'] ?? 0),
-        'status' => ucfirst((string)$row['overall_status']),
-    ];
-}
-
-function h(string|int|float|null $value): string {
-    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
-
-$total = count($reports);
-$totalBill = array_sum(array_column($reports, 'bill'));
-$totalDiscount = array_sum(array_column($reports, 'discount'));
-$verified = count(array_filter(
-    $reports,
-    fn($r) => $r['status'] === 'Verified'
-));
+require_once __DIR__ . '/workflow/admin_page.php';
+$reports = \AaplaSarthi\Discounts\discount_report_rows($records);
+$summary = \AaplaSarthi\Discounts\discount_report_totals($reports);
 
 $basePath = '../../';
 $pageTitle = 'Reports | Aapla Sarthi';
@@ -165,6 +133,7 @@ td:first-child {color:var(--blue);font-weight:750;}
     </div>
     <div class="profile">Team D · Admin</div>
 </header>
+<?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 
 <section class="welcome">
     <h2>Discount Management Reports</h2>
@@ -172,14 +141,14 @@ td:first-child {color:var(--blue);font-weight:750;}
 </section>
 
 <div class="notice">
-    <strong>Live Database:</strong> Reports are generated from actual discount submissions in the central database.
+    Totals include each verified purchase once. Both submissions must have recorded verification and matching financial amounts. Incomplete, disputed, rejected and held purchases contribute zero.
 </div>
 
 <section class="stats">
-    <div class="stat"><small>Total Purchase Records</small><strong><?= $total ?></strong></div>
-    <div class="stat"><small>Total Bill Amount</small><strong>₹<?= number_format($totalBill, 2) ?></strong></div>
-    <div class="stat"><small>Total Discount</small><strong>₹<?= number_format($totalDiscount, 2) ?></strong></div>
-    <div class="stat"><small>Verified Records</small><strong><?= $verified ?></strong></div>
+    <div class="stat"><small>Visible purchases</small><strong id="countTotal"><?= $summary['purchases'] ?></strong></div>
+    <div class="stat"><small>Verified bill</small><strong id="billTotal"><?= h(money($summary['bill_total'])) ?></strong></div>
+    <div class="stat"><small>Verified discount</small><strong id="discountTotal"><?= h(money($summary['discount_total'])) ?></strong></div>
+    <div class="stat"><small>Verified purchases</small><strong id="verifiedCount"><?= $summary['verified_count'] ?></strong></div>
 </section>
 
 <section class="panel">
@@ -202,9 +171,9 @@ td:first-child {color:var(--blue);font-weight:750;}
 
         <select id="reportStatus">
             <option value="all">All Statuses</option>
-            <option value="verified">Verified</option>
+            <option value="verified">Verified</option><option value="held">Held</option>
             <option value="pending">Pending</option>
-            <option value="rejected">Rejected</option>
+            <option value="rejected">Rejected</option><option value="incomplete">Incomplete</option><option value="disputed">Disputed</option>
         </select>
 
         <button type="button" id="exportCsv">Export CSV</button>
@@ -226,7 +195,8 @@ td:first-child {color:var(--blue);font-weight:750;}
             <tbody>
                 <?php foreach ($reports as $report): ?>
                 <tr class="report-row"
-                    data-member="<?= h(strtolower($report['member'])) ?>"
+                    data-bill="<?= h($report['bill']) ?>" data-discount="<?= h($report['discount']) ?>"
+                 data-member="<?= h(strtolower($report['member'])) ?>"
                     data-asp="<?= h(strtolower($report['asp'])) ?>"
                     data-date="<?= h($report['date']) ?>"
                     data-status="<?= h(strtolower($report['status'])) ?>">
@@ -234,8 +204,8 @@ td:first-child {color:var(--blue);font-weight:750;}
                     <td><?= h($report['member']) ?></td>
                     <td><?= h($report['asp']) ?></td>
                     <td><?= h($report['date']) ?></td>
-                    <td>₹<?= number_format($report['bill'], 2) ?></td>
-                    <td>₹<?= number_format($report['discount'], 2) ?></td>
+                    <td><?= h(money($report['bill'])) ?></td>
+                    <td><?= h(money($report['discount'])) ?></td>
                     <td><span class="status <?= strtolower(h($report['status'])) ?>"><?= h($report['status']) ?></span></td>
                 </tr>
                 <?php endforeach; ?>
@@ -272,6 +242,16 @@ function filterReports() {
             (!date || row.dataset.date === date) &&
             (status === 'all' || row.dataset.status === status);
     });
+
+    const verified = visibleRows.filter(row => row.dataset.status === 'verified');
+    function total(field) {
+        const paise = verified.reduce((sum, row) => sum + BigInt(row.dataset[field].replace('.', '')), 0n);
+        return '₹' + (paise / 100n).toLocaleString('en-IN') + '.' + String(paise % 100n).padStart(2, '0');
+    }
+    document.getElementById('countTotal').textContent = visibleRows.length;
+    document.getElementById('verifiedCount').textContent = verified.length;
+    document.getElementById('billTotal').textContent = total('bill');
+    document.getElementById('discountTotal').textContent = total('discount');
 
     const groupKeys = {
         member: 'member',
@@ -349,7 +329,7 @@ document.getElementById('exportCsv').addEventListener('click', function () {
 
     const csv = rows.map(row =>
         [...row.querySelectorAll('th,td')].map(cell =>
-            '"' + cell.innerText.replace(/"/g, '""') + '"'
+            '"' + cell.innerText.replace(/^([\s]*[=+@-])/, "'$1").replace(/"/g, '""') + '"'
         ).join(',')
     ).join('\r\n');
 

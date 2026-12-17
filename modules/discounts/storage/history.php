@@ -74,8 +74,15 @@ function list_admin_discount_purchases(PDO $pdo, int $limit = 25, int $offset = 
     $source = DISCOUNT_LIST_PURCHASE_SOURCE;
     // The shared schema permits a single entry per (purchase_id, entry_mode).
     [$rows, $hasMore] = discount_list_page($pdo, <<<SQL
-        SELECT dp.purchase_id, dp.member_id, dp.asp_id, {$purchaseColumns}, {$memberColumns}, {$aspColumns}
+        SELECT dp.purchase_id, dp.member_id, dp.asp_id, {$purchaseColumns}, {$memberColumns}, {$aspColumns},
+               mem.full_name AS member_name, sp.business_name AS asp_name,
+               member_entry.member_id AS member_owner, member_entry.asp_id AS member_other,
+               member_entry.invoice_number AS member_invoice,
+               asp_entry.asp_id AS asp_owner, asp_entry.member_id AS asp_other,
+               asp_entry.invoice_number AS asp_invoice
         {$source}
+        LEFT JOIN members mem ON mem.id = dp.member_id
+        LEFT JOIN service_providers sp ON sp.id = dp.asp_id
         LEFT JOIN discount_transactions member_entry
             ON member_entry.purchase_id = dp.purchase_id AND member_entry.entry_mode = 'member'
         LEFT JOIN discount_transactions asp_entry
@@ -86,10 +93,30 @@ function list_admin_discount_purchases(PDO $pdo, int $limit = 25, int $offset = 
         'purchase_id' => discount_id($row['purchase_id']),
         'member_id' => $row['member_id'] === null ? null : discount_id($row['member_id']),
         'asp_id' => $row['asp_id'] === null ? null : discount_id($row['asp_id']),
-        'member_entry' => discount_list_entry($row, 'member_entry'),
-        'asp_entry' => discount_list_entry($row, 'asp_entry'),
+        'member_name' => $row['member_name'] ?? null,
+        'asp_name' => $row['asp_name'] ?? null,
+        'member_entry' => discount_admin_entry($row, 'member'),
+        'asp_entry' => discount_admin_entry($row, 'asp'),
+        'reconciliation_required' => null,
     ], $rows);
     return ['items' => $items, 'has_more' => $hasMore];
+}
+
+/** Keep actual submission ownership and invoice separate from the purchase profiles. */
+function discount_admin_entry(array $row, string $side): ?array
+{
+    $entry = discount_list_entry($row, $side . '_entry');
+    if ($entry === null) {
+        return null;
+    }
+    $member = $side === 'member';
+    return $entry + [
+        'purchase_id' => discount_id($row['purchase_id']),
+        'entry_mode' => $member ? 'member' : 'ASP',
+        'member_id' => $row[$side . ($member ? '_owner' : '_other')] ?? null,
+        'asp_id' => $row[$side . ($member ? '_other' : '_owner')] ?? null,
+        'invoice_number' => $row[$side . '_invoice'] ?? null,
+    ];
 }
 
 /** @internal Only the fixed entry aliases above are passed here. */

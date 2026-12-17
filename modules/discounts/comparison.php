@@ -1,96 +1,13 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../admin/includes/bootstrap.php';
-require_once __DIR__ . '/../admin/includes/discounts_lib.php';
-require_once __DIR__ . '/workflow/status.php';
-
-// Only authenticated administrators can view comparisons.
-$me = require_admin();
-
-// Load actual Member and ASP submissions.
-$sql = 'SELECT d.*
-        FROM ' . DISCOUNT_PURCHASES_SQL . '
-        ORDER BY d.created_at DESC, d.purchase_id DESC';
-
-$stmt = $pdo->query($sql);
-$comparisons = [];
-
-foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $purchase) {
-
-    $memberEntry = null;
-    $aspEntry = null;
-
-    if (!empty($purchase['me_id'])) {
-        $memberEntry = [
-            'bill' => (float) $purchase['me_bill'],
-            'discount' => (float) $purchase['me_disc'],
-            'payable' => (float) $purchase['me_bill'] - (float) $purchase['me_disc'],
-        ];
-    }
-
-    if (!empty($purchase['ae_id'])) {
-        $aspEntry = [
-            'bill' => (float) $purchase['ae_bill'],
-            'discount' => (float) $purchase['ae_disc'],
-            'payable' => (float) $purchase['ae_bill'] - (float) $purchase['ae_disc'],
-        ];
-    }
-
-    $comparisons[] = [
-        'ref' => $purchase['purchase_reference'],
-        'member' => $purchase['full_name'] ?: 'Member',
-        'asp' => $purchase['business_name'] ?: 'ASP',
-        'member_entry' => $memberEntry,
-        'asp_entry' => $aspEntry,
-    ];
-}
-function h(string|int|float|null $value): string {
-    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
-
-function money(float|int $amount): string {
-    return '₹' . number_format((float)$amount, 2);
-}
-
-function getSubmissionStatus(array $record): string {
-    return determine_submission_status(
-        $record['member_entry'] !== null,
-        $record['asp_entry'] !== null
-    );
-}
-
-function hasMismatch(array $record): bool {
-    if (
-        $record['member_entry'] === null ||
-        $record['asp_entry'] === null
-    ) {
-        return false;
-    }
-
-    return
-        $record['member_entry']['bill'] !== $record['asp_entry']['bill'] ||
-        $record['member_entry']['discount'] !== $record['asp_entry']['discount'] ||
-        $record['member_entry']['payable'] !== $record['asp_entry']['payable'];
-}
-
+require_once __DIR__ . '/workflow/admin_page.php';
+$comparisons = $records;
 $total = count($comparisons);
+$matched = count(array_filter($records, static fn(array $r) => $r['financial_comparison'] === 'matched'));
+$mismatches = count(array_filter($records, static fn(array $r) => $r['differences'] !== []));
+$pending = count(array_filter($records, static fn(array $r) => $r['progress'] !== 'both_submitted'));
 
-$matched = 0;
-$mismatches = 0;
-$pending = 0;
-
-foreach ($comparisons as $record) {
-    $submissionStatus = getSubmissionStatus($record);
-
-    if ($submissionStatus !== 'both_submitted') {
-        $pending++;
-    } elseif (hasMismatch($record)) {
-        $mismatches++;
-    } else {
-        $matched++;
-    }
-}
 $basePath = '../../';
 $pageTitle = 'Member vs ASP Comparison | Aapla Sarthi';
 $activeNav = '';
@@ -212,19 +129,20 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
     </div>
     <a href="index.php" class="back">← Dashboard</a>
 </header>
+<?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 
 <div class="notice">
-    <strong>Live Database:</strong> Member and ASP submissions are compared using purchase records from the central database.
+    Verification requires both submissions, matching financial amounts and a separate Admin decision. An Admin can reject or correct either recorded submission. Saving review actions is unavailable while approved storage is pending.
 </div>
 
 <section class="stats">
     <div class="stat">
-        <p>Total Purchase Records</p>
+        <p>Purchases on page</p>
         <h2><?= $total ?></h2>
     </div>
 
     <div class="stat good">
-        <p>Matching Records</p>
+        <p>Financial matches</p>
         <h2><?= $matched ?></h2>
     </div>
 
@@ -242,14 +160,14 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 <section class="panel">
     <div class="panel-header">
         <h2>Comparison Records</h2>
-        <p>Review the values submitted in each illustrative entry.</p>
+        <p>Review each party’s amounts, receipt and verification separately.</p>
     </div>
 
     <div class="filters">
         <input type="search" id="search" placeholder="Search Member, ASP or reference ID...">
         <select id="filter">
             <option value="">All Records</option>
-            <option value="match">Matching</option>
+            <option value="match">Matching</option><option value="unresolved">Review unresolved</option>
             <option value="mismatch">Discrepancies</option>
             <option value="pending">Pending Submissions</option>
         </select>
@@ -258,31 +176,19 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
     <div id="comparisonList">
     <?php foreach ($comparisons as $record): ?>
         <?php
-        $submissionStatus = getSubmissionStatus($record);
-
-        // Determine the missing party separately for each purchase.
-        $missingParty = missing_submission(
-            $record['member_entry'] !== null,
-            $record['asp_entry'] !== null
-        );
-
-        $bothSubmitted = $submissionStatus === 'both_submitted';
-        $different = $bothSubmitted && hasMismatch($record);
-
-        if (!$bothSubmitted) {
-            $status = 'pending';
-            $statusLabel = 'SUBMISSION PENDING';
-        } elseif ($different) {
-            $status = 'mismatch';
-            $statusLabel = 'DIFFERENCE FOUND';
-        } else {
-            $status = 'match';
-            $statusLabel = 'VALUES MATCH';
-        }
+        $missingParty = $record['missing'];
+        $bothSubmitted = $record['progress'] === 'both_submitted';
+        $different = $record['differences'] !== [];
+        [$status, $statusLabel] = match (true) {
+            !$bothSubmitted => ['pending', 'SUBMISSION PENDING'],
+            $record['comparison'] === 'mismatch' => ['mismatch', 'DIFFERENCE FOUND'],
+            $record['financial_comparison'] === 'matched' => ['match', 'VALUES MATCH'],
+            default => ['unresolved', $different ? 'DIFFERENCE · REVIEW UNRESOLVED' : 'REVIEW UNRESOLVED'],
+        };
         ?>
 
         <article class="compare-card"
-            data-status="<?= h($status) ?>"
+            data-status="<?= h($status) ?>" data-different="<?= $different ? '1' : '0' ?>"
             data-search="<?= h(strtolower($record['ref'].' '.$record['member'].' '.$record['asp'])) ?>">
 
             <div class="compare-title">
@@ -299,6 +205,9 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
                     <p>Name <strong><?= h($record['member']) ?></strong></p>
 
                     <?php if ($record['member_entry'] !== null): ?>
+                <p style="overflow-wrap:anywhere">Receipt <strong><?= h($record['member_entry']['receipt']) ?></strong></p>
+                <p>Invoice <strong><?= h($record['member_entry']['invoice'] ?? '—') ?></strong></p>
+                <p>Submission review <strong><?= h($record['member_entry']['status']) ?></strong></p>
                         <p>Bill Amount <strong><?= h(money($record['member_entry']['bill'])) ?></strong></p>
                         <p>Discount <strong><?= h(money($record['member_entry']['discount'])) ?></strong></p>
                         <p>Payable <strong><?= h(money($record['member_entry']['payable'])) ?></strong></p>
@@ -313,6 +222,9 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
                     <p>Name <strong><?= h($record['asp']) ?></strong></p>
 
                     <?php if ($record['asp_entry'] !== null): ?>
+                <p style="overflow-wrap:anywhere">Receipt <strong><?= h($record['asp_entry']['receipt']) ?></strong></p>
+                <p>Invoice <strong><?= h($record['asp_entry']['invoice'] ?? '—') ?></strong></p>
+                <p>Submission review <strong><?= h($record['asp_entry']['status']) ?></strong></p>
                         <p>Bill Amount <strong><?= h(money($record['asp_entry']['bill'])) ?></strong></p>
                         <p>Discount <strong><?= h(money($record['asp_entry']['discount'])) ?></strong></p>
                         <p>Payable <strong><?= h(money($record['asp_entry']['payable'])) ?></strong></p>
@@ -338,30 +250,30 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
                 </div>
 
             <?php elseif ($different): ?>
-                <div class="difference">
-                    <strong>Discrepancy details:</strong>
-
-                    <?php if ($record['member_entry']['bill'] !== $record['asp_entry']['bill']): ?>
-                        <br>• Bill amount difference:
-                        <?= h(money(abs($record['member_entry']['bill'] - $record['asp_entry']['bill']))) ?>
-                    <?php endif; ?>
-
-                    <?php if ($record['member_entry']['discount'] !== $record['asp_entry']['discount']): ?>
-                        <br>• Discount difference:
-                        <?= h(money(abs($record['member_entry']['discount'] - $record['asp_entry']['discount']))) ?>
-                    <?php endif; ?>
-
-                    <?php if ($record['member_entry']['payable'] !== $record['asp_entry']['payable']): ?>
-                        <br>• Payable amount difference:
-                        <?= h(money(abs($record['member_entry']['payable'] - $record['asp_entry']['payable']))) ?>
-                    <?php endif; ?>
-                </div>
-
-            <?php else: ?>
-                <div class="no-difference">
-                    ✓ All three financial values match in this sample pair.
-                </div>
-            <?php endif; ?>
+            <div class="pending-note">
+                <?php foreach ($record['differences'] as $field => $diff): ?>
+                    <p><?= h(ucfirst($field)) ?> difference · <?= h($field === 'percent' ? $diff.' percentage points' : money($diff)) ?></p>
+                <?php endforeach; ?>
+            </div>
+        <?php elseif ($record['financial_comparison'] === 'matched'): ?>
+            <p>Both independent amounts match. Verification is separate.</p>
+        <?php endif; ?>
+        <?php
+        $verificationHelp = match ($record['verification']) {
+            'missing_submission' => 'Verification requires both submissions.',
+            'amount_mismatch' => 'Verification requires matching amounts.',
+            'review_required' => 'An individual rejection requires review before purchase verification.',
+            'clearance_required' => 'A new verification requires confirmed reconciliation clearance.',
+            'already_verified' => 'Both submissions are recorded as verified.',
+            'eligible' => 'Eligible for an explicit verification decision once saving is available.',
+            default => 'Verification is unavailable for these financial records.',
+        };
+        ?>
+        <p><strong>Purchase review · <?= h($record['review']) ?></strong></p>
+        <p><?= h($verificationHelp) ?></p>
+        <?php if ($record['clearance'] !== false): ?>
+            <p><?= $record['clearance'] === true ? 'Reconciliation hold' : 'Reconciliation clearance unavailable' ?></p>
+        <?php endif; ?>
 
         </article>
     <?php endforeach; ?>
@@ -386,7 +298,7 @@ function filterRecords() {
 
     cards.forEach(card => {
         const matchesSearch = card.dataset.search.includes(query);
-        const matchesStatus = !filter || card.dataset.status === filter;
+        const matchesStatus = filter === 'mismatch' ? card.dataset.different === '1' : !filter || card.dataset.status === filter;
         const show = matchesSearch && matchesStatus;
 
         card.hidden = !show;
@@ -398,6 +310,7 @@ function filterRecords() {
 
 searchBox.addEventListener('input', filterRecords);
 filterBox.addEventListener('change', filterRecords);
+filterRecords();
 </script>
 
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>
