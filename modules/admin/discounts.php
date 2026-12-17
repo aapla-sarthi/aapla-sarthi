@@ -33,6 +33,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($d['match_state'] === 'mismatch') {
                     throw new RuntimeException('The member and ASP amounts differ. Correct the wrong entry or reject the purchase first.');
                 }
+                if ($d['match_state'] !== 'matched') {
+                    throw new RuntimeException('Only one entry is in. The purchase can be verified after both the member and the ASP have entered it.');
+                }
                 if ($d['overall_status'] === 'verified') {
                     throw new RuntimeException('This purchase is already verified.');
                 }
@@ -40,8 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("UPDATE discount_transactions SET status = 'verified', verified_by = ?, verified_at = NOW() WHERE id IN ({$in})")
                     ->execute([$me['id'], ...$ids]);
                 admin_audit($pdo, 'verify_discount', 'discount_purchases', $pid,
-                    $d['purchase_reference'] . ($d['match_state'] !== 'matched' ? ' (' . MATCH_LABELS[$d['match_state']] . ')' : ''),
-                    ['Status' => $d['overall_status']], ['Status' => 'verified']);
+                    $d['purchase_reference'], ['Status' => $d['overall_status']], ['Status' => 'verified']);
                 flash('success', "Purchase {$d['purchase_reference']} verified.");
                 break;
 
@@ -126,7 +128,7 @@ if (get('purchase') !== '') {
         <div><b><?= e($d['purchase_reference']) ?></b> · <?= match_badge($d['match_state']) ?> · <?= discount_status_badge($d['overall_status']) ?>
           <span class="sub">Member <?= e(($d['member_code'] ?? '—') . ' ' . ($d['full_name'] ?? '')) ?> · ASP <?= e(($d['asp_code'] ?? '—') . ' ' . ($d['business_name'] ?? '')) ?> · created <?= e($dt($d['created_at'])) ?></span></div>
         <div class="actions">
-          <?php if ($d['overall_status'] !== 'verified' && $d['match_state'] !== 'mismatch'): ?>
+          <?php if ($d['overall_status'] !== 'verified' && $d['match_state'] === 'matched'): ?>
             <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="purchase_id" value="<?= (int) $d['purchase_id'] ?>"><input type="hidden" name="action" value="verify">
               <button class="btn btn-sm btn-ok" type="submit">Verify</button></form>
           <?php endif; ?>
@@ -137,7 +139,8 @@ if (get('purchase') !== '') {
           <?php endif; ?>
         </div>
       </div>
-      <?php if ($d['match_state'] === 'mismatch'): ?><div class="alert alert-error" style="margin:.75rem 0 0">The member and the ASP entered different amounts (shown in red). Correct the wrong entry, then verify.</div><?php endif; ?>
+      <?php if ($d['match_state'] === 'mismatch'): ?><div class="alert alert-error" style="margin:.75rem 0 0">The member and the ASP entered different amounts (shown in red). Correct the wrong entry, then verify.</div>
+      <?php elseif ($d['match_state'] !== 'matched'): ?><div class="alert alert-info" style="margin:.75rem 0 0"><?= e(MATCH_LABELS[$d['match_state']]) ?>. The purchase can be verified after both entries are in.</div><?php endif; ?>
     </section>
     <div class="grid-2">
       <?php foreach ($sides as $p => $title): ?>
