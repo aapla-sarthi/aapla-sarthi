@@ -37,6 +37,7 @@ function admin_shell_start(string $pageTitle, string $active): void
 {
     $nav = [
         ['index.php',         'dashboard',     'Dashboard'],
+        ['users.php',         'users',         'Users & Roles'],
         ['registrations.php', 'registrations', 'Registrations'],
         ['payments.php',      'payments',      'Payments'],
         ['cards.php',         'cards',         'Cards'],
@@ -55,10 +56,13 @@ function admin_shell_start(string $pageTitle, string $active): void
         ['videos.php',        'videos',        'Videos'],
         ['social.php',        'social',        'Social Media'],
         ['settings.php',      'settings',      'Website Settings'],
+        ['notifications.php', 'notifications', 'Notifications'],
         ['emails.php',        'emails',        'Email Templates'],
+        ['email_logs.php',    'email_logs',    'Email Delivery Logs'],
         ['languages.php',     'languages',     'Languages'],
         ['backup.php',        'backup',        'Database Backup'],
         ['activity.php',      'activity',      'Activity Log'],
+        ['system_logs.php',   'system_logs',   'System Logs'],
     ];
     ?>
 <div class="admin-area" lang="en">
