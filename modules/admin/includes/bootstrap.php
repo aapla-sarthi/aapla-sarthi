@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 const ADMIN_SESSION_IDLE_SECONDS = 1800;   // 30 min idle logout
 const ADMIN_MAX_FAILED_LOGINS    = 5;
-const ADMIN_LOCK_MINUTES         = 15;
+const ADMIN_LOCK_MINUTES         = 30;
 const ADMIN_PAGE_SIZE            = 20;
 
 // Code prefixes for IDs generated on approval (confirm with client).
@@ -167,21 +167,65 @@ function require_admin(): array
     return $a;
 }
 
+function is_super_admin(): bool
+{
+    $admin = current_admin();
+    if (!$admin) {
+        return false;
+    }
+    if (($admin['role'] ?? '') === 'super_admin') {
+        return true;
+    }
+
+    global $pdo;
+    if (!isset($pdo) || !($pdo instanceof PDO)) {
+        return false;
+    }
+
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*)
+         FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = ? AND r.name = ? AND r.is_active = TRUE'
+    );
+    $stmt->execute([(int) $admin['id'], 'super_admin']);
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+function require_super_admin(): array
+{
+    $admin = require_admin();
+    if (!is_super_admin()) {
+        http_response_code(403);
+        exit('Super administrator access required.');
+    }
+    return $admin;
+}
+
 // ---------------------------------------------------------------- audit
 /** Same signature as the README's log_audit() so it can be swapped later. */
 function admin_audit(PDO $pdo, string $action, ?string $entityType = null, $entityId = null, ?string $details = null): void
 {
+    if (function_exists('log_audit')) {
+        log_audit($pdo, $action, $entityType ?? 'admin', $entityId, $details);
+        return;
+    }
+
+    $payload = $details !== null ? json_encode(['note' => $details], JSON_UNESCAPED_UNICODE) : null;
     $stmt = $pdo->prepare(
-        'INSERT INTO admin_activity_logs (admin_user_id, action, entity_type, entity_id, details, ip_address)
-         VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO audit_logs
+         (user_id, action, module, record_id, new_values, ip_address, user_agent, request_method)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
         current_admin()['id'] ?? null,
         $action,
-        $entityType,
+        $entityType ?? 'admin',
         $entityId === null ? null : (string) $entityId,
-        $details,
+        $payload,
         client_ip(),
+        substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
+        substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'CLI'), 0, 10),
     ]);
 }
 

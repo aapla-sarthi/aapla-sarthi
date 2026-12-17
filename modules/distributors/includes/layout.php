@@ -100,6 +100,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173A8A">
 <title><?= e($pageTitle) ?> · Aapla Sarthi</title>
+<link rel="manifest" href="../../manifest.json">
 <link rel="stylesheet" href="assets/distributors.css">
 </head>
 <body>
@@ -116,6 +117,7 @@ function dist_render_public_top(string $pageTitle, string $active = 'register', 
     <nav class="dist-nav" id="distNav" aria-label="Distributor Navigation">
       <?php if ($loggedInDist): ?>
         <a href="index.php" class="<?= $active === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
+        <a href="notifications.php" class="<?= $active === 'notifications' ? 'active' : '' ?>">Notifications</a>
         <a href="change_password.php" class="<?= $active === 'password' ? 'active' : '' ?>">Change Password</a>
         <span class="dist-user-chip"><?= e($loggedInDist['distributor_code'] ?: 'Distributor') ?></span>
         <form method="post" action="logout.php" class="inline">

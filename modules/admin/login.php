@@ -6,15 +6,25 @@ if (current_admin()) {
 }
 
 $error = '';
-$username = '';
+$identifier = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    $username = post('username');
+    $identifier = post('identifier');
     $password = (string) ($_POST['password'] ?? '');
 
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? AND role = 'admin' LIMIT 1");
-    $stmt->execute([$username]);
+    $stmt = $pdo->prepare(
+        "SELECT u.*
+         FROM users u
+         INNER JOIN user_roles ur ON ur.user_id = u.id
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE r.is_active = TRUE
+           AND r.name IN ('admin', 'super_admin')
+           AND (u.email = ? OR u.mobile = ?)
+         LIMIT 1"
+    );
+    $normalizedIdentifier = strtolower(trim($identifier));
+    $stmt->execute([$normalizedIdentifier, trim($identifier)]);
     $user = $stmt->fetch();
 
     $locked = $user && $user['locked_until'] && strtotime($user['locked_until']) > time();
@@ -29,8 +39,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = NOW() WHERE id = ?')
             ->execute([$user['id']]);
 
+        $roleStmt = $pdo->prepare(
+            'SELECT r.name
+             FROM user_roles ur
+             INNER JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = ? AND r.is_active = TRUE
+               AND r.name IN (?, ?)
+             ORDER BY CASE r.name WHEN ? THEN 0 ELSE 1 END
+             LIMIT 1'
+        );
+        $roleStmt->execute([(int) $user['id'], 'super_admin', 'admin', 'super_admin']);
+        $adminRole = (string) ($roleStmt->fetchColumn() ?: 'admin');
+        $displayName = trim((string) ($user['email'] ?? $user['mobile'] ?? 'Administrator'));
+
         session_regenerate_id(true);
-        $_SESSION['admin'] = ['id' => (int) $user['id'], 'name' => $user['name'], 'username' => $user['username']];
+        $_SESSION['admin'] = [
+            'id' => (int) $user['id'],
+            'name' => $displayName,
+            'username' => $displayName,
+            'role' => $adminRole,
+        ];
         $_SESSION['admin_last_seen'] = time();
         unset($_SESSION['csrf']);
         admin_audit($pdo, 'admin_login', 'users', $user['id']);
@@ -47,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([$lockUntil ? 0 : $fails, $lockUntil, $user['id']]);
             admin_audit($pdo, 'admin_login_failed', 'users', $user['id'], $lockUntil ? 'Account locked' : null);
         }
-        $error = 'Wrong username or password.';
+        $error = 'Wrong email/mobile or password.';
     }
 }
 ?><!doctype html>
@@ -71,8 +99,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php endforeach; ?>
     <?php if ($error): ?><div class="alert alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
     <?= csrf_field() ?>
-    <label for="username">Username</label>
-    <input id="username" name="username" type="text" required autofocus value="<?= e($username) ?>">
+    <label for="identifier">Email or mobile</label>
+    <input id="identifier" name="identifier" type="text" required autofocus value="<?= e($identifier) ?>">
     <label for="password">Password</label>
     <input id="password" name="password" type="password" required autocomplete="current-password">
     <button class="btn btn-blue" type="submit">Log in</button>

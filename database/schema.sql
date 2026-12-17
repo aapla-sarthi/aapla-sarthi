@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS users (
   mobile VARCHAR(20) NULL,
   password_hash VARCHAR(255) NOT NULL,
   status ENUM('pending','active','inactive','rejected','blocked') NOT NULL DEFAULT 'pending',
+  failed_logins INT UNSIGNED NOT NULL DEFAULT 0,
+  locked_until DATETIME NULL,
+  last_login_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_users_email (email),
@@ -38,6 +41,67 @@ CREATE TABLE IF NOT EXISTS user_roles (
   PRIMARY KEY (user_id, role_id),
   CONSTRAINT fk_user_roles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  UNIQUE KEY uk_password_resets_token_hash (token_hash),
+  INDEX idx_password_resets_user_expires (user_id, expires_at),
+  INDEX idx_password_resets_expires_at (expires_at),
+  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
+  title VARCHAR(255) NOT NULL,
+  message TEXT NOT NULL,
+  notification_type VARCHAR(50) NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  read_at DATETIME NULL,
+  expires_at DATETIME NOT NULL,
+  INDEX idx_notifications_user_read_created (user_id, is_read, created_at),
+  INDEX idx_notifications_created_at (created_at),
+  INDEX idx_notifications_expires_at (expires_at),
+  CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS email_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  recipient_email VARCHAR(190) NOT NULL,
+  subject VARCHAR(255) NOT NULL,
+  email_type VARCHAR(80) NOT NULL,
+  delivery_status ENUM('sent','failed') NOT NULL,
+  error_message TEXT NULL,
+  related_user_id BIGINT UNSIGNED NULL,
+  sent_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  INDEX idx_email_logs_status_created (delivery_status, created_at),
+  INDEX idx_email_logs_sent_at (sent_at),
+  INDEX idx_email_logs_created_at (created_at),
+  INDEX idx_email_logs_expires_at (expires_at),
+  INDEX idx_email_logs_user_created (related_user_id, created_at),
+  CONSTRAINT fk_email_logs_user FOREIGN KEY (related_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS system_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  log_level ENUM('INFO','WARNING','ERROR','CRITICAL') NOT NULL,
+  message TEXT NOT NULL,
+  source VARCHAR(255) NOT NULL,
+  context JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  INDEX idx_system_logs_level_created (log_level, created_at),
+  INDEX idx_system_logs_created_at (created_at),
+  INDEX idx_system_logs_expires_at (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS distributors (

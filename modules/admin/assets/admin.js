@@ -1,4 +1,10 @@
 // Aapla Sarthi Admin — small progressive enhancements (pages work without JS).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('../../sw.js').catch(function () {});
+  });
+}
+
 (function () {
   // Mobile sidebar toggle
   var toggle = document.querySelector('[data-nav-toggle]');

@@ -9,6 +9,7 @@ USE aapla_sarthi;
 
 INSERT IGNORE INTO roles (name, display_name) VALUES
 ('admin', 'Administrator'),
+('super_admin', 'Super Administrator'),
 ('distributor', 'Distributor'),
 ('vendor', 'Authorised Vendor'),
 ('member', 'Member'),

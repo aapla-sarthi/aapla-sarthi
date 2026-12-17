@@ -22,15 +22,17 @@ if ($to !== '' && DateTime::createFromFormat('!Y-m-d', $to)) {
     $params[] = $to . ' 23:59:59';
 }
 if ($q !== '') {
-    $where[] = '(l.details LIKE ? OR l.entity_id = ? OR u.name LIKE ?)';
+    $where[] = '(JSON_UNQUOTE(JSON_EXTRACT(l.new_values, "$.note")) LIKE ? OR l.record_id = ? OR u.email LIKE ?)';
     array_push($params, "%{$q}%", $q, "%{$q}%");
 }
 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-$base = "FROM admin_activity_logs l LEFT JOIN users u ON u.id = l.admin_user_id {$whereSql}";
+$base = "FROM audit_logs l LEFT JOIN users u ON u.id = l.user_id {$whereSql}";
 
 // ---------------------------------------------------------------- CSV export
 if (get('export') === 'csv') {
-    $stmt = $pdo->prepare("SELECT l.created_at, u.username, l.action, l.entity_type, l.entity_id, l.details, l.ip_address {$base} ORDER BY l.id DESC");
+    require_super_admin();
+    $stmt = $pdo->prepare("SELECT l.created_at, l.user_id, l.action, l.module, l.record_id,
+        JSON_UNQUOTE(JSON_EXTRACT(l.new_values, '$.note')) {$base} ORDER BY l.id DESC");
     $stmt->execute($params);
     admin_audit($pdo, 'export_activity_log', null, null, $whereSql ? 'Filtered export' : 'Full export');
 
@@ -38,7 +40,7 @@ if (get('export') === 'csv') {
     header('Content-Disposition: attachment; filename="aapla-sarthi-activity-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Marathi/Hindi correctly
-    fputcsv($out, ['Date & time', 'Admin', 'Action', 'Record type', 'Record ID', 'Details', 'IP']);
+    fputcsv($out, ['Date & time', 'Admin user ID', 'Action', 'Record type', 'Record ID', 'Details']);
     while ($r = $stmt->fetch(PDO::FETCH_NUM)) {
         // Neutralise spreadsheet formulas (CSV injection).
         fputcsv($out, array_map(fn($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v, $r));
@@ -51,11 +53,11 @@ $cnt->execute($params);
 $total = (int) $cnt->fetchColumn();
 [$offset, $page, $pages] = paginate($total, (int) get('page', '1'), 50);
 
-$stmt = $pdo->prepare("SELECT l.*, u.name AS admin_name {$base} ORDER BY l.id DESC LIMIT 50 OFFSET {$offset}");
+$stmt = $pdo->prepare("SELECT l.*, u.email AS admin_email {$base} ORDER BY l.id DESC LIMIT 50 OFFSET {$offset}");
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
-$actions = $pdo->query('SELECT DISTINCT action FROM admin_activity_logs ORDER BY action')->fetchAll(PDO::FETCH_COLUMN);
+$actions = $pdo->query('SELECT DISTINCT action FROM audit_logs ORDER BY action')->fetchAll(PDO::FETCH_COLUMN);
 
 $pageTitle = 'Activity Log';
 $active = 'activity';
@@ -75,7 +77,9 @@ require __DIR__ . '/includes/layout_top.php';
   <div><label for="to">To</label><input id="to" name="to" type="date" value="<?= e($to) ?>"></div>
   <div style="flex:1;min-width:180px"><label for="q">Search</label><input id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="Details, record ID or admin"></div>
   <button class="btn btn-blue" type="submit">Filter</button>
+  <?php if (is_super_admin()): ?>
   <a class="btn btn-light" href="<?= e(qs(['export' => 'csv', 'page' => null])) ?>">Export CSV</a>
+  <?php endif; ?>
 </form>
 
 <div class="table-wrap">
@@ -83,16 +87,15 @@ require __DIR__ . '/includes/layout_top.php';
     <p class="empty">No activity found.</p>
   <?php else: ?>
   <table class="stack">
-    <thead><tr><th>Date &amp; time</th><th>Admin</th><th>Action</th><th>Record</th><th>Details</th><th>IP</th></tr></thead>
+    <thead><tr><th>Date &amp; time</th><th>Admin</th><th>Action</th><th>Record</th><th>Details</th></tr></thead>
     <tbody>
     <?php foreach ($rows as $r): ?>
       <tr>
         <td data-label="When" style="white-space:nowrap"><?= e(date('d M Y, H:i', strtotime($r['created_at']))) ?></td>
-        <td data-label="Admin"><?= e($r['admin_name'] ?? '—') ?></td>
+        <td data-label="Admin"><?= e($r['admin_email'] ?? ('User #' . (string) ($r['user_id'] ?? '—'))) ?></td>
         <td data-label="Action"><?= e(str_replace('_', ' ', $r['action'])) ?></td>
-        <td data-label="Record"><?= $r['entity_type'] ? e($r['entity_type']) . ' #' . e($r['entity_id']) : '—' ?></td>
-        <td data-label="Details"><?= e($r['details'] ?? '') ?></td>
-        <td data-label="IP"><?= e($r['ip_address'] ?? '') ?></td>
+        <td data-label="Record"><?= $r['module'] ? e($r['module']) . ($r['record_id'] ? ' #' . e($r['record_id']) : '') : '—' ?></td>
+        <td data-label="Details"><?= e(json_decode((string) ($r['new_values'] ?? ''), true)['note'] ?? '') ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody>

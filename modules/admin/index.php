@@ -36,8 +36,8 @@ $latest = $pdo->query(
 )->fetchAll();
 
 $activity = $pdo->query(
-    'SELECT l.action, l.entity_type, l.entity_id, l.created_at, u.name AS admin_name
-     FROM admin_activity_logs l LEFT JOIN users u ON u.id = l.admin_user_id
+    'SELECT l.action, l.module, l.record_id, l.created_at, u.email AS admin_email
+     FROM audit_logs l LEFT JOIN users u ON u.id = l.user_id
      ORDER BY l.id DESC LIMIT 8'
 )->fetchAll();
 
@@ -121,7 +121,7 @@ require __DIR__ . '/includes/layout_top.php';
         <?php foreach ($activity as $a): ?>
           <li>
             <span><?= e(str_replace('_', ' ', $a['action'])) ?>
-              <span class="sub"><?= e($a['admin_name'] ?? 'System') ?><?= $a['entity_type'] ? ' · ' . e($a['entity_type']) . ' #' . e($a['entity_id']) : '' ?></span></span>
+              <span class="sub"><?= e($a['admin_email'] ?? 'System') ?><?= $a['module'] ? ' · ' . e($a['module']) . ($a['record_id'] ? ' #' . e($a['record_id']) : '') : '' ?></span></span>
             <span><?= e(date('d M, H:i', strtotime($a['created_at']))) ?></span>
           </li>
         <?php endforeach; ?>

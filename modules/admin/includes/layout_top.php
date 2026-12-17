@@ -7,9 +7,10 @@ $nav = [
     ['partners.php',      'partners',      'Tie-ups / Partners'],
     ['categories.php',    'categories',    'Categories'],
     ['activity.php',      'activity',      'Activity Log'],
+    ['backups.php',       'backups',       'Backups'],
 ];
 // Sections still to be built (shown so the roadmap is visible).
-$soon = ['Payments', 'Cards', 'Discounts', 'Commissions', 'Advertising', 'Social Media', 'Settings', 'Backup', 'Reports'];
+$soon = ['Payments', 'Cards', 'Discounts', 'Commissions', 'Advertising', 'Social Media', 'Settings', 'Reports'];
 ?><!doctype html>
 <html lang="en">
 <head>
@@ -17,6 +18,7 @@ $soon = ['Payments', 'Cards', 'Discounts', 'Commissions', 'Advertising', 'Social
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title><?= e($pageTitle) ?> · Aapla Sarthi Admin</title>
+<link rel="manifest" href="../../manifest.json">
 <link rel="icon" href="assets/logo.jpg">
 <link rel="stylesheet" href="assets/admin.css">
 </head>

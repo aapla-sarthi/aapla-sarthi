@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Integration Compatibility Test Suite against origin/main central database/schema.sql + database/seed.sql + config/*.
  *

@@ -2,7 +2,7 @@
 /**
  * Create (or reset the password of) an admin account. Command line only.
  *
- *   php modules/admin/tools/create_admin.php <username> "<Full Name>" [email]
+ *   php modules/admin/tools/create_admin.php <email-or-mobile> [super_admin|admin]
  *
  * The password is typed at the prompt (not passed as an argument, so it
  * does not end up in shell history).
@@ -13,13 +13,14 @@ if (PHP_SAPI !== 'cli') {
 }
 require __DIR__ . '/../includes/bootstrap.php';
 
-[$script, $username, $name, $email] = array_pad($argv, 4, null);
-if (!$username || !$name) {
-    fwrite(STDERR, "Usage: php {$script} <username> \"<Full Name>\" [email]\n");
+[$script, $identifier, $requestedRole] = array_pad($argv, 3, null);
+if (!$identifier) {
+    fwrite(STDERR, "Usage: php {$script} <email-or-mobile> [super_admin|admin]\n");
     exit(1);
 }
-if (!preg_match('/^[A-Za-z0-9_.-]{3,60}$/', $username)) {
-    fwrite(STDERR, "Username must be 3-60 characters: letters, digits, _ . -\n");
+$requestedRole = strtolower((string) ($requestedRole ?: 'admin'));
+if (!in_array($requestedRole, ['admin', 'super_admin'], true)) {
+    fwrite(STDERR, "Role must be admin or super_admin.\n");
     exit(1);
 }
 
@@ -35,20 +36,53 @@ if (strlen($password) < 10) {
     exit(1);
 }
 
-$existing = $pdo->prepare('SELECT role FROM users WHERE username = ?');
-$existing->execute([$username]);
-$role = $existing->fetchColumn();
-if ($role !== false && $role !== 'admin') {
-    fwrite(STDERR, "Username '{$username}' already belongs to a {$role} account. Pick another.\n");
-    exit(1);
-}
+$normalizedIdentifier = strtolower(trim($identifier));
+$isEmail = filter_var($normalizedIdentifier, FILTER_VALIDATE_EMAIL) !== false;
 
 $hash = password_hash($password, PASSWORD_DEFAULT);
 $stmt = $pdo->prepare(
-    "INSERT INTO users (role, username, name, email, password_hash, status)
-     VALUES ('admin', ?, ?, ?, ?, 'active')
-     ON DUPLICATE KEY UPDATE name = VALUES(name), email = VALUES(email),
-       password_hash = VALUES(password_hash), status = 'active', failed_logins = 0, locked_until = NULL"
+    'SELECT id FROM users WHERE email = ? OR mobile = ? LIMIT 1'
 );
-$stmt->execute([$username, $name, $email, $hash]);
-fwrite(STDOUT, "Admin '{$username}' is ready.\n");
+$stmt->execute([$isEmail ? $normalizedIdentifier : null, $isEmail ? null : trim($identifier)]);
+$existingId = $stmt->fetchColumn();
+
+if ($existingId !== false) {
+    $userId = (int) $existingId;
+    $pdo->prepare(
+        'UPDATE users SET password_hash = ?, status = ?, failed_logins = 0, locked_until = NULL
+         WHERE id = ?'
+    )->execute([$hash, 'active', $userId]);
+} else {
+    $pdo->prepare(
+        'INSERT INTO users (email, mobile, password_hash, status, failed_logins)
+         VALUES (?, ?, ?, ?, 0)'
+    )->execute([
+        $isEmail ? $normalizedIdentifier : null,
+        $isEmail ? null : trim($identifier),
+        $hash,
+        'active',
+    ]);
+    $userId = (int) $pdo->lastInsertId();
+}
+
+$pdo->beginTransaction();
+try {
+    $roleStmt = $pdo->prepare('SELECT id FROM roles WHERE name = ? AND is_active = TRUE LIMIT 1');
+    $roleStmt->execute([$requestedRole]);
+    $roleId = $roleStmt->fetchColumn();
+    if ($roleId === false) {
+        throw new RuntimeException("Role '{$requestedRole}' is missing. Import database/seed.sql first.");
+    }
+    $assignStmt = $pdo->prepare(
+        'INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)'
+    );
+    $assignStmt->execute([$userId, (int) $roleId]);
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    throw $e;
+}
+
+fwrite(STDOUT, "{$requestedRole} '{$identifier}' is ready.\n");

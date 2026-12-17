@@ -18,7 +18,7 @@ if (!defined('DIST_PROJECT_ROOT')) {
 
 const DIST_SESSION_IDLE_SECONDS = 1800; // 30 minutes
 const DIST_MAX_FAILED_LOGINS    = 5;
-const DIST_LOCK_MINUTES         = 15;
+const DIST_LOCK_MINUTES         = 30;
 const DIST_PAGE_SIZE            = 20;
 
 require_once DIST_ROOT . '/includes/CommissionCalculator.php';
