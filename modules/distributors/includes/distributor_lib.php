@@ -150,17 +150,27 @@ function dist_register_application(PDO $pdo, array $cleanData, SchemaAdapter $sc
 
     dist_audit($pdo, 'distributor_applied', 'distributors', $newId, 'New distributor registration submitted');
 
-    $adminEmail = (string) dist_config()['mail']['admin_email'];
-    dist_send_notification(
-        $adminEmail,
-        'New Aapla Sarthi Distributor Application #' . $newId,
-        "A new Distributor application has been submitted.\n"
+    $adminEmail = dist_resolve_admin_email($pdo, $schema);
+    $fallbackSub = 'New Aapla Sarthi Distributor Application #' . $newId;
+    $fallbackBody = "A new Distributor application has been submitted.\n"
         . "Application ID: #{$newId}\n"
         . "Name: {$cleanData['full_name']}\n"
         . "Mobile: {$cleanData['contact_number']}\n"
         . "Email: {$cleanData['email']}\n"
         . "Pincode: {$cleanData['pincode']}\n"
-        . "Please review and approve or reject in the Admin Dashboard."
+        . 'Please review and approve or reject in the Admin Dashboard.';
+    dist_send_templated_notification(
+        $pdo,
+        $schema,
+        $adminEmail,
+        'distributor_application',
+        [
+            'name'           => $cleanData['full_name'],
+            'contact_number' => $cleanData['contact_number'],
+            'pincode'        => $cleanData['pincode'],
+        ],
+        $fallbackSub,
+        $fallbackBody
     );
 
     return ['success' => true, 'id' => $newId];
@@ -199,6 +209,45 @@ function dist_find_active_distributor_by_user_id(PDO $pdo, int $userId, SchemaAd
     }
 
     return $norm;
+}
+
+/**
+ * Issue a single-use SHA-256 activation or password-reset token using
+ * distributor_tokens (standalone/draft) or central password_resets (main).
+ */
+function dist_issue_user_token(
+    PDO $pdo,
+    int $userId,
+    int $distId,
+    string $purpose,
+    int $ttlSeconds,
+    SchemaAdapter $schema
+): ?string {
+    $allowedPurpose = in_array($purpose, ['activate', 'password_reset'], true) ? $purpose : 'activate';
+    $rawToken  = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $rawToken);
+    $expiresAt = date('Y-m-d H:i:s', time() + max(60, $ttlSeconds));
+
+    if ($schema->hasTable('distributor_tokens')) {
+        $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
+            ->execute([$userId, $allowedPurpose]);
+        $pdo->prepare(
+            'INSERT INTO distributor_tokens (user_id, distributor_id, purpose, token_hash, expires_at)
+             VALUES (?, ?, ?, ?, ?)'
+        )->execute([$userId, $distId, $allowedPurpose, $tokenHash, $expiresAt]);
+        return $rawToken;
+    }
+
+    if ($schema->hasTable('password_resets')) {
+        $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+            ->execute([$userId]);
+        $pdo->prepare(
+            'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)'
+        )->execute([$userId, $tokenHash, $expiresAt]);
+        return $rawToken;
+    }
+
+    return null;
 }
 
 /**
@@ -315,19 +364,7 @@ function dist_admin_approve(PDO $pdo, int $distId, int $adminUserId, string $not
                 }
             }
 
-            if ($schema->hasTable('distributor_tokens')) {
-                $rawToken = bin2hex(random_bytes(32));
-                $tokenHash = hash('sha256', $rawToken);
-                $expiresAt = date('Y-m-d H:i:s', time() + 48 * 3600);
-                // Invalidate unused prior activation tokens for this user.
-                $pdo->prepare("UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND purpose = 'activate' AND used_at IS NULL")
-                    ->execute([$linkedUserId]);
-                $pdo->prepare(
-                    "INSERT INTO distributor_tokens (user_id, distributor_id, purpose, token_hash, expires_at)
-                     VALUES (?, ?, 'activate', ?, ?)"
-                )->execute([$linkedUserId, $distId, $tokenHash, $expiresAt]);
-                $activationToken = $rawToken;
-            }
+            $activationToken = dist_issue_user_token($pdo, $linkedUserId, $distId, 'activate', 48 * 3600, $schema);
         }
 
         $sets = ['distributor_code = ?', 'approved_at = NOW()', 'approved_by = ?'];
@@ -363,15 +400,26 @@ function dist_admin_approve(PDO $pdo, int $distId, int $adminUserId, string $not
         }
 
         if (!empty($raw['email']) && $activationToken !== null) {
-            dist_send_notification(
+            $activationRelLink = 'modules/distributors/activate.php?token=' . $activationToken;
+            dist_send_templated_notification(
+                $pdo,
+                $schema,
                 (string) $raw['email'],
+                'application_approved',
+                [
+                    'name'       => $rec['full_name'],
+                    'role'       => 'Distributor',
+                    'code'       => $code,
+                    'login_link' => $activationRelLink,
+                ],
                 'Your Aapla Sarthi Distributor Application is Approved (' . $code . ')',
                 "Congratulations {$rec['full_name']},\n\n"
                 . "Your Aapla Sarthi Distributor account has been approved.\n"
                 . "Distributor ID: {$code}\n"
                 . "Set your password and activate your login using this one-time link (valid for 48 hours):\n"
                 . "activate.php?token={$activationToken}\n\n"
-                . "Do not share this activation link with anyone."
+                . 'Do not share this activation link with anyone.',
+                $linkedUserId
             );
         }
 
@@ -463,6 +511,23 @@ function dist_admin_transition(PDO $pdo, int $distId, string $action, int $admin
         if ($ownTx) {
             $pdo->commit();
         }
+        if ($action === 'reject' && !empty($raw['email'])) {
+            $reasonText = $note !== '' ? $note : 'Rejected after Admin review.';
+            dist_send_templated_notification(
+                $pdo,
+                $schema,
+                (string) $raw['email'],
+                'application_rejected',
+                [
+                    'name'   => $rec['full_name'],
+                    'role'   => 'Distributor',
+                    'reason' => $reasonText,
+                ],
+                'Update on Your Aapla Sarthi Distributor Application',
+                "Dear {$rec['full_name']},\n\nWe are unable to approve your Distributor application.\n\nReason: {$reasonText}\n",
+                !empty($raw['user_id']) ? (int) $raw['user_id'] : null
+            );
+        }
         return $target;
     } catch (Throwable $e) {
         if ($ownTx && $pdo->inTransaction()) {
@@ -501,8 +566,10 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
     if (!preg_match('/^[a-f0-9]{64}$/i', $rawToken)) {
         return ['success' => false, 'error' => 'Invalid or malformed security link.'];
     }
-    if (!$schema->hasTable('distributor_tokens') || $schema->userSchemaMode() === 'no_password_hash') {
-        return ['success' => false, 'error' => 'Activation tokens require distributor_tokens and users.password_hash tables.'];
+    $hasDistTokens = $schema->hasTable('distributor_tokens');
+    $hasPwResets   = $schema->hasTable('password_resets');
+    if ((!$hasDistTokens && !$hasPwResets) || $schema->userSchemaMode() === 'no_password_hash') {
+        return ['success' => false, 'error' => 'Activation tokens require a password reset token table and users.password_hash.'];
     }
 
     $tokenHash = hash('sha256', strtolower($rawToken));
@@ -512,16 +579,34 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
         $pdo->beginTransaction();
     }
     try {
-        $stmt = $pdo->prepare(
-            'SELECT t.*, u.status AS user_status
-             FROM distributor_tokens t
-             INNER JOIN users u ON u.id = t.user_id
-             WHERE t.token_hash = ?
-             LIMIT 1
-             FOR UPDATE'
-        );
-        $stmt->execute([$tokenHash]);
-        $tok = $stmt->fetch();
+        $tok = null;
+        $tokenTable = '';
+        if ($hasDistTokens) {
+            $stmt = $pdo->prepare(
+                'SELECT t.*, u.status AS user_status
+                 FROM distributor_tokens t
+                 INNER JOIN users u ON u.id = t.user_id
+                 WHERE t.token_hash = ?
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $stmt->execute([$tokenHash]);
+            $tok = $stmt->fetch();
+            $tokenTable = 'distributor_tokens';
+        }
+        if (!$tok && $hasPwResets) {
+            $stmt = $pdo->prepare(
+                'SELECT pr.*, u.status AS user_status
+                 FROM password_resets pr
+                 INNER JOIN users u ON u.id = pr.user_id
+                 WHERE pr.token_hash = ?
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $stmt->execute([$tokenHash]);
+            $tok = $stmt->fetch();
+            $tokenTable = 'password_resets';
+        }
 
         if (!$tok || $tok['used_at'] !== null || strtotime((string) $tok['expires_at']) < time()) {
             if ($ownTx) {
@@ -530,24 +615,35 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
             return ['success' => false, 'error' => 'This activation/reset link is invalid or has expired.'];
         }
 
-        // Verify associated distributor is still approved.
+        $map = $schema->distributorMap();
+        $dRow = null;
         if (!empty($tok['distributor_id'])) {
             $dStmt = $pdo->prepare('SELECT * FROM distributors WHERE id = ? LIMIT 1');
             $dStmt->execute([(int) $tok['distributor_id']]);
             $dRow = $dStmt->fetch();
-            $map  = $schema->distributorMap();
-            if (!$dRow || dist_normalize_row($dRow, $map)['status'] !== 'approved') {
-                if ($ownTx) {
-                    $pdo->rollBack();
-                }
-                return ['success' => false, 'error' => 'Distributor account is not approved for login.'];
+        } elseif ($map['has_user_id']) {
+            $dStmt = $pdo->prepare('SELECT * FROM distributors WHERE user_id = ? LIMIT 1');
+            $dStmt->execute([(int) $tok['user_id']]);
+            $dRow = $dStmt->fetch();
+        }
+
+        if (!$dRow || dist_normalize_row($dRow, $map)['status'] !== 'approved') {
+            if ($ownTx) {
+                $pdo->rollBack();
             }
+            return ['success' => false, 'error' => 'Distributor account is not approved for login.'];
         }
 
         $hash = password_hash($newPassword, PASSWORD_DEFAULT);
         dist_update_user_password($pdo, (int) $tok['user_id'], $hash, 'active', $schema);
 
-        $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')->execute([(int) $tok['id']]);
+        if ($tokenTable === 'password_resets') {
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE id = ? OR (user_id = ? AND used_at IS NULL)')
+                ->execute([(int) $tok['id'], (int) $tok['user_id']]);
+        } else {
+            $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')
+                ->execute([(int) $tok['id']]);
+        }
 
         dist_audit($pdo, 'distributor_password_set', 'users', (int) $tok['user_id'], 'Password set via single-use token', (int) $tok['user_id']);
         if ($ownTx) {
@@ -997,12 +1093,19 @@ function dist_ledger_rows(
         $joins[] = 'LEFT JOIN vendors v ON v.id = cl.vendor_id';
     }
     if ($hasMembers) {
+        $memberRefs = [];
         if ($hasClMemberId) {
-            $joins[] = 'LEFT JOIN members m ON m.id = cl.member_id';
-        } elseif ($hasMemberRegs && $hasClRegId) {
-            $joins[] = 'LEFT JOIN members m ON m.id = mr.member_id';
-        } elseif ($hasPayments) {
-            $joins[] = 'LEFT JOIN members m ON m.id = p.member_id';
+            $memberRefs[] = 'cl.member_id';
+        }
+        if ($hasMemberRegs && $hasClRegId && $schema->hasColumn('member_registrations', 'member_id')) {
+            $memberRefs[] = 'mr.member_id';
+        }
+        if ($hasPayments && $schema->hasColumn('payments', 'member_id')) {
+            $memberRefs[] = 'p.member_id';
+        }
+        if ($memberRefs !== []) {
+            $memberRefExpr = count($memberRefs) === 1 ? $memberRefs[0] : 'COALESCE(' . implode(', ', $memberRefs) . ')';
+            $joins[] = "LEFT JOIN members m ON m.id = {$memberRefExpr}";
         }
     }
 
@@ -1728,19 +1831,31 @@ function dist_register_vendor_by_distributor(
         $actorUserId
     );
 
-    $adminEmail = (string) dist_config()['mail']['admin_email'];
-    dist_send_notification(
-        $adminEmail,
-        'New Vendor Application Submitted by Distributor #' . $distributorId,
-        "A Distributor has submitted a new Authorised Vendor application for approval.\n"
+    $adminEmail = dist_resolve_admin_email($pdo, $schema);
+    $fallbackSub = 'New Vendor Application Submitted by Distributor #' . $distributorId;
+    $fallbackBody = "A Distributor has submitted a new Authorised Vendor application for approval.\n"
         . "Vendor ID: #{$vendorId}\n"
         . "Distributor ID: #{$distributorId}\n"
         . "Business: {$cleanData['business_name']}\n"
         . "Contact Person: {$cleanData['contact_person']}\n"
         . "Mobile: {$cleanData['contact_number']}\n"
-        . "Email: " . ($cleanEmail !== '' ? $cleanEmail : 'N/A') . "\n"
+        . 'Email: ' . ($cleanEmail !== '' ? $cleanEmail : 'N/A') . "\n"
         . "Pincode: {$cleanData['pincode']}\n"
-        . "Please review and approve or reject in the Admin Dashboard."
+        . 'Please review and approve or reject in the Admin Dashboard.';
+    dist_send_templated_notification(
+        $pdo,
+        $schema,
+        $adminEmail,
+        'vendor_application',
+        [
+            'business_name'  => $cleanData['business_name'],
+            'contact_person' => $cleanData['contact_person'],
+            'contact_number' => $cleanData['contact_number'],
+            'pincode'        => $cleanData['pincode'],
+        ],
+        $fallbackSub,
+        $fallbackBody,
+        $actorUserId > 0 ? $actorUserId : null
     );
 
     return ['success' => true, 'id' => $vendorId];

@@ -38,7 +38,7 @@ if (!array_key_exists($selectedCategory, $categories)) {
     $selectedCategory = 'all';
 }
 
-$catalog = dist_tutorial_catalog();
+$catalog = dist_tutorial_catalog($pdo, $distSchema);
 $visibleTutorials = array_filter(
     $catalog,
     static fn(array $item): bool => $selectedCategory === 'all' || $item['category'] === $selectedCategory
@@ -85,18 +85,7 @@ dist_render_public_top('Help & Tutorials', 'tutorials', $pdo, $distSchema, $logg
         $active = $langs[$selectedLang] ?? $langs['en'];
       ?>
       <article class="tutorial-card" data-tutorial-widget>
-        <div class="tutorial-player" data-tut-player>
-          <?php if ($active['video_url'] !== ''): ?>
-            <video controls playsinline preload="metadata" src="<?= e((string) $active['video_url']) ?>"></video>
-          <?php else: ?>
-            <div class="tutorial-placeholder">
-              <span class="badge badge-pending" data-tut-lang-badge><?= e($langLabels[$selectedLang]) ?> Video</span>
-              <strong data-tut-player-title><?= e((string) $active['title']) ?></strong>
-              <small data-tut-player-desc><?= e((string) $active['desc']) ?></small>
-              <small>Duration: <?= e((string) $item['duration']) ?> · Mobile-friendly 16:9 player</small>
-            </div>
-          <?php endif; ?>
-        </div>
+        <?php dist_render_tutorial_player_box($active, $langLabels[$selectedLang], (string) $item['duration']); ?>
         <div class="tutorial-body">
           <div class="tutorial-meta">
             <span class="badge"><?= e((string) $item['category_label']) ?></span>
