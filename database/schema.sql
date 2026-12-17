@@ -119,16 +119,6 @@ CREATE TABLE IF NOT EXISTS service_providers (
   address TEXT NOT NULL,
   pincode VARCHAR(10) NOT NULL,
   email VARCHAR(190) NULL,
-  -- Tie-up listing details (Admin Dashboard: client tie-up requirements)
-  city VARCHAR(100) NULL,
-  district VARCHAR(100) NULL,
-  map_url VARCHAR(500) NULL,
-  logo_path VARCHAR(500) NULL,
-  discount_text VARCHAR(255) NULL,
-  discount_percent DECIMAL(5,2) NULL,
-  tieup_start DATE NULL,
-  tieup_end DATE NULL,
-  is_published BOOLEAN NOT NULL DEFAULT FALSE,
   application_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   approval_status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   activation_status ENUM('inactive','active','blocked') NOT NULL DEFAULT 'inactive',
@@ -139,33 +129,11 @@ CREATE TABLE IF NOT EXISTS service_providers (
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_asp_search (approval_status, activation_status, pincode, business_name),
   INDEX idx_asp_category (category_id, subcategory_id),
-  INDEX idx_asp_location (city, district),
-  INDEX idx_asp_tieup_end (tieup_end),
   CONSTRAINT fk_asp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT fk_asp_category FOREIGN KEY (category_id) REFERENCES business_categories(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_asp_subcategory FOREIGN KEY (subcategory_id) REFERENCES business_categories(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_asp_approved_by FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Public tie-up listing (Admin Dashboard: client tie-up requirements).
--- Only approved, active, published partners inside their tie-up dates appear,
--- so expired, cancelled or blocked tie-ups are hidden automatically.
--- Public ASP search / partner profile pages should read from this view.
-CREATE OR REPLACE VIEW public_partners AS
-SELECT sp.id, sp.asp_code, sp.business_name,
-       sp.category_id, c.name AS category_name,
-       sp.subcategory_id, sc.name AS subcategory_name,
-       sp.contact_number, sp.address, sp.city, sp.district, sp.pincode,
-       sp.map_url, sp.logo_path, sp.discount_text, sp.discount_percent,
-       sp.tieup_start, sp.tieup_end, sp.approved_at
-FROM service_providers sp
-LEFT JOIN business_categories c  ON c.id  = sp.category_id
-LEFT JOIN business_categories sc ON sc.id = sp.subcategory_id
-WHERE sp.approval_status = 'approved'
-  AND sp.activation_status = 'active'
-  AND sp.is_published = TRUE
-  AND (sp.tieup_start IS NULL OR sp.tieup_start <= CURDATE())
-  AND (sp.tieup_end IS NULL OR sp.tieup_end >= CURDATE());
 
 CREATE TABLE IF NOT EXISTS members (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -770,6 +738,30 @@ CREATE TABLE IF NOT EXISTS database_backup_logs (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_backup_status_started (status, started_at),
   CONSTRAINT fk_backup_initiated_by FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tie_up_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  request_reference VARCHAR(40) NOT NULL UNIQUE,
+  submission_token VARCHAR(64) NOT NULL UNIQUE,
+  requester_name VARCHAR(150) NOT NULL,
+  mobile VARCHAR(20) NOT NULL,
+  area_pincode VARCHAR(150) NOT NULL,
+  business_category VARCHAR(150) NOT NULL,
+  business_name VARCHAR(200) NULL,
+  suggestions TEXT NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  rejection_reason TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_tie_up_requests_status_submitted (status, submitted_at),
+  INDEX idx_tie_up_requests_mobile (mobile),
+  INDEX idx_tie_up_requests_area_pincode (area_pincode),
+  INDEX idx_tie_up_requests_business_name (business_name),
+  CONSTRAINT fk_tie_up_requests_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DELIMITER //
