@@ -222,6 +222,14 @@ $val = fn(string $k) => e((string) ($form[$k] ?? ''));
           <button class="btn btn-sm <?= $cls[$act] ?>" type="submit"><?= e($labels[$act] ?? ucfirst($act)) ?></button>
         </form>
       <?php endforeach; ?>
+      <?php if (!in_array($state, ['approved', 'suspended'], true)): ?>
+        <form method="post" action="partner_action.php" class="inline" data-confirm="Delete <?= e($p['business_name']) ?>? This cannot be undone.">
+          <?= csrf_field() ?>
+          <input type="hidden" name="id" value="<?= (int) $p['id'] ?>"><input type="hidden" name="action" value="delete">
+          <input type="hidden" name="return" value="<?= e($returnUrl) ?>">
+          <button class="btn btn-sm btn-bad" type="submit">Delete</button>
+        </form>
+      <?php endif; ?>
     </div>
   </div>
 </section>

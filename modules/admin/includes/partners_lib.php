@@ -239,3 +239,38 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
         throw $ex;
     }
 }
+
+/**
+ * Permanently deletes a partner added by mistake. Returns the partner's name.
+ * An approved partner must be cancelled first. A partner with a login or with discount entries is never deleted.
+ */
+function delete_partner(PDO $pdo, int $id): string
+{
+    $pdo->beginTransaction();
+    try {
+        $s = $pdo->prepare('SELECT * FROM service_providers WHERE id = ? FOR UPDATE');
+        $s->execute([$id]);
+        $p = $s->fetch();
+        if (!$p) {
+            throw new RuntimeException('Partner not found.');
+        }
+        if (in_array(partner_state($p), ['approved', 'suspended'], true)) {
+            throw new RuntimeException('Cancel the tie-up before deleting this partner.');
+        }
+        $s = $pdo->prepare('SELECT (SELECT COUNT(*) FROM discount_purchases WHERE asp_id = ?) + (SELECT COUNT(*) FROM discount_transactions WHERE asp_id = ?)');
+        $s->execute([$id, $id]);
+        if ($p['user_id'] || $s->fetchColumn() > 0) {
+            throw new RuntimeException('This partner has a login or discount entries, so it cannot be deleted. Keep the tie-up cancelled instead; it stays hidden from the website.');
+        }
+        $pdo->prepare('DELETE FROM service_providers WHERE id = ?')->execute([$id]);
+        admin_audit($pdo, 'delete_partner', 'service_providers', $id, $p['business_name'] . ($p['asp_code'] ? " ({$p['asp_code']})" : ''));
+        $pdo->commit();
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $ex;
+    }
+    delete_uploaded_file($p['logo_path']);
+    return $p['business_name'];
+}

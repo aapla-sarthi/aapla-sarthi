@@ -1,7 +1,7 @@
 <?php
 /**
  * Shared helpers for website content managed by the admin:
- * banners, advertisements, social media links, tie-up logos.
+ * banners, advertisements, gallery, announcements, FAQs, videos, social media links, tie-up logos.
  */
 
 /**
@@ -72,6 +72,24 @@ function valid_link(string $url): bool
 function valid_https_url(string $url): bool
 {
     return str_starts_with(strtolower($url), 'https://') && (bool) filter_var($url, FILTER_VALIDATE_URL);
+}
+
+/** A YouTube video link, or an https link to an .mp4 file. */
+function valid_video_url(string $url): bool
+{
+    if (!valid_https_url($url)) {
+        return false;
+    }
+    $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+    if ($host === 'youtu.be') {
+        return (bool) preg_match('#^/[\w-]{11}$#', (string) parse_url($url, PHP_URL_PATH));
+    }
+    if (in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com'], true)) {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+        return (is_string($q['v'] ?? null) && preg_match('/^[\w-]{11}$/', $q['v']))
+            || preg_match('#^/(shorts|embed|live)/[\w-]{11}/?$#', (string) parse_url($url, PHP_URL_PATH));
+    }
+    return str_ends_with(strtolower((string) parse_url($url, PHP_URL_PATH)), '.mp4');
 }
 
 /** Converts date inputs (Y-m-d) to DATETIME values: start of day / end of day. */
