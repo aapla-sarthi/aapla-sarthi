@@ -39,6 +39,23 @@ INSERT IGNORE INTO website_settings (setting_key, setting_value, setting_group, 
 ('gold_card_prefix', 'G', 'cards', 'string', TRUE),
 ('terms_version', '', 'legal', 'string', FALSE);
 
+INSERT IGNORE INTO gallery_photos (title, description, image_path, category, display_order, is_active) VALUES
+('Aapla Sarthi Community Event', 'Community awareness and registration event', 'assets/uploads/gallery/community-event.jpg', 'Events', 10, TRUE),
+('Health Card Registration Camp', 'Health card registration camp in progress', 'assets/uploads/gallery/health-card-camp.jpg', 'Health Camps', 20, TRUE);
+
+INSERT IGNORE INTO announcements (title, content, attachment_path, publish_at, expires_at, status) VALUES
+('Welcome to Aapla Sarthi', 'Welcome to Aapla Sarthi. Explore available member, vendor and service provider facilities.', NULL, CURRENT_TIMESTAMP, NULL, 'published'),
+('Health Card Registration Open', 'New health card registrations are now available. Please complete verification and submit the required details.', NULL, CURRENT_TIMESTAMP, NULL, 'published');
+
+INSERT IGNORE INTO faqs (question, answer, category, display_order, is_active) VALUES
+('How do I register for an Aapla Sarthi card?', 'Complete the member registration form and submit the required details for verification.', 'Registration', 10, TRUE),
+('Who can become an authorised vendor?', 'Approved local businesses that meet the project requirements can apply as authorised vendors.', 'Vendors', 20, TRUE),
+('How can I find an authorised service provider?', 'Use the authorised service provider search to view providers by category and location.', 'Service Providers', 30, TRUE);
+
+INSERT IGNORE INTO videos (title, description, video_url, thumbnail_path, category, display_order, is_active) VALUES
+('Aapla Sarthi Introduction', 'Introduction to Aapla Sarthi services and benefits.', 'https://www.youtube.com/watch?v=example', 'assets/uploads/videos/aapla-sarthi-introduction.jpg', 'Introduction', 10, TRUE),
+('Member Registration Guide', 'Step-by-step guide for member registration.', 'https://www.youtube.com/watch?v=example-member-guide', 'assets/uploads/videos/member-registration-guide.jpg', 'Tutorial', 20, TRUE);
+
 INSERT IGNORE INTO business_categories (name, description, sort_order, is_active)
 SELECT 'Healthcare', 'Healthcare and medical services', 10, TRUE
 WHERE NOT EXISTS (SELECT 1 FROM business_categories WHERE parent_id IS NULL AND name = 'Healthcare');
