@@ -18,7 +18,7 @@ $active = 'tie_up_requests';
 if (!tie_up_table_exists($pdo)) {
     require __DIR__ . '/includes/layout_top.php';
     echo '<div class="alert alert-info">The <code>tie_up_requests</code> database table has not been imported yet. '
-       . 'Import <code>database/tie_up_requests_migration.sql</code> or the latest <code>database/schema.sql</code> to enable Tie-up Request Management.</div>';
+       . 'Import the latest <code>database/schema.sql</code> to enable Tie-up Request Management.</div>';
     require __DIR__ . '/includes/layout_bottom.php';
     exit;
 }
