@@ -81,6 +81,9 @@ shared_header('Admin Login · Aapla Sarthi');
     <label for="password">Password</label>
     <input id="password" name="password" type="password" required autocomplete="current-password">
     <button class="btn btn-blue" type="submit">Log in</button>
+    <p style="text-align:center;margin:.85rem 0 0;font-size:.85rem">
+      <a href="../../forgot_password.php">Forgot your password?</a>
+    </p>
   </form>
 </div>
 <?php shared_footer();

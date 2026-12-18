@@ -713,7 +713,7 @@ CREATE TABLE IF NOT EXISTS email_logs (
   recipient_email VARCHAR(190) NOT NULL,
   user_id BIGINT UNSIGNED NULL,
   subject VARCHAR(255) NOT NULL,
-  email_type VARCHAR(100) NOT NULL,
+  email_type VARCHAR(100) NOT NULL DEFAULT 'general',
   status ENUM('pending','sent','failed') NOT NULL DEFAULT 'pending',
   error_message TEXT NULL,
   sent_at DATETIME NULL,

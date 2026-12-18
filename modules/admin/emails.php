@@ -107,7 +107,7 @@ if ($event !== '') {
 $pageTitle = 'Email Templates';
 require __DIR__ . '/includes/layout_top.php';
 ?>
-<p class="hint">Change the text of each email, or switch it off. The addresses that receive admin emails are in <a href="settings.php#email">Website Settings</a>.</p>
+<p class="hint">Change the text of each email, or switch it off. The addresses that receive admin emails are in <a href="settings.php#email">Website Settings</a>. View sent and failed emails in <a href="email_logs.php">Email Delivery Logs</a>.</p>
 <div class="table-wrap">
   <table class="stack">
     <thead><tr><th>Email</th><th>Sent to</th><th>Subject</th><th>Status</th><th></th></tr></thead>
