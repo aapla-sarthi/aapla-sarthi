@@ -6,27 +6,40 @@
  * loaded inside functions: nothing in them can overwrite a variable the admin page uses.
  */
 
-/** Prints includes/header.php and keeps its link map, which the footer also needs. */
-function shared_header(string $pageTitle): void
+/**
+ * Prints includes/header.php and keeps its link map, which the footer also needs.
+ * $base is the path to the site root and $adminDir the path to modules/admin/, both from the page's folder.
+ */
+function shared_header(string $pageTitle, string $base = '../../', string $adminDir = '', string $moduleCss = ''): void
 {
     header('X-Robots-Tag: noindex, nofollow');   // admin pages stay out of search engines
-    $basePath = '../../';
+    $basePath = $base;
     $activeNav = '';
+    define('ADMIN_CSS_IN_HEAD', true);
     // The whole admin page is held back and sent in one go, with the admin styles in <head>,
     // so the browser draws it once. Sent in pieces, the site header showed alone for a moment.
-    ob_start(static function (string $html): string {
-        $css = '<link rel="stylesheet" href="assets/admin.css">' . "\n";
+    // A module's own stylesheet ($moduleCss) goes before the site styles, so the shared header and footer keep their look.
+    ob_start(static function (string $html) use ($adminDir, $moduleCss): string {
+        $css = '<link rel="stylesheet" href="' . $adminDir . 'assets/admin.css">' . "\n";
         $at = stripos($html, '</head>');
-        return $at === false ? $html : substr_replace($html, $css, $at, 0);
+        if ($at === false) {
+            return $html;
+        }
+        $html = substr_replace($html, $css, $at, 0);
+        $first = stripos($html, '<link rel="stylesheet"');
+        if ($moduleCss !== '' && $first !== false) {
+            $html = substr_replace($html, '<link rel="stylesheet" href="' . $moduleCss . '">' . "\n    ", $first, 0);
+        }
+        return $html;
     });
     require PROJECT_ROOT . '/includes/header.php';
     shared_links($asLinks ?? []);
 }
 
 /** Prints includes/footer.php, which also closes the page. */
-function shared_footer(): void
+function shared_footer(string $base = '../../'): void
 {
-    $basePath = '../../';
+    $basePath = $base;
     $asLinks = shared_links();
     require PROJECT_ROOT . '/includes/footer.php';
 }
@@ -180,7 +193,7 @@ function admin_embed_start(string $active, string $base): void
 {
     $user = function_exists('current_user') ? current_user() : null;
     ?>
-<link rel="stylesheet" href="<?= e($base) ?>assets/admin.css">
+<?php if (!defined('ADMIN_CSS_IN_HEAD')): ?><link rel="stylesheet" href="<?= e($base) ?>assets/admin.css"><?php endif; ?>
 <div class="admin-area" lang="en">
   <div class="admin-bar">
     <button class="btn btn-light btn-sm admin-menu-btn" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle>☰ Admin menu</button>
