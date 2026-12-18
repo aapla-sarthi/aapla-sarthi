@@ -15,7 +15,7 @@
  *
  * Dependencies & Integration Notes:
  * - Uses config/mail.php (mail_config(), is_mail_configured()) and config/security.php (e()).
- * - Checks website_settings table (if present) for SMTP / admin notification email overrides.
+ * - Checks website_settings table (if present) for SMTP / support notification email overrides.
  * - Uses PHPMailer if available in the project; falls back to PHP mail() if PHPMailer is not installed.
  * - Logs send attempts to email_logs if that table exists in the database; otherwise logs via error_log().
  */
@@ -30,7 +30,7 @@ prevent_direct_file_access(__FILE__);
 
 if (!function_exists('vendor_mailer_load_settings')) {
     /**
-     * Load SMTP and admin notification settings from config/mail.php and website_settings.
+     * Load SMTP and support notification settings from config/mail.php and website_settings.
      *
      * @param PDO $pdo Active PDO connection.
      * @return array{
@@ -47,6 +47,10 @@ if (!function_exists('vendor_mailer_load_settings')) {
     function vendor_mailer_load_settings(PDO $pdo): array
     {
         $envMail = mail_config();
+        $supportEmail = trim((string) env_value('MAIL_SUPPORT_ADDRESS', 'support.aaplasarthi@gmail.com'));
+        if ($supportEmail === '') {
+            $supportEmail = 'support.aaplasarthi@gmail.com';
+        }
 
         $settings = [
             'host' => (string) ($envMail['host'] ?? ''),
@@ -54,19 +58,19 @@ if (!function_exists('vendor_mailer_load_settings')) {
             'username' => (string) ($envMail['username'] ?? ''),
             'password' => (string) ($envMail['password'] ?? ''),
             'encryption' => (string) ($envMail['encryption'] ?? 'tls'),
-            'from_address' => (string) ($envMail['from']['address'] ?? ''),
+            'from_address' => $supportEmail,
             'from_name' => (string) ($envMail['from']['name'] ?? 'Aapla Sarthi'),
-            'admin_email' => (string) env_value('MAIL_ADMIN_ADDRESS', ''),
+            'admin_email' => $supportEmail,
         ];
 
-        // Check website_settings for any admin-configured SMTP or notification email overrides.
+        // Check website_settings for any admin-configured SMTP or support email overrides.
         try {
             $stmt = $pdo->prepare(
                 'SELECT setting_key, setting_value
                  FROM website_settings
                  WHERE setting_key IN (
                    :k_host, :k_port, :k_user, :k_pass, :k_enc,
-                   :k_from_addr, :k_from_name, :k_admin, :k_notif
+                   :k_from_name, :k_support
                  )'
             );
             $stmt->execute([
@@ -75,10 +79,8 @@ if (!function_exists('vendor_mailer_load_settings')) {
                 ':k_user' => 'smtp_username',
                 ':k_pass' => 'smtp_password',
                 ':k_enc' => 'smtp_encryption',
-                ':k_from_addr' => 'mail_from_address',
                 ':k_from_name' => 'mail_from_name',
-                ':k_admin' => 'admin_email',
-                ':k_notif' => 'notification_email',
+                ':k_support' => 'support_email',
             ]);
 
             $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -101,25 +103,18 @@ if (!function_exists('vendor_mailer_load_settings')) {
                         $settings['encryption'] = $enc;
                     }
                 }
-                if (!empty($rows['mail_from_address'])) {
-                    $settings['from_address'] = trim((string) $rows['mail_from_address']);
-                }
                 if (!empty($rows['mail_from_name'])) {
                     $settings['from_name'] = trim((string) $rows['mail_from_name']);
                 }
-                if (!empty($rows['admin_email'])) {
-                    $settings['admin_email'] = trim((string) $rows['admin_email']);
-                } elseif (!empty($rows['notification_email'])) {
-                    $settings['admin_email'] = trim((string) $rows['notification_email']);
+                if (!empty($rows['support_email'])) {
+                    $dbSupport = trim((string) $rows['support_email']);
+                    $settings['from_address'] = $dbSupport;
+                    $settings['admin_email'] = $dbSupport;
                 }
             }
         } catch (Throwable $e) {
             // Do not fail mail loading if website_settings is unavailable.
             error_log('[Aapla Sarthi Vendor Mailer] Could not read website_settings: ' . $e->getMessage());
-        }
-
-        if ($settings['admin_email'] === '' && $settings['from_address'] !== '') {
-            $settings['admin_email'] = $settings['from_address'];
         }
 
         return $settings;
@@ -280,7 +275,7 @@ if (!function_exists('vendor_mailer_send')) {
 
                 $fromAddress = filter_var($cfg['from_address'], FILTER_VALIDATE_EMAIL)
                     ? $cfg['from_address']
-                    : 'no-reply@aaplasarthi.local';
+                    : 'support.aaplasarthi@gmail.com';
                 $mail->setFrom($fromAddress, $cfg['from_name']);
                 $mail->addAddress($recipient, $safeToName);
                 $mail->isHTML(true);
@@ -298,7 +293,7 @@ if (!function_exists('vendor_mailer_send')) {
             $boundary = '=_AaplaSarthi_' . bin2hex(random_bytes(12));
             $fromAddress = filter_var($cfg['from_address'], FILTER_VALIDATE_EMAIL)
                 ? $cfg['from_address']
-                : 'no-reply@aaplasarthi.local';
+                : 'support.aaplasarthi@gmail.com';
             $fromName = str_replace(["\r", "\n"], ' ', $cfg['from_name']);
 
             $headers = [

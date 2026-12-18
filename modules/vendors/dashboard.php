@@ -81,6 +81,21 @@ if ($vendor['approval_status'] !== 'approved' || $vendor['activation_status'] !=
 
 $vendorId = (int) $vendor['id'];
 
+// Build shareable customer registration referral link for this vendor
+$refBase = function_exists('app_config') ? rtrim((string) app_config('url', ''), '/') : '';
+if ($refBase !== '') {
+    $vendorReferralUrl = $refBase . '/modules/home/index.php?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
+} else {
+    $refRelative = function_exists('app_url') ? app_url('modules/home/index.php') : '/modules/home/index.php';
+    if (preg_match('#^https?://#i', $refRelative)) {
+        $vendorReferralUrl = $refRelative . '?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
+    } else {
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+        $vendorReferralUrl = $scheme . '://' . $host . '/' . ltrim($refRelative, '/') . '?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 9 Live KPI Cards (Centralized via Member 1's ledger_query.php)
 // ---------------------------------------------------------------------------
@@ -1010,6 +1025,31 @@ if ($hasCentralHeader) {
       </div>
     </section>
 
+    <!-- Shareable Customer Registration Link -->
+    <section class="vd-card" aria-label="Vendor Referral Registration Link">
+      <div class="vd-section-head" style="margin-bottom:10px;">
+        <div>
+          <p class="vd-eyebrow">Customer Referral Link</p>
+          <h2 class="vd-h2" style="font-size:18px;">Share Registration Link for Automatic Commission</h2>
+        </div>
+        <span class="vd-badge vd-badge-blue">Vendor Code: <?php echo e($vendor['vendor_code']); ?></span>
+      </div>
+      <p class="vd-muted-note" style="margin-bottom:12px;">
+        Share this link with customers. When they register and complete payment through your link, your <?php echo e($activeCommissionLabel); ?> vendor commission is credited automatically.
+      </p>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+        <input
+          type="text"
+          id="vendorReferralLink"
+          class="vd-field-input"
+          style="flex:1 1 280px;"
+          value="<?php echo e($vendorReferralUrl); ?>"
+          readonly
+        >
+        <button type="button" id="copyVendorReferralBtn" class="vd-btn-gradient">Copy Link</button>
+      </div>
+    </section>
+
     <!-- Central Advertisement Slider -->
     <section class="vd-card" aria-label="Central Advertisement Slider">
       <div class="vd-section-head">
@@ -1215,6 +1255,25 @@ if ($hasCentralHeader) {
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" crossorigin="anonymous"></script>
 <script>
 (function () {
+  var refInput = document.getElementById('vendorReferralLink');
+  var refBtn = document.getElementById('copyVendorReferralBtn');
+  if (refInput && refBtn) {
+    refBtn.addEventListener('click', function () {
+      var orig = refBtn.textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(refInput.value).then(function () {
+          refBtn.textContent = 'Copied!';
+          setTimeout(function () { refBtn.textContent = orig; }, 1500);
+        });
+      } else {
+        refInput.select();
+        document.execCommand('copy');
+        refBtn.textContent = 'Copied!';
+        setTimeout(function () { refBtn.textContent = orig; }, 1500);
+      }
+    });
+  }
+
   var fallbackSlider = document.getElementById('vendorCentralAdSlider');
   if (fallbackSlider) {
     var fSlides = fallbackSlider.querySelectorAll('[data-fallback-slide]');

@@ -593,6 +593,15 @@ require_once __DIR__ . '/../../includes/header.php';
     border-radius: 10px;
     font-size: 13px;
     color: #475569;
+    text-align: center;
+  }
+  .vp-help a {
+    color: #173a8a;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .vp-help a:hover {
+    text-decoration: underline;
   }
   .vp-foot-row {
     margin-top: 16px;
@@ -661,12 +670,9 @@ require_once __DIR__ . '/../../includes/header.php';
       <button type="submit" class="vp-submit">Sign In to Vendor Dashboard</button>
     </form>
 
-    <details class="vp-help">
-      <summary style="font-weight:700; color:#173a8a; cursor:pointer;">Forgot Password or Account Recovery?</summary>
-      <div style="margin-top:8px; line-height:1.5;">
-        Self-service email reset is not enabled yet. Confirm your application is approved by Admin, or contact Admin support with your <strong>Vendor ID (ASV-...)</strong> and registered mobile number.
-      </div>
-    </details>
+    <div class="vp-help">
+      <a href="../../forgot_password.php">Forgot your password? Reset it here &rarr;</a>
+    </div>
 
     <div class="vp-foot-row">
       <span style="color:#64748b;">New business partner?</span>
