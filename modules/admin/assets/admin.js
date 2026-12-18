@@ -55,6 +55,16 @@
     d.querySelector('[data-no]').focus();               // Enter on its own does not confirm
   }, true);
 
+  // Card plan form: the new-series fields only show when "New series" is chosen
+  var seriesSel = document.querySelector('[data-new-series-toggle]');
+  var seriesNew = document.querySelector('[data-new-series]');
+  if (seriesSel && seriesNew) {
+    seriesSel.addEventListener('change', function () {
+      seriesNew.hidden = seriesSel.value !== '__new';
+      if (!seriesNew.hidden) document.getElementById('new_series').focus();
+    });
+  }
+
   // Partner form: only show subcategories belonging to the chosen category
   var cat = document.getElementById('category_id');
   var sub = document.getElementById('subcategory_id');
