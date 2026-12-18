@@ -162,6 +162,17 @@ function admin_nav_links(string $active, string $base = ''): string
 }
 
 /**
+ * Keeps the admin menu scrolled where it was when you open another page.
+ * Runs straight after the menu, before the page is drawn, so the menu does not jump.
+ */
+function admin_nav_keep_scroll(): string
+{
+    return "<script>(function(){var s=document.getElementById('sidebar'),k='adminNavScroll';if(!s)return;"
+        . "try{var y=sessionStorage.getItem(k);if(y!==null)s.scrollTop=+y;}catch(e){}"
+        . "window.addEventListener('pagehide',function(){try{sessionStorage.setItem(k,s.scrollTop);}catch(e){}});})();</script>";
+}
+
+/**
  * Puts the admin menu beside a page that another module draws itself (Vendor and Distributor approvals).
  * Call after that page's header and close with admin_embed_end() before its footer.
  */
@@ -179,6 +190,7 @@ function admin_embed_start(string $active, string $base): void
     <nav class="sidebar" id="sidebar" aria-label="Admin sections">
       <?= admin_nav_links($active, $base) ?>
     </nav>
+    <?= admin_nav_keep_scroll() ?>
     <div class="content" style="padding:0">
 <?php
 }
@@ -206,6 +218,7 @@ function admin_shell_start(string $pageTitle, string $active): void
     <nav class="sidebar" id="sidebar" aria-label="Admin sections">
       <?= admin_nav_links($active) ?>
     </nav>
+    <?= admin_nav_keep_scroll() ?>
     <div class="content">
       <h1 class="page-title"><?= e($pageTitle) ?></h1>
       <?php foreach (admin_nav_items() as [, $key, , $desc]): if ($key === $active && $active !== 'dashboard'): ?>
