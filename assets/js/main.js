@@ -119,3 +119,21 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 });
+
+/* Header dropdowns (Login, Support): only one open at a time, close on outside click or Esc */
+(function () {
+    var drops = document.querySelectorAll('.site-header details.login-dropdown');
+    if (!drops.length) { return; }
+    drops.forEach(function (d) {
+        d.addEventListener('toggle', function () {
+            if (!d.open) { return; }
+            drops.forEach(function (other) { if (other !== d) { other.open = false; } });
+        });
+    });
+    document.addEventListener('click', function (e) {
+        drops.forEach(function (d) { if (d.open && !d.contains(e.target)) { d.open = false; } });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { drops.forEach(function (d) { d.open = false; }); }
+    });
+})();
