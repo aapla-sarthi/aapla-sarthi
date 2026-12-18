@@ -908,6 +908,11 @@ $pageTitle = 'Admin Vendor Management - Aapla Sarthi';
 
 if ($hasCentralHeader) {
     require_once $centralHeader;
+    // Admin menu beside this page (Team G admin panel).
+    if (is_file(__DIR__ . '/../admin/includes/layout_lib.php')) {
+        require_once __DIR__ . '/../admin/includes/layout_lib.php';
+        admin_embed_start('vendor_approvals', '../admin/');
+    }
 } else {
     ?><!DOCTYPE html>
 <html lang="en">
@@ -1808,6 +1813,9 @@ if ($hasCentralHeader) {
 
 <?php
 if ($hasCentralFooter) {
+    if (function_exists('admin_embed_end')) {
+        admin_embed_end('../admin/');
+    }
     require_once $centralFooter;
 } else {
     ?>

@@ -2,6 +2,7 @@
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/cards_lib.php';
 require __DIR__ . '/includes/payments_lib.php';
+require_once __DIR__ . '/includes/card_plans_lib.php';
 $me = require_admin();
 
 /*
@@ -254,7 +255,7 @@ if (in_array(get('status'), CARD_STATUSES, true)) {
     $where[] = 'c.status = ?';
     $params[] = get('status');
 }
-if (in_array(get('card'), ['health', 'gold'], true)) {
+if (get('card') !== '' && isset(card_series($pdo)[get('card')])) {
     $where[] = 'c.card_type = ?';
     $params[] = get('card');
 }
@@ -332,7 +333,7 @@ require __DIR__ . '/includes/layout_top.php';
   <div><label for="status">Status</label><select id="status" name="status"><option value="">All</option>
     <?php foreach (CARD_STATUSES as $st): ?><option value="<?= e($st) ?>" <?= get('status') === $st ? 'selected' : '' ?>><?= e(CARD_STATUS_LABELS[$st]) ?></option><?php endforeach; ?></select></div>
   <div><label for="card">Card</label><select id="card" name="card"><option value="">All</option>
-    <option value="health" <?= get('card') === 'health' ? 'selected' : '' ?>>Health</option><option value="gold" <?= get('card') === 'gold' ? 'selected' : '' ?>>Gold</option></select></div>
+    <?php foreach (card_series($pdo) as $type => $label): ?><option value="<?= e($type) ?>" <?= get('card') === $type ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></div>
   <div style="flex:1;min-width:180px"><label for="q">Search</label><input id="q" name="q" type="search" value="<?= e(get('q')) ?>" placeholder="Card number, member ID, name, mobile"></div>
   <?php if ($view): ?><input type="hidden" name="view" value="<?= e($view) ?>"><?php endif; ?>
   <button class="btn btn-blue" type="submit">Filter</button>
