@@ -179,6 +179,7 @@ if (!function_exists('as_lang')) {
                 'login_soon'       => 'coming soon',
                 'login_apply'      => 'Apply',
                 'my_dashboard'     => 'My Dashboard',
+                'dashboard_short'  => 'Dashboard',
                 'admin_dashboard'  => 'Admin Dashboard',
                 'notifications'    => 'Notifications',
                 // Support (Team A, 18 Dec)
@@ -348,6 +349,7 @@ if (!function_exists('as_lang')) {
                 'login_soon'       => 'लवकरच',
                 'login_apply'      => 'अर्ज करा',
                 'my_dashboard'     => 'माझा डॅशबोर्ड',
+                'dashboard_short'  => 'डॅशबोर्ड',
                 'admin_dashboard'  => 'ॲडमिन डॅशबोर्ड',
                 'notifications'    => 'सूचना',
                 // Support (Team A, 18 Dec)
@@ -516,6 +518,7 @@ if (!function_exists('as_lang')) {
                 'login_soon'       => 'जल्द आ रहा है',
                 'login_apply'      => 'आवेदन करें',
                 'my_dashboard'     => 'मेरा डैशबोर्ड',
+                'dashboard_short'  => 'डैशबोर्ड',
                 'admin_dashboard'  => 'एडमिन डैशबोर्ड',
                 'notifications'    => 'सूचनाएँ',
                 // Support (Team A, 18 Dec)

@@ -306,7 +306,7 @@ $navItems = [
                             </a>
                         <?php endif; ?>
                         <?php if ($headerDashboardPath !== null): ?>
-                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn"><?php echo as_e($headerDashboardLabel); ?></a>
+                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn" title="<?php echo as_e($headerDashboardLabel); ?>"><span class="dash-full"><?php echo as_e($headerDashboardLabel); ?></span><span class="dash-short"><?php echo as_e(t('dashboard_short')); ?></span></a>
                         <?php endif; ?>
                         <form method="post" action="<?php echo as_e($headerLogoutPath); ?>" class="header-logout-form">
                             <?php echo csrf_input(); ?>
@@ -344,7 +344,7 @@ $navItems = [
     if (!inner) { return; }
     var fit = function () {
         h.classList.remove('header-compact');
-        if (window.innerWidth > 1340 && inner.scrollWidth > inner.clientWidth + 1) {
+        if (window.innerWidth > 1100 && inner.scrollWidth > inner.clientWidth + 1) {
             h.classList.add('header-compact');
         }
     };
