@@ -31,8 +31,12 @@ $cleanText = static function (mixed $val): string {
 $rawPlanKey      = strtolower($cleanText($_POST['plan_key'] ?? ''));
 $rawCardType     = strtolower($cleanText($_POST['card_type'] ?? ''));
 $defaultPlans    = cards_default_plans();
+$isDiagnostic    = ($rawPlanKey === 'diagnostic' || $rawCardType === 'diagnostic');
 
-if ($rawPlanKey !== '') {
+if ($isDiagnostic) {
+    $planKey  = 'diagnostic';
+    $cardType = 'diagnostic';
+} elseif ($rawPlanKey !== '') {
     $planKey  = $rawPlanKey;
     $cardType = isset($defaultPlans[$planKey]) ? (string) $defaultPlans[$planKey]['card_type'] : ($rawCardType !== '' ? $rawCardType : 'health');
 } elseif ($rawCardType === 'gold') {
@@ -83,7 +87,7 @@ $oldInput = [
 
 $errors = [];
 
-if (!array_key_exists($planKey, $defaultPlans)) {
+if (!$isDiagnostic && !array_key_exists($planKey, $defaultPlans)) {
     $errors[] = 'Please select a valid Aapla Suvidha membership plan.';
 }
 
@@ -183,7 +187,14 @@ if ($districtCode === '') {
     $districtCode = cards_normalize_district_code($district);
 }
 
-$pdo = get_db_connection();
+try {
+    $pdo = get_db_connection();
+} catch (Throwable $e) {
+    error_log('[Aapla Sarthi Cards] DB connection unavailable in process_registration: ' . $e->getMessage());
+    cards_set_old_input($oldInput);
+    cards_set_flash('error', 'Database connection is unavailable right now. Please ensure .env and MySQL are configured, then try again.');
+    cards_redirect('register.php?plan=' . urlencode($planKey !== '' ? $planKey : 'basic_health'));
+}
 
 // Verify optional vendor_code exists and is approved + active.
 $vendorId      = null;
@@ -234,12 +245,19 @@ if (!move_uploaded_file($photoTmpPath, $photoAbsPath)) {
     cards_redirect('register.php?plan=' . urlencode($planKey));
 }
 
-$activePlans    = cards_get_plans($pdo);
-$selectedPlan   = $activePlans[$planKey];
-$cardType       = (string) $selectedPlan['card_type'];
-$amount         = (float) $selectedPlan['price'];
-$regType        = $vendorId !== null ? 'vendor' : 'self';
-$cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
+if ($isDiagnostic) {
+    $cardType   = 'diagnostic';
+    $amount     = 0.00;
+    $regType    = $vendorId !== null ? 'vendor' : 'self';
+    $cardPrefix = 'D';
+} else {
+    $activePlans    = cards_get_plans($pdo);
+    $selectedPlan   = $activePlans[$planKey];
+    $cardType       = (string) $selectedPlan['card_type'];
+    $amount         = (float) $selectedPlan['price'];
+    $regType        = $vendorId !== null ? 'vendor' : 'self';
+    $cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
+}
 $registrationId = 0;
 $cardId         = 0;
 
@@ -364,11 +382,15 @@ try {
         $memberId = (int) $pdo->lastInsertId();
     }
 
-    // 3. Insert into member_registrations (initial unpaid/pending status).
+    // 3. Insert into member_registrations (paid: pending payment; diagnostic: ₹0 successful, 30-day wait + 6-month validity).
     $regCols = [
         'member_id', 'vendor_id', 'distributor_id', 'registration_type',
         'card_type', 'status', 'amount', 'registration_date', 'terms_accepted',
     ];
+    if ($isDiagnostic) {
+        $regCols[] = 'activation_date';
+        $regCols[] = 'expiry_date';
+    }
     $regParams = [
         ':member_id'         => $memberId,
         ':vendor_id'         => $vendorId,
@@ -382,11 +404,14 @@ try {
         $regParams[':plan_key'] = $planKey;
     }
 
+    $regStatusLiteral = $isDiagnostic ? "'successful'" : "'pending'";
     $regPlaceholders = array_map(
-        static function (string $col): string {
+        static function (string $col) use ($regStatusLiteral): string {
             return match ($col) {
-                'status'            => "'pending'",
+                'status'            => $regStatusLiteral,
                 'registration_date' => 'NOW()',
+                'activation_date'   => 'DATE_ADD(NOW(), INTERVAL 30 DAY)',
+                'expiry_date'       => 'DATE(DATE_ADD(DATE_ADD(NOW(), INTERVAL 30 DAY), INTERVAL 6 MONTH))',
                 'terms_accepted'    => '1',
                 default             => ':' . $col,
             };
@@ -423,6 +448,10 @@ try {
         'registration_id', 'member_id', 'card_type', 'card_number',
         'verification_token', 'generation_status', 'status', 'registration_date',
     ];
+    if ($isDiagnostic) {
+        $cardCols[] = 'activation_date';
+        $cardCols[] = 'expiry_date';
+    }
     $cardParams = [
         ':registration_id'    => $registrationId,
         ':member_id'          => $memberId,
@@ -441,6 +470,8 @@ try {
                 'generation_status' => "'pending'",
                 'status'            => "'pending'",
                 'registration_date' => 'NOW()',
+                'activation_date'   => 'DATE_ADD(NOW(), INTERVAL 30 DAY)',
+                'expiry_date'       => 'DATE(DATE_ADD(DATE_ADD(NOW(), INTERVAL 30 DAY), INTERVAL 6 MONTH))',
                 default             => ':' . $col,
             };
         },
@@ -475,6 +506,48 @@ if (function_exists('log_audit')) {
         $registrationId,
         'Plan: ' . $planKey . ', Card tier: ' . $cardType . ', card_id: ' . $cardId
     );
+}
+
+if ($isDiagnostic) {
+    $diagRow = [];
+    try {
+        $diagSummaryStmt = $pdo->prepare(
+            'SELECT mc.activation_date, mc.expiry_date, m.member_code
+             FROM member_cards mc
+             INNER JOIN members m ON m.id = mc.member_id
+             WHERE mc.id = :cid
+             LIMIT 1'
+        );
+        $diagSummaryStmt->execute([':cid' => $cardId]);
+        $diagRow = $diagSummaryStmt->fetch() ?: [];
+    } catch (Throwable $e) {
+        error_log('[Aapla Sarthi Cards] Diagnostic summary lookup skipped: ' . $e->getMessage());
+    }
+    $actDisplay = !empty($diagRow['activation_date'])
+        ? date('d M Y', strtotime((string) $diagRow['activation_date']))
+        : date('d M Y', strtotime('+30 days'));
+    $expDisplay = !empty($diagRow['expiry_date'])
+        ? date('d M Y', strtotime((string) $diagRow['expiry_date']))
+        : date('d M Y', strtotime('+30 days +6 months'));
+    $memberCodeDisplay = (string) ($diagRow['member_code'] ?? '');
+
+    if ($isLoggedInMember) {
+        cards_set_flash(
+            'success',
+            '10% Discount Card In Home Diagnosis (' . $cardNumber . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
+        );
+        cards_redirect('dashboard.php');
+    }
+
+    $_SESSION['cards_diagnostic_success'] = [
+        'card_number'     => $cardNumber,
+        'member_code'     => $memberCodeDisplay,
+        'full_name'       => $fullName,
+        'activation_date' => $actDisplay,
+        'expiry_date'     => $expDisplay,
+    ];
+    cards_set_flash('success', '10% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
+    cards_redirect('register.php?card=diagnostic&registered=1');
 }
 
 $_SESSION['cards_selected_plan'] = $planKey;

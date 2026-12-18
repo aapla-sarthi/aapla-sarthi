@@ -12,8 +12,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/plans.php';
 
-$flashes = cards_take_flashes();
-$old     = cards_take_old_input();
+$flashes           = cards_take_flashes();
+$old               = cards_take_old_input();
+$diagnosticSuccess = $_SESSION['cards_diagnostic_success'] ?? null;
+unset($_SESSION['cards_diagnostic_success']);
 
 $pdo = null;
 try {
@@ -39,11 +41,29 @@ if (isset($selectedPlanKey) && (string) $selectedPlanKey !== '') {
     $rawSelection = (string) $_GET['card'];
 }
 
-$planParam    = cards_resolve_plan_key($rawSelection, $pdo);
-$activePlan   = $plans[$planParam];
-$cardParam    = (string) $activePlan['card_type'];
-$activePrice  = number_format((float) $activePlan['price'], 0);
-$activeCats   = implode(', ', $activePlan['categories']);
+$isDiagnosticSelected = (strtolower(trim($rawSelection)) === 'diagnostic');
+if ($isDiagnosticSelected) {
+    $planParam   = 'diagnostic';
+    $activePlan  = [
+        'key'           => 'diagnostic',
+        'name'          => '10% Discount Card In Home Diagnosis',
+        'full_name'     => 'Aapla Suvidha 10% Discount Card In Home Diagnosis',
+        'price'         => 0.00,
+        'card_type'     => 'diagnostic',
+        'series'        => 'Home Diagnosis (10% Discount)',
+        'validity_days' => 180,
+        'categories'    => ['10% Discount on Home Diagnosis Only'],
+    ];
+    $cardParam   = 'diagnostic';
+    $activePrice = '0';
+    $activeCats  = '10% Discount on Home Diagnosis Only';
+} else {
+    $planParam    = cards_resolve_plan_key($rawSelection, $pdo);
+    $activePlan   = $plans[$planParam];
+    $cardParam    = (string) $activePlan['card_type'];
+    $activePrice  = number_format((float) $activePlan['price'], 0);
+    $activeCats   = implode(', ', $activePlan['categories']);
+}
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
 $loggedInEmail    = '';
@@ -121,6 +141,33 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endforeach; ?>
 
+        <?php if (is_array($diagnosticSuccess) && !empty($diagnosticSuccess['card_number'])): ?>
+            <div class="as-receipt-card" role="status">
+                <div class="as-receipt-top">
+                    <div>
+                        <span class="as-badge as-badge-diagnostic">10% Discount Card In Home Diagnosis &bull; &#8377;0 Card Fee (No Payment Required)</span>
+                        <h2 style="margin:6px 0 0;color:#065F46;font-size:1.3rem;">Registration Completed Successfully</h2>
+                    </div>
+                    <span class="as-survey-code"><?php echo e((string) $diagnosticSuccess['card_number']); ?></span>
+                </div>
+                <p style="margin:0 0 10px;font-size:14.5px;">
+                    Applicant: <strong><?php echo e((string) ($diagnosticSuccess['full_name'] ?? '')); ?></strong>
+                    <?php if (!empty($diagnosticSuccess['member_code'])): ?>
+                        &middot; Member ID: <strong><?php echo e((string) $diagnosticSuccess['member_code']); ?></strong>
+                    <?php endif; ?>
+                </p>
+                <p style="margin:0 0 14px;font-size:13.5px;">
+                    <strong>Status:</strong> Pending Activation (30-Day Waiting Period) &bull;
+                    <strong>Activates:</strong> <?php echo e((string) ($diagnosticSuccess['activation_date'] ?? '')); ?> &bull;
+                    <strong>6-Month Validity Until:</strong> <?php echo e((string) ($diagnosticSuccess['expiry_date'] ?? '')); ?>
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <a href="login.php" class="btn btn-primary">Member Login</a>
+                    <a href="index.php" class="btn btn-outline">Back to Cards</a>
+                </div>
+            </div>
+        <?php endif; ?>
+
         <?php if ($isLoggedInMember): ?>
             <div class="as-alert as-alert-info" role="status">
                 <span class="as-alert-icon" aria-hidden="true">i</span>
@@ -167,26 +214,57 @@ require_once __DIR__ . '/../../includes/header.php';
                                 </p>
                             </label>
                         <?php endforeach; ?>
+
+                        <div class="as-tier-group-heading">
+                            <span class="as-badge as-badge-diagnostic">Category</span>
+                            <h3>Basic Facility Health Card</h3>
+                        </div>
+
+                        <label class="as-tier-option is-diagnostic <?php echo $isDiagnosticSelected ? 'is-selected' : ''; ?>"
+                               data-tier="diagnostic"
+                               data-plan-key="diagnostic"
+                               data-plan-name="Aapla Suvidha 10% Discount Card In Home Diagnosis"
+                               data-plan-price="0"
+                               data-plan-series="Home Diagnosis (10% Discount)"
+                               data-plan-categories="10% Discount on Home Diagnosis Only"
+                               data-card-type="diagnostic">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="plan_key" value="diagnostic" <?php echo $isDiagnosticSelected ? 'checked' : ''; ?>>
+                                    10% Discount Card In Home Diagnosis
+                                </span>
+                                <strong class="as-tier-option-price">&#8377;0</strong>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                10% Discount on Home Diagnosis Only &bull; Card Fee: &#8377;0 (Free) &bull; 30-day wait &bull; 6 months validity
+                            </p>
+                        </label>
                     </div>
 
-                    <div id="feeSummaryBox" class="as-fee-summary <?php echo $cardParam === 'gold' ? 'is-gold' : ''; ?>" aria-live="polite">
+                    <div id="feeSummaryBox" class="as-fee-summary <?php echo $cardParam === 'gold' ? 'is-gold' : ($isDiagnosticSelected ? 'is-diagnostic' : ''); ?>" aria-live="polite">
                         <div class="as-fee-summary-main">
                             <div style="font-weight:800;font-size:15.5px;color:#13213F;" id="feePlanName">
                                 <?php echo e((string) $activePlan['full_name']); ?>
                             </div>
+                            <div id="diagnosticCategoryLine" class="as-fee-summary-cats <?php echo $isDiagnosticSelected ? '' : 'as-hidden'; ?>">
+                                <strong>Category:</strong> Basic Facility Health Card
+                            </div>
                             <div class="as-fee-summary-cats">
-                                <strong>Eligible Categories:</strong>
-                                <span id="feeCategories"><?php echo e($activeCats); ?></span>
+                                <strong id="feeBenefitLabel"><?php echo $isDiagnosticSelected ? 'Benefit:' : 'Eligible Categories:'; ?></strong>
+                                <span id="feeCategories"><?php echo e($isDiagnosticSelected ? '10% Discount on Home Diagnosis Only' : $activeCats); ?></span>
                             </div>
                             <div class="as-fee-summary-meta">
-                                <span>Series: <strong id="feeSeries"><?php echo e((string) $activePlan['series'] . ($cardParam === 'gold' ? ' (Healthcare + General)' : ' (Healthcare)')); ?></strong></span>
-                                <span>Activation: <strong>30 days after payment</strong></span>
-                                <span>Validity: <strong>365 Days (Unlimited Usage)</strong></span>
+                                <span>Series: <strong id="feeSeries"><?php echo e($isDiagnosticSelected ? (string) $activePlan['series'] : ((string) $activePlan['series'] . ($cardParam === 'gold' ? ' (Healthcare + General)' : ' (Healthcare)'))); ?></strong></span>
+                                <span>Waiting Period: <strong id="feeWaitRule"><?php echo $isDiagnosticSelected ? '30 Days' : '30 days after payment'; ?></strong></span>
+                                <span>Validity: <strong id="feeValidityRule"><?php echo $isDiagnosticSelected ? '6 Months' : '365 Days (Unlimited Usage)'; ?></strong></span>
+                            </div>
+                            <div id="diagnosticDatesSummary" class="as-diagnostic-note <?php echo $isDiagnosticSelected ? '' : 'as-hidden'; ?>" style="margin-top:10px;margin-bottom:0;">
+                                <strong>Card Registration:</strong> 1 Dec 2026 &bull; <strong>Card Validity From:</strong> 1 Jan 2027 To 30 Jun 2027
                             </div>
                         </div>
                         <div class="as-fee-summary-right">
-                            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;">Final Payable Amount</div>
-                            <div class="as-fee-summary-total" id="feeTotal">&#8377;<?php echo e($activePrice); ?></div>
+                            <div id="feeTotalLabel" style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;"><?php echo $isDiagnosticSelected ? 'Card Registration Fee (Free)' : 'Final Payable Amount'; ?></div>
+                            <div class="as-fee-summary-total" id="feeTotal"><?php echo $isDiagnosticSelected ? '&#8377;0 (Free)' : ('&#8377;' . e($activePrice)); ?></div>
                         </div>
                     </div>
                 </div>
@@ -357,7 +435,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-form-actions">
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
-                            Proceed to Payment (&#8377;<?php echo e($activePrice); ?>)
+                            <?php echo $isDiagnosticSelected ? 'Register 10% Discount Card In Home Diagnosis (&#8377;0)' : ('Proceed to Payment (&#8377;' . e($activePrice) . ')'); ?>
                         </button>
                         <a href="index.php" class="btn btn-outline">Back to Plans</a>
                     </div>
@@ -368,5 +446,60 @@ require_once __DIR__ . '/../../includes/header.php';
 </section>
 
 <script src="assets/js/cards.js" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var feeBox = document.getElementById('feeSummaryBox');
+    var diagCategoryLine = document.getElementById('diagnosticCategoryLine');
+    var benefitLabel = document.getElementById('feeBenefitLabel');
+    var feeCategories = document.getElementById('feeCategories');
+    var waitRule = document.getElementById('feeWaitRule');
+    var validityRule = document.getElementById('feeValidityRule');
+    var diagDates = document.getElementById('diagnosticDatesSummary');
+    var feeTotalLabel = document.getElementById('feeTotalLabel');
+    var feeTotal = document.getElementById('feeTotal');
+    var submitBtn = document.getElementById('registerSubmitBtn');
+    var radios = document.querySelectorAll('input[name="plan_key"]');
+
+    function syncDiagnosticSummary() {
+        var checked = document.querySelector('input[name="plan_key"]:checked');
+        var isDiag = Boolean(checked && checked.value === 'diagnostic');
+        if (feeBox) {
+            feeBox.classList.toggle('is-diagnostic', isDiag);
+        }
+        if (diagCategoryLine) {
+            diagCategoryLine.classList.toggle('as-hidden', !isDiag);
+        }
+        if (benefitLabel) {
+            benefitLabel.textContent = isDiag ? 'Benefit:' : 'Eligible Categories:';
+        }
+        if (feeCategories && isDiag) {
+            feeCategories.textContent = '10% Discount on Home Diagnosis Only';
+        }
+        if (waitRule) {
+            waitRule.textContent = isDiag ? '30 Days' : '30 days after payment';
+        }
+        if (validityRule) {
+            validityRule.textContent = isDiag ? '6 Months' : '365 Days (Unlimited Usage)';
+        }
+        if (diagDates) {
+            diagDates.classList.toggle('as-hidden', !isDiag);
+        }
+        if (feeTotalLabel) {
+            feeTotalLabel.textContent = isDiag ? 'Card Registration Fee (Free)' : 'Final Payable Amount';
+        }
+        if (feeTotal && isDiag) {
+            feeTotal.textContent = '₹0 (Free)';
+        }
+        if (submitBtn && isDiag) {
+            submitBtn.textContent = 'Register 10% Discount Card In Home Diagnosis (₹0)';
+        }
+    }
+
+    radios.forEach(function (r) {
+        r.addEventListener('change', syncDiagnosticSummary);
+    });
+    syncDiagnosticSummary();
+});
+</script>
 <?php
 require_once __DIR__ . '/../../includes/footer.php';

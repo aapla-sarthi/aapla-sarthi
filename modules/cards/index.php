@@ -26,10 +26,14 @@ if ($requestedCard === 'free') {
     }
 }
 
-// Route ?plan=<plan_key> or ?card=health|gold to the Paid Discount Card Registration view.
-if ($requestedPlan !== '' || $requestedCard === 'health' || $requestedCard === 'gold') {
-    $selectedPlanKey  = cards_resolve_plan_key($requestedPlan !== '' ? $requestedPlan : $requestedCard);
-    $selectedCardType = $selectedPlanKey === 'gold' ? 'gold' : 'health';
+// Route ?plan=<plan_key> or ?card=health|gold|diagnostic to the Card Registration view.
+if ($requestedPlan !== '' || $requestedCard === 'health' || $requestedCard === 'gold' || $requestedCard === 'diagnostic') {
+    $selectedPlanKey  = $requestedCard === 'diagnostic'
+        ? 'diagnostic'
+        : cards_resolve_plan_key($requestedPlan !== '' ? $requestedPlan : $requestedCard);
+    $selectedCardType = $requestedCard === 'diagnostic'
+        ? 'diagnostic'
+        : ($selectedPlanKey === 'gold' ? 'gold' : 'health');
     $paidViewFile     = __DIR__ . '/register.php';
     if (is_file($paidViewFile)) {
         require $paidViewFile;
@@ -267,6 +271,50 @@ require_once __DIR__ . '/../../includes/header.php';
                         </a>
                     </article>
                 <?php endforeach; ?>
+            </div>
+
+            <!-- Category: Basic Facility Health Card (10% Discount Card In Home Diagnosis) -->
+            <div class="as-basic-facility-section">
+                <div class="as-basic-facility-header">
+                    <span class="as-badge as-badge-diagnostic">Category</span>
+                    <h3>Basic Facility Health Card</h3>
+                </div>
+
+                <article class="as-tier-card as-tier-card--diagnostic">
+                    <span class="as-tier-ribbon" style="background:#059669;color:#FFFFFF;">&#8377;0 CARD FEE</span>
+                    <div>
+                        <div class="as-tier-head">
+                            <span class="as-badge as-badge-diagnostic">Zero Card Fee (&#8377;0)</span>
+                            <span class="as-badge as-badge-diagnostic">6 Months</span>
+                        </div>
+                        <h3 class="as-tier-title">10% Discount Card In Home Diagnosis</h3>
+                        <div class="as-tier-price">&#8377;0 <small>Card Fee &bull; 6 Months</small></div>
+                        <p class="as-tier-desc">
+                            Card registration fee is <strong>&#8377;0 (Free)</strong> &mdash; get a <strong>10% discount on home diagnosis</strong> at authorised partner diagnostic labs &amp; centres. (Diagnostic test charges apply after the 10% discount.)
+                        </p>
+                        <div class="as-diagnostic-note">
+                            Waiting Period: 30 Days &bull; Card Registration: 1 Dec 2026 &bull; Card Validity From: 1 Jan 2027 To 30 Jun 2027
+                        </div>
+                        <div class="as-tier-cats-label">Eligible Services:</div>
+                        <ul class="as-feature-list">
+                            <li>
+                                <span class="as-check" aria-hidden="true">&#10003;</span>
+                                <span>10% Discount on Home Diagnosis Only</span>
+                            </li>
+                            <li>
+                                <span class="as-check" aria-hidden="true">&#10003;</span>
+                                <span>30-Day Waiting Period &bull; 6 Months Validity</span>
+                            </li>
+                            <li>
+                                <span class="as-check" aria-hidden="true">&#10003;</span>
+                                <span>&#8377;0 Card Registration Fee (No Payment Required)</span>
+                            </li>
+                        </ul>
+                    </div>
+                    <a href="register.php?card=diagnostic" class="btn btn-diagnostic">
+                        Apply: 10% Discount Card In Home Diagnosis (&#8377;0)
+                    </a>
+                </article>
             </div>
         </section>
 

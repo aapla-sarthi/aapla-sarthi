@@ -233,10 +233,19 @@ $fmtDate = static function (?string $dt): string {
                             <?php foreach ($cards as $card): ?>
                                 <?php
                                 $isGold       = $card['card_type'] === 'gold';
+                                $isDiagnostic = (($card['card_type'] ?? '') === 'diagnostic')
+                                    || (($card['card_plan_key'] ?? '') === 'diagnostic')
+                                    || (($card['reg_plan_key'] ?? '') === 'diagnostic');
                                 $planDetails  = cards_resolve_card_plan_details($card, $pdo);
-                                $packageName  = (string) ($planDetails['name'] ?? ($isGold ? 'Aapla Suvidha Gold Card' : 'Basic Health'));
-                                $tierTitle    = $isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card';
-                                $planCats     = (array) ($planDetails['categories'] ?? []);
+                                $packageName  = $isDiagnostic
+                                    ? '10% Discount Card In Home Diagnosis'
+                                    : (string) ($planDetails['name'] ?? ($isGold ? 'Aapla Suvidha Gold Card' : 'Basic Health'));
+                                $tierTitle    = $isDiagnostic
+                                    ? '10% Discount Card In Home Diagnosis'
+                                    : ($isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card');
+                                $planCats     = $isDiagnostic
+                                    ? ['10% Discount on Home Diagnosis Only']
+                                    : (array) ($planDetails['categories'] ?? []);
                                 $catSummary   = count($planCats) > 4
                                     ? implode(', ', array_slice($planCats, 0, 4)) . ' +' . (count($planCats) - 4) . ' more'
                                     : implode(', ', $planCats);
@@ -249,34 +258,38 @@ $fmtDate = static function (?string $dt): string {
 
                                 // The shared trigger fills activation_date even before payment.
                                 $available = !in_array($cardStatus, ['blocked', 'cancelled'], true);
-                                $paid = $available && $regStatus === 'successful' && $paymentDate !== null;
-                                if (!$paymentDate) {
+                                $paid = $available && $regStatus === 'successful' && ($paymentDate !== null || $isDiagnostic);
+                                if (!$paymentDate && !$isDiagnostic) {
                                     $actDateStr = null;
                                 }
-                                $isUnpaid     = $cardStatus === 'pending' && ($regStatus === 'pending' && $paymentDate === null);
+                                $isUnpaid     = !$isDiagnostic && $cardStatus === 'pending' && ($regStatus === 'pending' && $paymentDate === null);
                                 $actDateObj   = $actDateStr ? new DateTimeImmutable($actDateStr) : null;
                                 $expDateObj   = $expDateStr ? new DateTimeImmutable($expDateStr) : null;
                                 $isWaiting30  = $paid && (
-                                    in_array($cardStatus, ['pending', 'inactive'], true)
-                                    || ($actDateObj !== null && $actDateObj > $now)
+                                    ($actDateObj !== null && $actDateObj > $now)
+                                    || (!$isDiagnostic && in_array($cardStatus, ['pending', 'inactive'], true))
+                                    || ($isDiagnostic && $actDateObj === null && in_array($cardStatus, ['pending', 'inactive'], true))
                                 );
                                 $daysToAct    = ($actDateObj !== null && $actDateObj > $now)
                                     ? (int) ceil(($actDateObj->getTimestamp() - $now->getTimestamp()) / 86400)
                                     : 0;
                                 $isExpired    = $paid && !$isWaiting30 && (($cardStatus === 'expired') || ($expDateObj !== null && $expDateObj < $today));
                                 $isNearExpiry = !$isExpired && $expDateObj !== null && $expDateObj <= $today->modify('+30 days');
-                                $isActive     = $paid && !$isWaiting30 && !$isExpired && $cardStatus === 'active';
+                                $isActive     = $paid && !$isWaiting30 && !$isExpired && ($cardStatus === 'active' || ($isDiagnostic && $actDateObj !== null && $actDateObj <= $now));
                                 $waitPct      = max(5, min(100, (int) round(((30 - min(30, $daysToAct)) / 30) * 100)));
                                 ?>
-                                <div class="as-card-item <?php echo $isGold ? 'as-card-item--gold' : ''; ?>">
+                                <div class="as-card-item <?php echo $isDiagnostic ? 'as-card-item--diagnostic' : ($isGold ? 'as-card-item--gold' : ''); ?>">
                                     <div class="as-vc-pair as-print-card-area">
                                         <!-- CARD FRONT -->
-                                        <div class="as-virtual-card <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
+                                        <div class="as-virtual-card <?php echo $isDiagnostic ? 'as-virtual-card--diagnostic' : ($isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'); ?>">
                                             <div class="as-vc-top" style="flex-wrap:wrap;">
                                                 <div>
                                                     <div class="as-vc-brand">AAPLA SARTHI &bull; FRONT</div>
                                                     <div class="as-vc-tier"><?php echo $esc($tierTitle); ?></div>
                                                 </div>
+                                                <?php if ($isDiagnostic): ?>
+                                                    <span class="as-badge as-badge-diagnostic">10% Discount Card In Home Diagnosis</span>
+                                                <?php endif; ?>
                                                 <?php if ($isUnpaid): ?>
                                                     <span class="as-badge as-badge-blue">Pending Payment</span>
                                                 <?php elseif ($isWaiting30): ?>
@@ -301,6 +314,9 @@ $fmtDate = static function (?string $dt): string {
                                                 <div style="min-width:0;flex:1;">
                                                     <div class="as-vc-number"><?php echo $esc($card['card_number']); ?></div>
                                                     <div class="as-vc-package">Package: <strong><?php echo $esc($packageName); ?></strong></div>
+                                                    <?php if ($isDiagnostic): ?>
+                                                        <div class="as-vc-package">Category: <strong>Basic Facility Health Card</strong></div>
+                                                    <?php endif; ?>
                                                 </div>
                                             </div>
 
@@ -318,7 +334,7 @@ $fmtDate = static function (?string $dt): string {
                                                     <strong><?php echo $esc($fmtDate($actDateStr ?: $paymentDate)); ?></strong>
                                                 </div>
                                                 <div>
-                                                    <span>Valid Till (365 Days)</span>
+                                                    <span><?php echo $isDiagnostic ? 'Valid Till (6 Months)' : 'Valid Till (365 Days)'; ?></span>
                                                     <strong><?php echo $esc($fmtDate($expDateStr)); ?></strong>
                                                 </div>
                                             </div>
@@ -329,16 +345,22 @@ $fmtDate = static function (?string $dt): string {
                                         </div>
 
                                         <!-- CARD BACK -->
-                                        <div class="as-virtual-card as-virtual-card--back <?php echo $isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'; ?>">
+                                        <div class="as-virtual-card as-virtual-card--back <?php echo $isDiagnostic ? 'as-virtual-card--diagnostic' : ($isGold ? 'as-virtual-card--gold' : 'as-virtual-card--health'); ?>">
                                             <div class="as-vc-top" style="flex-wrap:wrap;">
                                                 <div>
                                                     <div class="as-vc-brand">AAPLA SUVIDHA &bull; BACK</div>
                                                     <div class="as-vc-tier"><?php echo $esc($packageName); ?></div>
                                                 </div>
-                                                <span class="as-badge as-badge-gold">365-Day Unlimited</span>
+                                                <span class="as-badge <?php echo $isDiagnostic ? 'as-badge-diagnostic' : 'as-badge-gold'; ?>"><?php echo $isDiagnostic ? '6 Months &bull; 10% Off' : '365-Day Unlimited'; ?></span>
                                             </div>
 
                                             <div class="as-vc-back-list">
+                                                <?php if ($isDiagnostic): ?>
+                                                    <div>
+                                                        <strong>Category</strong>
+                                                        <p>Basic Facility Health Card</p>
+                                                    </div>
+                                                <?php endif; ?>
                                                 <div>
                                                     <strong>Eligible Discount Categories</strong>
                                                     <p><?php echo $esc($catFull); ?></p>
@@ -363,11 +385,11 @@ $fmtDate = static function (?string $dt): string {
                                     <div class="as-meta-grid">
                                         <div class="as-meta-cell">
                                             <span>Registration Date</span>
-                                            <strong><?= $esc(paid_date($paymentDate ? $card['registration_date'] : null)) ?></strong>
+                                            <strong><?= $esc(paid_date(($paymentDate || $isDiagnostic) ? $card['registration_date'] : null)) ?></strong>
                                         </div>
                                         <div class="as-meta-cell">
                                             <span>Payment Date</span>
-                                            <strong><?php echo $esc($fmtDate($paymentDate)); ?></strong>
+                                            <strong><?php echo $isDiagnostic && !$paymentDate ? 'Free (&#8377;0)' : $esc($fmtDate($paymentDate)); ?></strong>
                                         </div>
                                         <div class="as-meta-cell">
                                             <span>Activation Date</span>
@@ -378,6 +400,17 @@ $fmtDate = static function (?string $dt): string {
                                             <strong><?php echo $esc($fmtDate($expDateStr)); ?></strong>
                                         </div>
                                     </div>
+
+                                    <?php if ($isDiagnostic): ?>
+                                        <div class="as-diagnostic-note" style="margin-top:12px;margin-bottom:0;">
+                                            <strong>Category:</strong> Basic Facility Health Card &bull;
+                                            <strong>Benefit:</strong> 10% Discount on Home Diagnosis Only (Card Fee: &#8377;0) &bull;
+                                            <strong>Waiting Period:</strong> 30 days &bull;
+                                            <strong>Validity:</strong> 6 months &bull;
+                                            <strong>Card Registration:</strong> 1 Dec 2026 |
+                                            <strong>Card Validity From:</strong> 1 Jan 2027 To 30 Jun 2027
+                                        </div>
+                                    <?php endif; ?>
 
                                     <?php if ($isUnpaid): ?>
                                         <div class="as-alert as-alert-info" style="margin-top:14px;margin-bottom:0;">
