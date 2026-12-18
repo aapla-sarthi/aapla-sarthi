@@ -148,14 +148,14 @@ $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
 
 $distSchema = new SchemaAdapter($pdo);
 
-// ---------------------------------------------------------------- Central Auth Integration (guarded)
+// ---------------------------------------------------------------- Central Auth & Notifications Integration (guarded)
 $centralAuth = DIST_PROJECT_ROOT . '/config/auth.php';
+$notifLib    = DIST_PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
 if (is_file($centralDb) && is_file($centralAuth) && filesize($centralAuth) > 0) {
     require_once $centralAuth;
-}
-$notifLib = DIST_PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
-if (is_file($notifLib)) {
-    require_once $notifLib;
+    if (is_file($notifLib) && filesize($notifLib) > 0) {
+        require_once $notifLib;
+    }
 }
 
 $isAdminArea = defined('DIST_ADMIN_AREA') && DIST_ADMIN_AREA === true;

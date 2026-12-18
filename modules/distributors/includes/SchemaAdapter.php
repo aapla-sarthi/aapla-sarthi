@@ -12,7 +12,6 @@ final class SchemaAdapter
         'users',
         'roles',
         'user_roles',
-        'password_resets',
         'distributors',
         'distributor_tokens',
         'vendors',
