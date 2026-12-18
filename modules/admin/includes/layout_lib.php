@@ -32,50 +32,125 @@ function shared_links(?array $set = null): array
     return $set === null ? $links : $links = $set;
 }
 
-/** The admin menu: [link from modules/admin/, key, label]. */
-function admin_nav_items(): array
+/**
+ * The admin menu in groups: group => [[link from modules/admin/, key, label, what the page is for], ...].
+ */
+function admin_nav_groups(): array
 {
     return [
-        ['index.php',         'dashboard',     'Dashboard'],
-        ['users.php',         'users',         'Users & Roles'],
-        ['registrations.php', 'registrations', 'Registrations'],
-        ['payments.php',      'payments',      'Payments'],
-        ['cards.php',         'cards',         'Cards'],
-        ['card_plans.php',    'card_plans',    'Card Plans'],
-        ['discounts.php',     'discounts',     'Discounts'],
-        ['commissions.php',   'commissions',   'Commissions'],
-        ['reports.php',       'reports',       'Reports & Export'],
-        ['partners.php',      'partners',      'Tie-ups / Partners'],
-        ['tie_up_requests.php', 'tie_up_requests', 'Tie-up Requests'],
-        ['../vendors/admin_vendors.php', 'vendor_approvals', 'Vendor Approvals'],
-        ['../distributors/admin/approvals.php', 'distributor_approvals', 'Distributor Approvals'],
-        ['categories.php',    'categories',    'Categories'],
-        ['banners.php',       'banners',       'Home Banners'],
-        ['ads.php',           'ads',           'Advertisements'],
-        ['gallery.php',       'gallery',       'Gallery'],
-        ['announcements.php', 'announcements', 'Announcements'],
-        ['faqs.php',          'faqs',          'FAQs'],
-        ['videos.php',        'videos',        'Videos'],
-        ['social.php',        'social',        'Social Media'],
-        ['settings.php',      'settings',      'Website Settings'],
-        ['notifications.php', 'notifications', 'Notifications'],
-        ['support.php',       'support',       'Support Requests'],
-        ['support_categories.php', 'support_categories', 'Support Categories'],
-        ['emails.php',        'emails',        'Email Templates'],
-        ['email_logs.php',    'email_logs',    'Email Delivery Logs'],
-        ['languages.php',     'languages',     'Languages'],
-        ['backup.php',        'backup',        'Database Backup'],
-        ['activity.php',      'activity',      'Activity Log'],
-        ['system_logs.php',   'system_logs',   'System Logs'],
+        '' => [
+            ['index.php', 'dashboard', 'Dashboard', 'What needs your attention today'],
+        ],
+        'Members & cards' => [
+            ['registrations.php', 'registrations', 'Registrations', 'Members, vendors and distributors who signed up'],
+            ['cards.php', 'cards', 'Cards', 'Every member card: check, suspend, dates'],
+            ['card_plans.php', 'card_plans', 'Card Plans', 'Add or change card plans, prices and benefits'],
+            ['users.php', 'users', 'Users & Roles', 'Login accounts and their roles'],
+        ],
+        'Money' => [
+            ['payments.php', 'payments', 'Payments', 'Card payments, refunds and revenue'],
+            ['discounts.php', 'discounts', 'Discounts', 'Check and verify discount entries'],
+            ['commissions.php', 'commissions', 'Commissions', 'Vendor and distributor earnings and payouts'],
+            ['reports.php', 'reports', 'Reports & Export', 'Download reports for Excel or PDF'],
+        ],
+        'Partners' => [
+            ['partners.php', 'partners', 'Partners (Tie-ups)', 'Hospitals and shops that give discounts'],
+            ['tie_up_requests.php', 'tie_up_requests', 'Partner Requests', 'People asking for a partner in their area'],
+            ['../vendors/admin_vendors.php', 'vendor_approvals', 'Vendor Approvals', 'Approve new vendors'],
+            ['../distributors/admin/approvals.php', 'distributor_approvals', 'Distributor Approvals', 'Approve new distributors'],
+            ['categories.php', 'categories', 'Categories', 'Partner types, like Hospitals or Salons'],
+        ],
+        'Website content' => [
+            ['banners.php', 'banners', 'Home Banners', 'Big pictures at the top of the home page'],
+            ['ads.php', 'ads', 'Advertisements', 'Ads on chosen pages'],
+            ['announcements.php', 'announcements', 'Announcements', 'Short notices with dates'],
+            ['gallery.php', 'gallery', 'Gallery', 'Photos for the website'],
+            ['videos.php', 'videos', 'Videos', 'Help and tutorial videos'],
+            ['faqs.php', 'faqs', 'FAQs', 'Questions and answers'],
+            ['social.php', 'social', 'Social Media', 'Links in the website footer'],
+            ['languages.php', 'languages', 'Languages', 'Website text in English, Marathi and Hindi'],
+            ['settings.php', 'settings', 'Website Settings', 'Name, logo, contact details, maintenance'],
+        ],
+        'Messages & support' => [
+            ['support.php', 'support', 'Support Requests', 'Help requests from members'],
+            ['notifications.php', 'notifications', 'Notifications', 'Send messages to users'],
+            ['emails.php', 'emails', 'Email Templates', 'Wording of automatic emails'],
+            ['email_logs.php', 'email_logs', 'Email Delivery', 'Which emails were sent or failed'],
+            ['support_categories.php', 'support_categories', 'Support Categories', 'Types of help request'],
+        ],
+        'System' => [
+            ['backup.php', 'backup', 'Database Backup', 'Back up and restore all data'],
+            ['activity.php', 'activity', 'Activity Log', 'Who changed what, and when'],
+            ['system_logs.php', 'system_logs', 'System Logs', 'Technical errors, for developers'],
+        ],
     ];
 }
 
-/** The menu links. $base is the path from the current page to modules/admin/. */
+/** The admin menu as one list: [link, key, label, description]. */
+function admin_nav_items(): array
+{
+    return array_merge(...array_values(admin_nav_groups()));
+}
+
+/**
+ * How many things wait for the admin, per menu key. Shown as a number in the menu and on the dashboard.
+ * A count whose table is missing is left out.
+ */
+function admin_attention_counts(?PDO $pdo): array
+{
+    static $counts = null;
+    if ($counts !== null || !$pdo) {
+        return $counts ?? [];
+    }
+    $q = [
+        'vendor_approvals'      => "SELECT COUNT(*) FROM vendors WHERE approval_status = 'pending'",
+        'distributor_approvals' => "SELECT COUNT(*) FROM distributors WHERE approval_status = 'pending'",
+        'partners'              => "SELECT COUNT(*) FROM service_providers WHERE approval_status = 'pending'",
+        'tie_up_requests'       => "SELECT COUNT(*) FROM tie_up_requests WHERE status = 'pending'",
+        'commissions'           => "SELECT COUNT(*) FROM commission_ledger WHERE status = 'pending'",
+        'support'               => "SELECT COUNT(*) FROM support_requests WHERE status IN ('pending', 'in_progress')",
+    ];
+    $counts = [];
+    foreach ($q as $key => $sql) {
+        try {
+            $counts[$key] = (int) $pdo->query($sql)->fetchColumn();
+        } catch (Throwable $e) {
+            // Table not imported yet: no count.
+        }
+    }
+    try {
+        require_once __DIR__ . '/discounts_lib.php';
+        $counts['discounts'] = (int) $pdo->query('SELECT COUNT(*) FROM ' . DISCOUNT_PURCHASES_SQL
+            . " WHERE d.overall_status = 'pending' AND d.match_state IN ('matched', 'mismatch')")->fetchColumn();
+    } catch (Throwable $e) {
+    }
+    try {
+        require_once __DIR__ . '/payments_lib.php';
+        $n = 0;
+        foreach (reconciliation_checks() as [, , $cond]) {
+            $n += (int) $pdo->query('SELECT COUNT(*) ' . PAYMENT_FROM . " WHERE {$cond}")->fetchColumn();
+        }
+        $counts['payments'] = $n + count($pdo->query(REGISTRATION_WITHOUT_PAYMENT_SQL)->fetchAll());
+    } catch (Throwable $e) {
+    }
+    return $counts;
+}
+
+/** The menu links, in groups. $base is the path from the current page to modules/admin/. */
 function admin_nav_links(string $active, string $base = ''): string
 {
+    $counts = admin_attention_counts($GLOBALS['pdo'] ?? null);
     $out = '';
-    foreach (admin_nav_items() as [$href, $key, $label]) {
-        $out .= '<a href="' . e($base . $href) . '"' . ($active === $key ? ' class="active" aria-current="page"' : '') . '>' . e($label) . "</a>\n";
+    foreach (admin_nav_groups() as $group => $items) {
+        if ($group !== '') {
+            $out .= '<div class="nav-group">' . e($group) . "</div>\n";
+        }
+        foreach ($items as [$href, $key, $label, $desc]) {
+            $n = $counts[$key] ?? 0;
+            $out .= '<a href="' . e($base . $href) . '" title="' . e($desc) . '"'
+                . ($active === $key ? ' class="active" aria-current="page"' : '') . '><span>' . e($label) . '</span>'
+                . ($n > 0 ? '<span class="nav-count" aria-label="' . $n . ' waiting">' . $n . '</span>' : '') . "</a>\n";
+        }
     }
     return $out;
 }
@@ -127,6 +202,9 @@ function admin_shell_start(string $pageTitle, string $active): void
     </nav>
     <div class="content">
       <h1 class="page-title"><?= e($pageTitle) ?></h1>
+      <?php foreach (admin_nav_items() as [, $key, , $desc]): if ($key === $active && $active !== 'dashboard'): ?>
+        <p class="page-purpose"><?= e($desc) ?></p>
+      <?php endif; endforeach; ?>
       <?php foreach (take_flashes() as $f): ?>
         <div class="alert alert-<?= e($f['type']) ?>" role="status"><?= e($f['msg']) ?></div>
       <?php endforeach; ?>
