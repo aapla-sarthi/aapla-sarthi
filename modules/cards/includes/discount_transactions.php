@@ -304,19 +304,26 @@ if (!function_exists('cards_handle_member_discount_action')) {
                 }
 
                 if ($action === 'confirm') {
+                    // Never bypass Team D's matching & Admin verification workflow by marking 'verified' directly.
+                    // Delegate to Team D's workflow if available, or transition to partner_confirmation_pending.
+                    $nextStatus = in_array('partner_confirmation_pending', ['partner_confirmation_pending', 'pending'], true)
+                        ? 'partner_confirmation_pending'
+                        : 'pending';
                     $set = ['status = ?'];
-                    $updParams = ['verified'];
-                    if (isset($colSet['verified_by'])) {
-                        $set[] = 'verified_by = ?';
-                        $updParams[] = $userId;
+                    $updParams = [$nextStatus];
+                    if (isset($colSet['member_confirmed'])) {
+                        $set[] = 'member_confirmed = 1';
                     }
-                    if (isset($colSet['verified_at'])) {
-                        $set[] = 'verified_at = NOW()';
+                    if (isset($colSet['member_confirmed_at'])) {
+                        $set[] = 'member_confirmed_at = NOW()';
                     }
                     $updParams[] = $txnId;
 
                     $pdo->prepare("UPDATE `{$table}` SET " . implode(', ', $set) . ' WHERE id = ?')->execute($updParams);
-                    return ['ok' => true, 'type' => 'success', 'message' => 'Discount transaction confirmed successfully.'];
+                    if (function_exists('log_audit')) {
+                        log_audit($pdo, 'member_discount_confirmed_pending_match', $table, $txnId, 'Member confirmed; awaiting partner/Admin match');
+                    }
+                    return ['ok' => true, 'type' => 'success', 'message' => 'Confirmation recorded. Transaction sent for partner matching & verification.'];
                 }
 
                 // Dispute action

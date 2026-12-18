@@ -312,6 +312,40 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
                 $sets[] = 'asp_code = ?';
                 $vals[] = $aspCode;
             }
+            if (empty($row['user_id'])) {
+                $aspEmail = !empty($row['email']) ? strtolower(trim((string) $row['email'])) : null;
+                $aspMobile = trim((string) ($row['contact_number'] ?? ''));
+                $existingUid = null;
+                if ($aspEmail !== null) {
+                    $uChk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+                    $uChk->execute([$aspEmail]);
+                    $existingUid = $uChk->fetchColumn() ?: null;
+                }
+                if (!$existingUid && $aspMobile !== '') {
+                    $uChk = $pdo->prepare('SELECT id FROM users WHERE mobile = ? LIMIT 1');
+                    $uChk->execute([$aspMobile]);
+                    $existingUid = $uChk->fetchColumn() ?: null;
+                }
+                if ($existingUid) {
+                    $aspUserId = (int) $existingUid;
+                    $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$aspUserId]);
+                } else {
+                    $tempHash = password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT);
+                    $pdo->prepare("INSERT INTO users (email, mobile, password_hash, status) VALUES (?, ?, ?, 'active')")
+                        ->execute([$aspEmail, $aspMobile !== '' ? $aspMobile : null, $tempHash]);
+                    $aspUserId = (int) $pdo->lastInsertId();
+                }
+                $rStmt = $pdo->prepare("SELECT id FROM roles WHERE name = 'asp' LIMIT 1");
+                $rStmt->execute();
+                $aspRoleId = (int) $rStmt->fetchColumn();
+                if ($aspRoleId > 0) {
+                    $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$aspUserId, $aspRoleId]);
+                }
+                $sets[] = 'user_id = ?';
+                $vals[] = $aspUserId;
+            } else {
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([(int) $row['user_id']]);
+            }
             $sets[] = "approval_status = 'approved'";
             $sets[] = "activation_status = 'active'";
             $sets[] = 'is_published = 1';
@@ -326,10 +360,16 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
             $sets[] = 'rejection_reason = ?';
             $vals[] = $cleanNote;
         } elseif ($action === 'reactivate') {
+            if (!empty($row['user_id'])) {
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([(int) $row['user_id']]);
+            }
             $sets[] = "approval_status = 'approved'";
             $sets[] = "activation_status = 'active'";
             $sets[] = 'is_published = 1';
         } elseif ($action === 'suspend') {
+            if (!empty($row['user_id'])) {
+                $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = ?")->execute([(int) $row['user_id']]);
+            }
             $sets[] = "activation_status = 'blocked'";
             $sets[] = 'is_published = 0';
         }
