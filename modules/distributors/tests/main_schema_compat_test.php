@@ -151,10 +151,26 @@ $hasDistRole = (int) $pdo->query(
 )->fetchColumn();
 mt_assert($hasDistRole === 1, 'Assigns distributor role in user_roles on approval');
 
-// Activate user password manually to simulate activated distributor (distributor_tokens absent in main schema)
-dist_update_user_password($pdo, (int) $distUser['id'], password_hash('DistSecret!1', PASSWORD_DEFAULT), 'active', $distSchema);
+// Activate via central password_resets token issued on approval + verify single-use + role guard
+mt_assert(
+    !empty($app1['activation_token']),
+    'dist_admin_approve issues single-use activation token via central password_resets'
+);
+$actRes = dist_consume_token_and_set_password($pdo, (string) $app1['activation_token'], 'DistSecret!1', $distSchema);
+$replayActRes = dist_consume_token_and_set_password($pdo, (string) $app1['activation_token'], 'DistSecret!9', $distSchema);
+$adminTok = dist_issue_user_token($pdo, $adminId, 0, 'password_reset', 3600, $distSchema);
+$nonDistAct = $adminTok !== null
+    ? dist_consume_token_and_set_password($pdo, $adminTok, 'AdminHack!9', $distSchema)
+    : ['success' => false];
 $activeDist = dist_find_active_distributor_by_user_id($pdo, (int) $distUser['id'], $distSchema);
-mt_assert($activeDist !== null && $activeDist['distributor_code'] === 'DIS0001', 'Active distributor lookup succeeds after activation');
+mt_assert(
+    $actRes['success'] === true
+    && $replayActRes['success'] === false
+    && $nonDistAct['success'] === false
+    && $activeDist !== null
+    && $activeDist['distributor_code'] === 'DIS0001',
+    'Central password_resets activation sets password, rejects replay & non-distributor tokens'
+);
 
 // 3. Suspend maps to users.status='blocked' cleanly; Reactivate restores 'active'; Reject updates dist #2
 $stSusp = dist_admin_transition($pdo, (int) $reg1['id'], 'suspend', $adminId, 'Audit hold', $distSchema);
@@ -449,6 +465,46 @@ if ($savedDocAbs !== '' && is_file($savedDocAbs)) {
 if (is_file($privateDir . '/kyc_' . (int) $reg1['id'] . '.json')) {
     @unlink($privateDir . '/kyc_' . (int) $reg1['id'] . '.json');
 }
+
+// 12. Team B card_payments ledger join fallback + central email_logs + Admin videos integration
+$pdo->prepare(
+    "INSERT INTO commission_ledger
+     (recipient_type, vendor_id, distributor_id, source_type, source_payment_id, commission_percent, commissionable_amount, commission_amount, status, payment_status, calculation_date, paid_amount, pending_amount, commission_key)
+     VALUES ('distributor', NULL, ?, 'payment', ?, 10.00, 500.00, 50.00, 'pending', 'pending', NOW(), 0.00, 50.00, ?)"
+)->execute([(int) $reg3['id'], $pay2Id, 'distributor:' . (int) $reg3['id'] . ':payment:' . $pay2Id]);
+$teamBLedger = dist_ledger_rows($pdo, (int) $reg3['id'], $range, $distSchema, 10, 0, '');
+mt_assert(
+    count($teamBLedger['rows']) === 1
+    && $teamBLedger['rows'][0]['member_id'] === 'MEM-C2'
+    && $teamBLedger['rows'][0]['member_name'] === 'Second Central Member',
+    'dist_ledger_rows resolves member_name & member_code via payments.member_id when cl.member_id is NULL (Team B compat)'
+);
+
+$emailLogCount = (int) $pdo->query(
+    "SELECT COUNT(*) FROM email_logs WHERE email_type IN ('distributor_application', 'application_approved', 'application_rejected', 'vendor_application')"
+)->fetchColumn();
+mt_assert($emailLogCount >= 4, 'Central email_logs captures templated distributor notifications');
+
+$pdo->prepare(
+    "INSERT INTO videos (title, description, video_url, category, display_order, is_active)
+     VALUES ('Admin Published Dist Guide', 'Live walkthrough from Admin Videos', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'Distributor Tutorials', 1, 1)"
+)->execute();
+$dynCatalog = dist_tutorial_catalog($pdo, $distSchema);
+$dynMatches = array_values(array_filter(
+    $dynCatalog,
+    static fn (array $item, string $k): bool => str_starts_with($k, 'db_video_') && $item['category'] === 'distributor',
+    ARRAY_FILTER_USE_BOTH
+));
+$dummyLeaked = array_filter(
+    $dynCatalog,
+    static fn (array $item): bool => str_contains((string) ($item['langs']['en']['video_url'] ?? ''), 'watch?v=example')
+);
+mt_assert(
+    count($dynMatches) === 1
+    && $dynMatches[0]['langs']['en']['title'] === 'Admin Published Dist Guide'
+    && count($dummyLeaked) === 0,
+    'Tutorials catalog merges active Admin videos dynamically and filters placeholder seed links'
+);
 
 ob_end_flush();
 echo "\nCentral Main Schema Compatibility Results: {$passed} passed, {$failed} failed.\n";
