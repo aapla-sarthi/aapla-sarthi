@@ -13,7 +13,9 @@ $basePath = isset($basePath) ? (string) $basePath : as_base_path();
 if ($basePath !== '' && substr($basePath, -1) !== '/') {
     $basePath .= '/';
 }
-$L = isset($asLinks) && is_array($asLinks) ? $asLinks : [];
+$L = isset($asLinks) && is_array($asLinks)
+    ? $asLinks
+    : (isset($GLOBALS['asLinks']) && is_array($GLOBALS['asLinks']) ? $GLOBALS['asLinks'] : []);
 $link = static function (string $key) use ($L, $basePath): string {
     return $L[$key] ?? ($basePath . 'modules/home/index.php');
 };

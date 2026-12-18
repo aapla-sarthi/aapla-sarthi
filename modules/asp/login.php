@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $res = attempt_login($identifier, $password, 'asp');
         if (!empty($res['success'])) {
             $pdo = get_db_connection();
-            $uid = (int) ($res['user']['id'] ?? 0);
+            $uid = (int) ($res['user']['id'] ?? current_user_id() ?? 0);
             $spStmt = $pdo->prepare(
                 "SELECT id, approval_status, activation_status
                    FROM service_providers

@@ -21,8 +21,8 @@ function paid_next_start(string $expiry, string $renewed): string
 
 function paid_schedule(string $registered, array $renewals = []): array
 {
-    // Immediate activation on verified payment date for 365-day validity.
-    $activationDay = (new DateTimeImmutable($registered))->format('Y-m-d');
+    // Activation Date = Registration Date + 30 Days; Expiry Date = Activation Date + 1 Year - 1 Day.
+    $activationDay = (new DateTimeImmutable($registered))->modify('+30 days')->format('Y-m-d');
     $from = $activationDay;
     $expiry = paid_end($activationDay);
     foreach ($renewals as $renewed) {

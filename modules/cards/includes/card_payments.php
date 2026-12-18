@@ -177,15 +177,20 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
     }
 
     $dates = paid_schedule($registered);
+    $initialStatus = paid_state([
+        'payment_date'    => $registered,
+        'activation_date' => $dates['activation'],
+        'expiry_date'     => $dates['expiry'],
+    ]);
 
     $setCols = [
-        "status='active'",
+        'status=?',
         'payment_date=?',
         'registration_date=?',
         'activation_date=?',
         'expiry_date=?',
     ];
-    $setParams = [$registered, $registered, $dates['activation'], $dates['expiry']];
+    $setParams = [$initialStatus, $registered, $registered, $dates['activation'], $dates['expiry']];
 
     if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_cards', 'issue_date')) {
         $setCols[] = 'issue_date=?';

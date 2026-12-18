@@ -102,6 +102,8 @@ $requests = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $categories = $pdo->query('SELECT * FROM support_categories ORDER BY display_order ASC, id ASC')->fetchAll(PDO::FETCH_ASSOC);
 
+$pageTitle = 'Support Requests';
+$active = 'support';
 require __DIR__ . '/includes/layout_top.php';
 ?>
 <h1>Support Requests &amp; Categories</h1>

@@ -107,18 +107,18 @@ foreach ([1=>5000,2=>29900] as $id=>$amount) {
     $credits = cards_query($db, "SELECT recipient_type,pending_amount FROM commission_ledger l
         JOIN payments p ON p.id=l.source_payment_id WHERE p.registration_id=? AND l.payment_status='pending'
         ORDER BY recipient_type", [$id])->fetchAll(PDO::FETCH_KEY_PAIR);
-    check(count($credits)===2 && $credits['vendor']===($id===1?'10.00':'59.80')
-        && $credits['distributor']===($id===1?'5.00':'29.90'), "correct outstanding credits for registration $id");
+    check(count($credits)===1 && $credits['vendor']===($id===1?'10.00':'59.80')
+        && !isset($credits['distributor']), "correct non-stacked vendor credit for registration $id");
     check($get("SELECT COUNT(*) FROM payments WHERE registration_id=? AND verification_status='verified'", [$id])===1,
         'signed checkout and repeated capture reconcile');
-    check((bool)$get("SELECT status='active' AND registration_date=payment_date AND activation_date=DATE(payment_date)
+    check((bool)$get("SELECT status='inactive' AND registration_date=payment_date AND activation_date=DATE(payment_date+INTERVAL 30 DAY)
         AND expiry_date=DATE(activation_date+INTERVAL 1 YEAR-INTERVAL 1 DAY) FROM member_cards WHERE id=?", [$id]), "activation and expiry $id");
     check((bool)$get("SELECT status='successful' FROM member_registrations WHERE id=?", [$id]), 'registration paid');
 }
 check($get("SELECT GROUP_CONCAT(commission_amount ORDER BY commission_amount) FROM commission_ledger")
-    === '5.00,10.00,29.90,59.80','exact commission amounts with no duplicates');
+    === '10.00,59.80','exact non-stacked vendor commission amounts with no duplicates');
 cards_refresh_status($db,1);
-check($get("SELECT COUNT(*) FROM member_cards WHERE status='active'") === 2,'immediate activation');
+check($get("SELECT COUNT(*) FROM member_cards WHERE status='inactive'") === 2,'upcoming activation before +30 days');
 cards_query($db, "UPDATE member_cards SET activation_date=NOW()-INTERVAL 1 DAY");
 cards_refresh_status($db);
 check($get("SELECT COUNT(*) FROM member_cards WHERE status='active'") === 2,'automatic activation');
@@ -140,7 +140,7 @@ foreach ([1=>30,2=>-5] as $id=>$days) {
     check((bool)$get("SELECT status='active' AND expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR-INTERVAL 1 DAY
         FROM member_cards WHERE id=?", [$offset,$id]),"renewal from offset $days");
 }
-check($get("SELECT COUNT(*) FROM commission_ledger") === 4, 'no renewal commission');
+check($get("SELECT COUNT(*) FROM commission_ledger") === 2, 'no renewal commission');
 check($get("SELECT COUNT(*) FROM card_renewals WHERE renewal_status='successful'") === 2,'exactly two renewals');
 check($get("SELECT COUNT(*) FROM payments WHERE verification_status='verified'") === 4,'four verified payments');
 cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(2,'test','active')");
@@ -161,7 +161,7 @@ try {
 }
 $remote['id'] = 'pay_3';
 cards_settle($db,$remote,$order,'pay_3');
-check($get('SELECT COUNT(*) FROM commission_ledger')===4,'no commission for self registration without referrals');
+check($get('SELECT COUNT(*) FROM commission_ledger')===2,'no commission for self registration without referrals');
 
 foreach ([4 => 'vendor', 5 => 'distributor'] as $id => $role) {
     cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(?,'test','active')", [$id]);
@@ -194,11 +194,11 @@ check(!$get("SELECT COUNT(*) FROM member_cards c JOIN member_registrations r ON 
 
 require_once __DIR__.'/../migrate_paid_dates.php';
 $sample = paid_schedule('2026-12-15 12:15:12');
-check($sample['activation']==='2026-12-15 00:00:00' && $sample['expiry']==='2027-12-14','inclusive example');
+check($sample['activation']==='2027-01-14 00:00:00' && $sample['expiry']==='2028-01-13','inclusive example');
 check(paid_end('2028-02-29')==='2029-02-27','leap anniversary clamped before subtraction');
 $dates = ['activation_date'=>$sample['activation'],'expiry_date'=>$sample['expiry'],'payment_date'=>'2026-12-15'];
-check(paid_period($dates)==='15-12-2026 – 14-12-2027','card validity display');
-foreach (['2026-12-14'=>'inactive','2026-12-15'=>'active','2027-12-14'=>'active','2027-12-15'=>'expired'] as $on=>$expected) {
+check(paid_period($dates)==='14-01-2027 – 13-01-2028','card validity display');
+foreach (['2027-01-13'=>'inactive','2027-01-14'=>'active','2028-01-13'=>'active','2028-01-14'=>'expired'] as $on=>$expected) {
     check(paid_state($dates,$on)===$expected,"boundary $on");
 }
 $log = static function(string $message): void {};

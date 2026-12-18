@@ -76,10 +76,13 @@ final class CommissionService
         }
         try {
             $pStmt = $pdo->prepare(
-                "SELECT p.*, mr.member_id AS reg_member_id, mr.vendor_id, mr.distributor_id,
+                "SELECT p.*, mr.member_id AS reg_member_id,
+                        COALESCE(mr.vendor_id, m.vendor_id) AS vendor_id,
+                        COALESCE(mr.distributor_id, m.distributor_id) AS distributor_id,
                         mr.registration_type, mr.amount AS reg_amount
                    FROM payments p
                    INNER JOIN member_registrations mr ON mr.id = p.registration_id
+                   INNER JOIN members m ON m.id = mr.member_id
                   WHERE p.id = ?
                   FOR UPDATE"
             );
@@ -205,11 +208,10 @@ final class CommissionService
         }
         $stmt = $pdo->prepare(
             "UPDATE commission_ledger
-                SET status = ?, payment_status = 'cancelled', pending_amount = 0.00,
-                    notes = CONCAT(COALESCE(notes, ''), IF(COALESCE(notes, '') = '', '', ' | '), ?)
+                SET status = ?, payment_status = 'cancelled', pending_amount = 0.00
               WHERE id = ?"
         );
-        $stmt->execute([$targetStatus, $reason, $ledgerId]);
+        $stmt->execute([$targetStatus, $ledgerId]);
 
         if ($adminUserId !== null) {
             $pdo->prepare(

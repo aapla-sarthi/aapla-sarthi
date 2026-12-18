@@ -750,6 +750,29 @@ function dist_eligible_payment_sql_conditions(SchemaAdapter $schema, string $pay
     if ($mrAlias !== null && $schema->hasColumn('member_registrations', 'registration_type')) {
         $conds[] = "LOWER(COALESCE({$mrAlias}.registration_type, 'self')) <> 'renewal'";
     }
+    if ($schema->hasColumn('payments', 'gateway')) {
+        $conds[] = "LOWER(COALESCE({$payAlias}.gateway, '')) NOT LIKE '%renewal%'";
+    }
+    if (
+        $schema->hasTable('card_renewals')
+        && $schema->hasColumn('card_renewals', 'registration_id')
+        && $schema->hasColumn('payments', 'registration_id')
+    ) {
+        // Exclude renewal registrations or subsequent payments on a renewed registration,
+        // while preserving the original first verified registration payment.
+        $conds[] = "NOT (
+            EXISTS (SELECT 1 FROM card_renewals cr WHERE cr.registration_id = {$payAlias}.registration_id)
+            AND (
+                NOT EXISTS (SELECT 1 FROM member_cards mc WHERE mc.registration_id = {$payAlias}.registration_id)
+                OR {$payAlias}.id > (
+                    SELECT MIN(p_orig.id) FROM payments p_orig
+                     WHERE p_orig.registration_id = {$payAlias}.registration_id
+                       AND p_orig.status = 'successful'
+                       AND p_orig.verification_status = 'verified'
+                )
+            )
+        )";
+    }
 
     return $conds;
 }
@@ -1342,6 +1365,29 @@ function dist_admin_record_commission_for_payment(
                     $payment['is_renewal'] = 1;
                 }
             }
+        }
+
+        if (
+            $regId !== null
+            && $schema->hasTable('card_renewals')
+            && $schema->hasColumn('card_renewals', 'registration_id')
+        ) {
+            $renStmt = $pdo->prepare('SELECT id FROM card_renewals WHERE registration_id = ? LIMIT 1');
+            $renStmt->execute([$regId]);
+            if ($renStmt->fetch()) {
+                $cardStmt = $pdo->prepare('SELECT id FROM member_cards WHERE registration_id = ? LIMIT 1');
+                $cardStmt->execute([$regId]);
+                $isCardReg = (bool) $cardStmt->fetchColumn();
+                $minStmt = $pdo->prepare("SELECT MIN(id) FROM payments WHERE registration_id = ? AND status = 'successful' AND verification_status = 'verified'");
+                $minStmt->execute([$regId]);
+                $firstPayId = (int) $minStmt->fetchColumn();
+                if (!$isCardReg || ($firstPayId > 0 && $paymentId > $firstPayId)) {
+                    $payment['is_renewal'] = 1;
+                }
+            }
+        }
+        if (str_contains(strtolower((string) ($payment['gateway'] ?? '')), 'renewal')) {
+            $payment['is_renewal'] = 1;
         }
 
         $regType = strtolower(trim((string) ($payment['registration_type'] ?? 'member_registration')));

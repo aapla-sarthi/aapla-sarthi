@@ -28,7 +28,7 @@ final class ReferralTracker
         if ($rawCode === '' || $pdo === null) {
             return self::current();
         }
-        if (!preg_match('/^[A-Z]{2,6}-?[A-Z0-9]{2,20}$/', $rawCode)) {
+        if (!preg_match('/^[A-Z]{2,6}[_-]?[A-Z0-9_-]{2,24}$/', $rawCode)) {
             return self::current();
         }
 

@@ -88,7 +88,7 @@ mt_assert(
     'Reads users.status ENUM values from information_schema'
 );
 mt_assert(
-    $distSchema->enumValues('commission_ledger', 'status') === ['pending', 'approved', 'paid', 'cancelled'],
+    $distSchema->enumValues('commission_ledger', 'status') === ['pending', 'approved', 'paid', 'cancelled', 'reversed'],
     'Reads central commission_ledger.status ENUM values'
 );
 

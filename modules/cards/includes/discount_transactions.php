@@ -19,9 +19,8 @@ if (!function_exists('cards_discount_table_info')) {
     {
         foreach (['discount_transactions', 'member_discount_transactions'] as $candidate) {
             try {
-                $stmt = $pdo->prepare('SHOW TABLES LIKE :tbl');
-                $stmt->execute([':tbl' => $candidate]);
-                if ($stmt->fetchColumn() === false) {
+                $stmt = $pdo->query('SHOW TABLES LIKE ' . $pdo->quote($candidate));
+                if (!$stmt || $stmt->fetchColumn() === false) {
                     continue;
                 }
                 $colsStmt = $pdo->query("SHOW COLUMNS FROM `{$candidate}`");
@@ -306,7 +305,9 @@ if (!function_exists('cards_handle_member_discount_action')) {
                 if ($action === 'confirm') {
                     // Never bypass Team D's matching & Admin verification workflow by marking 'verified' directly.
                     // Delegate to Team D's workflow if available, or transition to partner_confirmation_pending.
-                    $nextStatus = in_array('partner_confirmation_pending', ['partner_confirmation_pending', 'pending'], true)
+                    $statusCol = $pdo->query("SHOW COLUMNS FROM `{$table}` LIKE 'status'")->fetch(PDO::FETCH_ASSOC);
+                    $statusType = (string) ($statusCol['Type'] ?? '');
+                    $nextStatus = str_contains($statusType, "'partner_confirmation_pending'")
                         ? 'partner_confirmation_pending'
                         : 'pending';
                     $set = ['status = ?'];

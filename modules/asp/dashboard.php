@@ -16,10 +16,9 @@ $uid = (int) current_user_id();
 $pdo = get_db_connection();
 
 $stmt = $pdo->prepare(
-    "SELECT sp.*, bc.name AS category_name, bsc.name AS subcategory_name
+    "SELECT sp.*, bc.name AS category_name
        FROM service_providers sp
        LEFT JOIN business_categories bc ON bc.id = sp.category_id
-       LEFT JOIN business_subcategories bsc ON bsc.id = sp.subcategory_id
       WHERE sp.user_id = ? LIMIT 1"
 );
 $stmt->execute([$uid]);
@@ -66,7 +65,7 @@ require_once __DIR__ . '/../../includes/header.php';
       <h2 style="margin:0 0 .75rem;color:#173A8A;font-size:1.1rem">Business Profile &amp; Tie-Up Status</h2>
       <p style="margin:.25rem 0"><strong>Contact Person:</strong> <?php echo as_e((string) $asp['contact_person']); ?> (<?php echo as_e((string) $asp['contact_number']); ?>)</p>
       <p style="margin:.25rem 0"><strong>Address:</strong> <?php echo as_e((string) $asp['address']); ?>, Pincode <?php echo as_e((string) $asp['pincode']); ?></p>
-      <p style="margin:.25rem 0"><strong>Approved Discount:</strong> <?php echo as_e((string) ($asp['discount_text'] ?: ($asp['discount_percent'] . '%'))); ?></p>
+      <p style="margin:.25rem 0"><strong>Approved Discount:</strong> <?php echo as_e((string) (($asp['discount_text'] ?? null) ?: (($asp['discount_percent'] ?? '0') . '%'))); ?></p>
     </div>
   </div>
 </section>

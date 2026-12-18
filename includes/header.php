@@ -121,6 +121,7 @@ $asLinks = [
         : $basePath . 'modules/asp/admin/login.php',
     'register'     => $basePath . 'modules/home/index.php#cards',
 ];
+$GLOBALS['asLinks'] = $asLinks;
 
 /*
  * Header Login dropdown (Shubham). Each role has its own login page.

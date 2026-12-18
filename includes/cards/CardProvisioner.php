@@ -62,18 +62,22 @@ final class CardProvisioner
             $registrationId,
         ]);
 
+        $verificationToken = bin2hex(random_bytes(32));
+
         $pdo->prepare(
             "INSERT INTO member_cards
-                (registration_id, member_id, card_number, card_type, issue_date,
-                 activation_date, expiry_date, status, generation_status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')"
+                (registration_id, member_id, card_number, card_type, verification_token,
+                 registration_date, payment_date, activation_date, expiry_date, status, generation_status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')"
         )->execute([
             $registrationId,
             (int) $reg['member_id'],
             $cardNumber,
             (string) $reg['card_type'],
-            $regDt->format('Y-m-d'),
-            $actDt->format('Y-m-d'),
+            $verificationToken,
+            $regDt->format('Y-m-d H:i:s'),
+            $regDt->format('Y-m-d H:i:s'),
+            $actDt->format('Y-m-d H:i:s'),
             $expDt->format('Y-m-d'),
             $cardStatus,
         ]);

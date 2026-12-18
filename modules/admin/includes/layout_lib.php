@@ -45,6 +45,7 @@ function admin_shell_start(string $pageTitle, string $active): void
         ['discounts.php',     'discounts',     'Discounts'],
         ['commissions.php',   'commissions',   'Commissions'],
         ['reports.php',       'reports',       'Reports & Export'],
+        ['support.php',       'support',       'Support Requests'],
         ['partners.php',      'partners',      'Tie-ups / Partners'],
         ['tie_up_requests.php', 'tie_up_requests', 'Tie-up Requests'],
         ['categories.php',    'categories',    'Categories'],
