@@ -70,6 +70,7 @@ final readonly class DiscountReferences
     {
         return self::acceptsShortReference($value, self::PURCHASE_PREFIX)
             || preg_match('/\A[1-3][0-9]{5}\z/', $value) === 1
+            || preg_match('/\APUR-[0-9]{8}-[0-9A-F]{8}\z/', $value) === 1
             || self::acceptsLegacyReference($value, $this->purchasePrefixes);
     }
 
@@ -77,6 +78,7 @@ final readonly class DiscountReferences
     {
         return self::acceptsShortReference($value, self::SUBMISSION_PREFIX)
             || preg_match('/\A[4-9][0-9]{5}\z/', $value) === 1
+            || preg_match('/\ADSC-[0-9]{8}-[0-9A-F]{8}\z/', $value) === 1
             || self::acceptsLegacyReference($value, $this->submissionPrefixes);
     }
 

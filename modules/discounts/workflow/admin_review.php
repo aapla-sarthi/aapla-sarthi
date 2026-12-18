@@ -162,7 +162,7 @@ function discount_reminder_rows(PDO $pdo, array $purchase, array $record, ?array
 /** Shared repeatable, read-only snapshot. Do not retain a connection lock for the displayed page. */
 function discount_admin_data(PDO $pdo, int $page, string $reference, bool $reminders,
     ?DiscountStorageEvidence $evidence, ?array $policy = null, bool $dashboard = false,
-    ?DiscountAdminWriteEvidence $writer = null): array
+    ?DiscountAdminWriteEvidence $writer = null, ?array $report = null): array
 {
     if ($page < 1 || $page > 999999 || $pdo->inTransaction() ||
         $pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION ||
@@ -175,6 +175,13 @@ function discount_admin_data(PDO $pdo, int $page, string $reference, bool $remin
             throw new SubmissionRejected('FORBIDDEN');
         }
         $filters = $reference === '' ? [] : ['purchase_reference' => $reference];
+        if ($report !== null) {
+            $result = discount_admin_report($pdo, $page, $filters, $report, $evidence);
+            if (!$pdo->commit()) {
+                throw new RuntimeException('Report snapshot unavailable.');
+            }
+            return $result;
+        }
         $list = list_admin_discount_purchases($pdo, 25, ($page - 1) * 25, $filters);
         $records = $notifications = $history = [];
         foreach ($list['items'] as $purchase) {
@@ -189,7 +196,7 @@ function discount_admin_data(PDO $pdo, int $page, string $reference, bool $remin
                 }
                 $purchase = $review + $purchase;
             }
-            $purchase['reconciliation_required'] = $evidence?->reconciliationRequired($pdo, $purchase['purchase_id']);
+            $purchase['reconciliation_required'] = discount_reconciliation_for_review($pdo, $evidence, $purchase['purchase_id']);
             $record = discount_admin_record($purchase);
             if ($reference !== '' && $evidence !== null && $writer !== null) {
                 $record['review_revision'] = discount_admin_revision($purchase, $writer->reviewVersion($pdo, $purchase['purchase_id']));
@@ -220,6 +227,64 @@ function discount_admin_data(PDO $pdo, int $page, string $reference, bool $remin
             $pdo->rollBack();
         }
         throw $error;
+    }
+}
+
+/** Apply report filters in the same snapshot as totals and page rows, with bounded batches. */
+function discount_admin_report(PDO $pdo, int $page, array $filters, array $report, ?DiscountStorageEvidence $evidence): array
+{
+    if ($report['date'] !== '') {
+        $filters += ['from_date'=>$report['date'], 'to_date'=>$report['date']];
+    }
+    $count = $bill = $discount = $verified = 0;
+    $financialReportingAvailable = $evidence !== null;
+    $offset = ($page - 1) * 25;
+    $records = [];
+    $after = null;
+    do {
+        $batch = list_admin_discount_purchases($pdo, 100, 0, $filters, $after);
+        foreach ($batch['items'] as $purchase) {
+            if (isset($filters['purchase_reference']) && $purchase['purchase_reference'] !== $filters['purchase_reference']) {
+                continue;
+            }
+            $purchase['reconciliation_required'] = discount_reconciliation_for_review($pdo, $evidence, $purchase['purchase_id']);
+            $record = discount_admin_record($purchase);
+            if ($report['status'] !== 'all' && strtolower($record['review']) !== $report['status']) {
+                continue;
+            }
+            if ($report['q'] !== '' && !array_filter(
+                [$record['ref'], $record['member'], $record['asp']],
+                static fn(string $value): bool => stripos($value, $report['q']) !== false
+            )) {
+                continue;
+            }
+            if ($count >= $offset && count($records) < 25) {
+                $records[] = $record;
+            }
+            $count++;
+            if ($record['review'] === 'Verified' && $record['clearance'] === null) {
+                $financialReportingAvailable = false;
+            }
+            if ($record['review'] === 'Verified' && $record['clearance'] === false) {
+                $verified++;
+                $bill = discount_report_add($bill, $record['member_entry']['bill']);
+                $discount = discount_report_add($discount, $record['member_entry']['discount']);
+            }
+        }
+        $after = end($batch['items']);
+    } while ($after && $batch['has_more']);
+
+    $summary = discount_report_summary($count, $verified, $bill, $discount);
+    $summary['financial_reporting_available'] = $financialReportingAvailable;
+    return [$records, $count > $offset + 25, [], [], null, $summary];
+}
+
+function discount_reconciliation_for_review(PDO $pdo, ?DiscountStorageEvidence $evidence, string $purchaseId): ?bool
+{
+    try {
+        return $evidence?->reconciliationRequired($pdo, $purchaseId);
+    } catch (DiscountReconciliationUnrecorded) {
+        return null;
     }
 }
 
@@ -260,11 +325,25 @@ function discount_report_totals(array $rows): array
     foreach ($rows as $row) {
         if ($row['status'] === 'Verified') {
             $verified++;
-            $bill += (int) str_replace('.', '', discount_decimal($row['bill']));
-            $discount += (int) str_replace('.', '', discount_decimal($row['discount']));
+            $bill = discount_report_add($bill, $row['bill']);
+            $discount = discount_report_add($discount, $row['discount']);
         }
     }
+    return discount_report_summary(count($rows), $verified, $bill, $discount);
+}
+
+function discount_report_add(int $subtotal, string $decimal): int
+{
+    $amount = (int) str_replace('.', '', discount_decimal($decimal));
+    if ($amount > PHP_INT_MAX - $subtotal) {
+        throw new RuntimeException('Report total exceeds supported capacity.');
+    }
+    return $subtotal + $amount;
+}
+
+function discount_report_summary(int $count, int $verified, int $bill, int $discount): array
+{
     $format = static fn(int $amount): string => intdiv($amount,100) . '.' . str_pad((string) ($amount%100),2,'0',STR_PAD_LEFT);
-    return ['purchases'=>count($rows), 'verified_count'=>$verified,
+    return ['purchases'=>$count, 'verified_count'=>$verified,
         'bill_total'=>$format($bill), 'discount_total'=>$format($discount)];
 }

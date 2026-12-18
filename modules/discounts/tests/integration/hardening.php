@@ -198,7 +198,8 @@ try {
                 "$first first, $role sees completed progress and own receipt");
             check_hardening($history['summary']['bill_total'] === '0.00', "$first first, $role excludes unverified pairs");
         }
-        $db->entries[11]['status'] = $db->entries[12]['status'] = 'verified';
+        $db->verifiedEntry(11);
+        $db->verifiedEntry(12);
         $totals = hardening_history($db,$first)['summary'];
         check_hardening($totals === ['purchases'=>2,'verified_count'=>1,'bill_total'=>'100.00',
             'discount_total'=>'10.00','payable_total'=>'90.00'], "$first matching verified pair counts once across purchases");

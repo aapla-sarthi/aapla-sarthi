@@ -26,6 +26,20 @@ try {
     if (!$page || !is_string($reference) || ($reference !== '' && !D\discount_storage_reference($reference))) {
         throw new InvalidArgumentException();
     }
+    $reportFilters = null;
+    if (!empty($loadReport)) {
+        $query = $_GET['q'] ?? '';
+        $date = $_GET['date'] ?? '';
+        $status = $_GET['status'] ?? 'all';
+        $group = $_GET['group'] ?? 'all';
+        if (!is_string($query) || strlen($query) > 120 || preg_match('/\A[^\x00-\x1f\x7f]*\z/u', $query) !== 1
+            || !is_string($date) || ($date !== '' && !D\discount_list_date($date))
+            || !in_array($status, ['all','verified','held','pending','rejected','incomplete','disputed'], true)
+            || !in_array($group, ['all','member','asp','date'], true)) {
+            throw new InvalidArgumentException();
+        }
+        $reportFilters = ['q'=>trim($query), 'date'=>$date, 'status'=>$status, 'group'=>$group];
+    }
     $reviewWriter = !empty($loadReviewActions) ? D\approved_discount_admin_write_evidence() : null;
     $reviewStorage = D\approved_discount_dependencies()->evidence;
     $reminderRules = null;
@@ -34,11 +48,14 @@ try {
         $reminderRules = D\approved_discount_notification_worker()?->reminderPreviewRules();
     }
     $pdo = get_db_connection();
-    [$records, $hasMore, $notifications, $reminderHistory, $counts] = D\discount_admin_data(
+    $result = D\discount_admin_data(
         $pdo, $page, $reference, $loadReminders ?? false, $reviewStorage, $reminderRules,
         dashboard: $dashboard,
-        writer: $reviewWriter
+        writer: $reviewWriter,
+        report: $reportFilters
     );
+    [$records, $hasMore, $notifications, $reminderHistory, $counts] = $result;
+    $reportSummary = $result[5] ?? null;
 } catch (D\SubmissionRejected) {
     http_response_code(403);
     exit('Administrator access required.');
@@ -60,12 +77,15 @@ function money(string|int|null $value): string
     return D\History\displayMoney($value);
 }
 
-function discount_page_controls(int $page, bool $more, string $reference, int $count): void
+function discount_page_controls(int $page, bool $more, string $reference, int $count, ?array $filters = null): void
 {
-    $url = static fn(int $number): string => '?' . http_build_query(['page'=>$number,'reference'=>$reference]);
+    $url = static fn(int $number): string => '?' . http_build_query(['page'=>$number,'reference'=>$reference] + ($filters ?? []));
     ?>
     <section style="margin:1rem 0;overflow-wrap:anywhere" aria-label="Purchase navigation">
         <form method="get" style="display:flex;gap:.65rem;flex-wrap:wrap;align-items:center">
+            <?php foreach ($filters ?? [] as $name => $value): ?>
+                <input type="hidden" name="<?= h($name) ?>" value="<?= h($value) ?>">
+            <?php endforeach; ?>
             <label>Exact purchase reference
                 <input name="reference" maxlength="100" value="<?= h($reference) ?>" style="max-width:100%;padding:.5rem">
             </label>
@@ -75,7 +95,7 @@ function discount_page_controls(int $page, bool $more, string $reference, int $c
             <?php if ($more): ?><a href="<?= h($url($page+1)) ?>">Next</a><?php endif; ?>
         </form>
         <p style="margin-top:.65rem">Page <?= $page ?> · <?= $count ?> purchases. Search above across all records.
-            Filters below apply to this page.</p>
+            <?= $filters === null ? 'Filters below apply to this page.' : 'Report filters apply across all pages.' ?></p>
         <?php if (!$count): ?><p role="status">No purchases found on this page.</p><?php endif; ?>
     </section>
     <?php

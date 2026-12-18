@@ -24,9 +24,8 @@ catch(Throwable $e){http_response_code(503);error_log('[Discount history] '.get_
 $css=app_url('modules/discounts/history/history.css');
 $self=app_url('modules/discounts/history/index.php');
 $periods=['all'=>'All dates','today'=>'Today','week'=>'This week','month'=>'This month','custom'=>'Custom range'];
-$label=$role==='asp'?'Discounts provided':'Discounts received';
 $summary=$result['summary']??null;
-// Shared public layout is optional until Team A's files are merged by the lead.
+// Reuse the shared layout when present.
 $layoutRoot=dirname(__DIR__,3).'/includes';
 $useSharedLayout=is_file($layoutRoot.'/header.php') && is_file($layoutRoot.'/footer.php') && is_file($layoutRoot.'/i18n.php');
 if (isset($_GET['lang']) && (!is_string($_GET['lang']) || !in_array($_GET['lang'],['en','mr','hi'],true))) unset($_GET['lang']);

@@ -169,7 +169,8 @@ final readonly class DiscountNotificationWorker
     private function noticeDue(DiscountSubmissionEvent $event, int $now): bool
     {
         $purchase = $this->store->noticePurchase($event);
-        if ($purchase === null || ($purchase['purchase_reference'] ?? null) !== $event->purchaseReference
+        if ($purchase === null || ($purchase['participant_authored'] ?? true) !== true
+            || ($purchase['purchase_reference'] ?? null) !== $event->purchaseReference
             || discount_id($purchase['purchase_id'] ?? null) !== $event->purchaseId) {
             return false;
         }

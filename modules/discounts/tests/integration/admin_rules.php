@@ -165,10 +165,13 @@ try {
         rule_check(D\discount_plan_admin_review(rule_snapshot($db,$ref,true),'verify','303')['reason'] === 'clearance_required',
             "$first recorded reconciliation hold blocks verification");
 
-        $db->entries[11]['status'] = 'verified';
+        $db->verifiedEntry(11);
         rule_check(rule_totals(rule_snapshot($db,$ref))['verified_count'] === 0 && rule_history($db,$first)['verified_count'] === 0,
             "$first partial verification is excluded in Admin and participant reports");
         $db->entries[12]['status'] = 'verified';
+        rule_check(rule_totals(rule_snapshot($db,$ref))['verified_count'] === 0 && rule_history($db,$first)['verified_count'] === 0,
+            "$first two status flags without a shared Admin decision contribute zero");
+        $db->verifiedEntry(12);
         $verified = rule_snapshot($db,$ref);
         $totals = rule_totals($verified);
         $history = rule_history($db,$other);
@@ -221,8 +224,7 @@ try {
         $refs[] = $started['purchase_reference'];
         rule_submit($db,'asp',$started['purchase_reference']);
     }
-    foreach ($db->entries as &$entry) $entry['status'] = 'verified';
-    unset($entry);
+    foreach (array_keys($db->entries) as $id) $db->verifiedEntry($id);
     $purchases = array_map(fn($ref)=>rule_snapshot($db,$ref),$refs);
     rule_check(rule_totals(...$purchases)['bill_total'] === '200.00' && rule_history($db,'member')['verified_count'] === 2,
         'two separate verified purchases with the same amount each count once');

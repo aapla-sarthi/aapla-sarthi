@@ -371,7 +371,7 @@ td:first-child {color:var(--blue);font-weight:750;}
     <p class="menu-label">MAIN MENU</p>
 
     <nav>
-        <a href="index.php" class="discount-nav-link"><span class="nav-icon">▦</span> Dashboard</a>
+        <a href="dashboard.php" class="discount-nav-link"><span class="nav-icon">▦</span> Dashboard</a>
         <a href="transactions.php" class="discount-nav-link"><span class="nav-icon">▤</span> Transactions</a>
         <a href="comparison.php" class="discount-nav-link"><span class="nav-icon">⇄</span> Member vs ASP</a>
         <a href="discrepancies.php" class="discount-nav-link"><span class="nav-icon">⚑</span> Discrepancies</a>

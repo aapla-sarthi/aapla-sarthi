@@ -425,7 +425,7 @@ final readonly class DiscountWorkflow
             throw new SubmissionRejected('DUPLICATE_SUBMISSION');
         }
         if ($other !== null) {
-            if (($other['status'] ?? null) !== 'pending') {
+            if (($other['status'] ?? null) !== 'pending' || ($purchase['participant_authored'] ?? true) !== true) {
                 throw new SubmissionRejected('REVIEW_REQUIRED');
             }
             // A stored slot must already contain the canonical values read from the database.

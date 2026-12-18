@@ -29,7 +29,8 @@ function discount_purchase_review_policy(array $purchase): array
     $financial = discount_stored_amounts_comparison($purchase, $member, $asp);
     $clearance = $purchase['reconciliation_required'] ?? null;
     $rejected = ($member['status'] ?? null) === 'rejected' || ($asp['status'] ?? null) === 'rejected';
-    $verified = $financial === 'matched' && $member['status'] === 'verified' && $asp['status'] === 'verified';
+    $participantAuthored = ($purchase['participant_authored'] ?? true) === true;
+    $verified = $participantAuthored && $financial === 'matched' && discount_has_paired_verification($member, $asp);
     $review = match (true) {
         $clearance === true => 'Held',
         $rejected => 'Rejected',
@@ -42,12 +43,22 @@ function discount_purchase_review_policy(array $purchase): array
         !$both => 'missing_submission',
         $financial === 'mismatch' => 'amount_mismatch',
         $financial !== 'matched' => 'invalid_amounts',
+        !$participantAuthored => 'nonparticipant_submission',
         $rejected => 'review_required',
         $clearance !== false => 'clearance_required',
         $verified => 'already_verified',
         default => 'eligible',
     };
     return ['review'=>$review, 'verification'=>$verification, 'financial_comparison'=>$financial];
+}
+
+/** Both rows must carry attribution to the same verification action. */
+function discount_has_paired_verification(array $member, array $asp): bool
+{
+    return $member['status'] === 'verified' && $asp['status'] === 'verified'
+        && isset($member['verified_by'], $member['verified_at'])
+        && $member['verified_by'] === ($asp['verified_by'] ?? null)
+        && $member['verified_at'] === ($asp['verified_at'] ?? null);
 }
 
 /**

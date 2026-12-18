@@ -1,9 +1,17 @@
 <?php
 declare(strict_types=1);
 
+$loadReport = true;
 require_once __DIR__ . '/workflow/admin_page.php';
 $reports = \AaplaSarthi\Discounts\discount_report_rows($records);
-$summary = \AaplaSarthi\Discounts\discount_report_totals($reports);
+$summary = $reportSummary;
+$financialReportingAvailable = $summary['financial_reporting_available'];
+$group = $reportFilters['group'];
+$groupNames = ['member'=>'Member','asp'=>'ASP','date'=>'Date'];
+$previousGroup = null;
+if (isset($groupNames[$group])) {
+    usort($reports, static fn(array $a, array $b): int => strcasecmp($a[$group], $b[$group]));
+}
 
 $basePath = '../../';
 $pageTitle = 'Reports | Aapla Sarthi';
@@ -109,7 +117,7 @@ td:first-child {color:var(--blue);font-weight:750;}
 
     <p class="menu-label">MAIN MENU</p>
     <nav>
-        <a href="index.php" class="discount-nav-link"><span class="nav-icon">▦</span>Dashboard</a>
+        <a href="dashboard.php" class="discount-nav-link"><span class="nav-icon">▦</span>Dashboard</a>
         <a href="transactions.php" class="discount-nav-link"><span class="nav-icon">▤</span>Transactions</a>
         <a href="comparison.php" class="discount-nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
         <a href="discrepancies.php" class="discount-nav-link"><span class="nav-icon">⚑</span>Discrepancies</a>
@@ -133,7 +141,7 @@ td:first-child {color:var(--blue);font-weight:750;}
     </div>
     <div class="profile">Team D · Admin</div>
 </header>
-<?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
+<?php discount_page_controls($page, $hasMore, $reference, count($records), $reportFilters); ?>
 
 <section class="welcome">
     <h2>Discount Management Reports</h2>
@@ -141,14 +149,20 @@ td:first-child {color:var(--blue);font-weight:750;}
 </section>
 
 <div class="notice">
-    Totals include each verified purchase once. Both submissions must have recorded verification and matching financial amounts. Incomplete, disputed, rejected and held purchases contribute zero.
+    <?php if ($financialReportingAvailable): ?>
+        Totals cover all pages for the selected filters. Each purchase counts once when both submissions match and share the same recorded Admin verification.
+    <?php else: ?>
+        <p role="status">Financial totals and CSV export are unavailable until reconciliation holds can be checked. Purchase records remain available for review.</p>
+    <?php endif; ?>
 </div>
 
 <section class="stats">
-    <div class="stat"><small>Visible purchases</small><strong id="countTotal"><?= $summary['purchases'] ?></strong></div>
+    <div class="stat"><small>Purchases across all pages</small><strong id="countTotal"><?= $summary['purchases'] ?></strong></div>
+    <?php if ($financialReportingAvailable): ?>
     <div class="stat"><small>Verified bill</small><strong id="billTotal"><?= h(money($summary['bill_total'])) ?></strong></div>
     <div class="stat"><small>Verified discount</small><strong id="discountTotal"><?= h(money($summary['discount_total'])) ?></strong></div>
     <div class="stat"><small>Verified purchases</small><strong id="verifiedCount"><?= $summary['verified_count'] ?></strong></div>
+    <?php endif; ?>
 </section>
 
 <section class="panel">
@@ -157,27 +171,28 @@ td:first-child {color:var(--blue);font-weight:750;}
         <p>Filter records by report type, Member, ASP or date.</p>
     </div>
 
-    <div class="filters">
-        <select id="reportType">
-            <option value="all">All Reports</option>
-            <option value="member">Member-wise</option>
-            <option value="asp">ASP-wise</option>
-            <option value="date">Date-wise</option>
+    <form class="filters" method="get">
+        <input type="hidden" name="reference" value="<?= h($reference) ?>">
+        <select name="group" aria-label="Group rows on this page">
+            <?php foreach (['all'=>'No grouping','member'=>'Member-wise','asp'=>'ASP-wise','date'=>'Date-wise'] as $value => $label): ?>
+                <option value="<?= h($value) ?>"<?= $group === $value ? ' selected' : '' ?>><?= h($label) ?></option>
+            <?php endforeach; ?>
         </select>
 
-        <input type="text" id="reportSearch" placeholder="Search Member, ASP or reference...">
-
-        <input type="date" id="dateFilter" aria-label="Filter by date">
-
-        <select id="reportStatus">
-            <option value="all">All Statuses</option>
-            <option value="verified">Verified</option><option value="held">Held</option>
-            <option value="pending">Pending</option>
-            <option value="rejected">Rejected</option><option value="incomplete">Incomplete</option><option value="disputed">Disputed</option>
+        <input type="search" name="q" maxlength="120" aria-label="Search Member, ASP or reference"
+            placeholder="Search Member, ASP or reference" value="<?= h($reportFilters['q']) ?>">
+        <input type="date" name="date" aria-label="Filter by date" value="<?= h($reportFilters['date']) ?>">
+        <select name="status" aria-label="Filter by status">
+            <?php foreach (['all'=>'All statuses','verified'=>'Verified','held'=>'Held','pending'=>'Pending','rejected'=>'Rejected','incomplete'=>'Incomplete','disputed'=>'Disputed'] as $value => $label): ?>
+                <option value="<?= h($value) ?>"<?= $reportFilters['status'] === $value ? ' selected' : '' ?>><?= h($label) ?></option>
+            <?php endforeach; ?>
         </select>
 
-        <button type="button" id="exportCsv">Export CSV</button>
-    </div>
+        <button type="submit">Apply filters</button>
+        <?php if ($financialReportingAvailable): ?>
+        <button type="button" id="exportCsv">Export this page</button>
+        <?php endif; ?>
+    </form>
 
     <div class="table-wrap">
         <table id="reportTable">
@@ -187,28 +202,34 @@ td:first-child {color:var(--blue);font-weight:750;}
                     <th>MEMBER</th>
                     <th>ASP</th>
                     <th>DATE</th>
+                    <?php if ($financialReportingAvailable): ?>
                     <th>BILL AMOUNT</th>
                     <th>DISCOUNT</th>
+                    <?php endif; ?>
                     <th>STATUS</th>
                 </tr>
             </thead>
             <tbody>
                 <?php foreach ($reports as $report): ?>
-                <tr class="report-row"
-                    data-bill="<?= h($report['bill']) ?>" data-discount="<?= h($report['discount']) ?>"
-                 data-member="<?= h(strtolower($report['member'])) ?>"
-                    data-asp="<?= h(strtolower($report['asp'])) ?>"
-                    data-date="<?= h($report['date']) ?>"
-                    data-status="<?= h(strtolower($report['status'])) ?>">
+                <?php if (isset($groupNames[$group]) && $previousGroup !== $report[$group]): ?>
+                    <tr class="report-group"><th colspan="<?= $financialReportingAvailable ? 7 : 5 ?>" scope="colgroup"><?= h($groupNames[$group]) ?> · <?= h($report[$group]) ?></th></tr>
+                    <?php $previousGroup = $report[$group]; ?>
+                <?php endif; ?>
+                <tr class="report-row" data-status="<?= h(strtolower($report['status'])) ?>">
                     <td><?= h($report['ref']) ?></td>
                     <td><?= h($report['member']) ?></td>
                     <td><?= h($report['asp']) ?></td>
                     <td><?= h($report['date']) ?></td>
+                    <?php if ($financialReportingAvailable): ?>
                     <td><?= h(money($report['bill'])) ?></td>
                     <td><?= h(money($report['discount'])) ?></td>
+                    <?php endif; ?>
                     <td><span class="status <?= strtolower(h($report['status'])) ?>"><?= h($report['status']) ?></span></td>
                 </tr>
                 <?php endforeach; ?>
+                <?php if ($reports === []): ?>
+                    <tr><td colspan="<?= $financialReportingAvailable ? 7 : 5 ?>">No matching report records found.</td></tr>
+                <?php endif; ?>
             </tbody>
         </table>
     </div>
@@ -219,107 +240,8 @@ td:first-child {color:var(--blue);font-weight:750;}
 </div>
 </div>
 
+<?php if ($financialReportingAvailable): ?>
 <script>
-
-const reportType = document.getElementById('reportType');
-const reportSearch = document.getElementById('reportSearch');
-const dateFilter = document.getElementById('dateFilter');
-const reportStatus = document.getElementById('reportStatus');
-const reportBody = document.querySelector('#reportTable tbody');
-
-const reportRows = [...document.querySelectorAll('.report-row')];
-
-function filterReports() {
-    const type = reportType.value;
-    const search = reportSearch.value.toLowerCase().trim();
-    const date = dateFilter.value;
-    const status = reportStatus.value;
-
-    const visibleRows = reportRows.filter(row => {
-        const text = row.textContent.toLowerCase();
-
-        return text.includes(search) &&
-            (!date || row.dataset.date === date) &&
-            (status === 'all' || row.dataset.status === status);
-    });
-
-    const verified = visibleRows.filter(row => row.dataset.status === 'verified');
-    function total(field) {
-        const paise = verified.reduce((sum, row) => sum + BigInt(row.dataset[field].replace('.', '')), 0n);
-        return '₹' + (paise / 100n).toLocaleString('en-IN') + '.' + String(paise % 100n).padStart(2, '0');
-    }
-    document.getElementById('countTotal').textContent = visibleRows.length;
-    document.getElementById('verifiedCount').textContent = verified.length;
-    document.getElementById('billTotal').textContent = total('bill');
-    document.getElementById('discountTotal').textContent = total('discount');
-
-    const groupKeys = {
-        member: 'member',
-        asp: 'asp',
-        date: 'date'
-    };
-
-    const groupLabels = {
-        member: 'Member',
-        asp: 'ASP',
-        date: 'Date'
-    };
-
-    const key = groupKeys[type];
-
-    visibleRows.sort((a, b) => {
-        if (!key) return 0;
-        return a.dataset[key].localeCompare(b.dataset[key]);
-    });
-
-    reportBody.innerHTML = '';
-
-    if (visibleRows.length === 0) {
-        const emptyRow = document.createElement('tr');
-        const cell = document.createElement('td');
-
-        cell.colSpan = 7;
-        cell.textContent = 'No matching report records found.';
-        cell.style.textAlign = 'center';
-
-        emptyRow.appendChild(cell);
-        reportBody.appendChild(emptyRow);
-        return;
-    }
-
-    let previousGroup = '';
-
-    visibleRows.forEach(row => {
-        if (key) {
-            const currentGroup = row.dataset[key];
-
-            if (currentGroup !== previousGroup) {
-                const groupRow = document.createElement('tr');
-                const groupCell = document.createElement('td');
-
-                groupCell.colSpan = 7;
-                groupCell.textContent =
-                    groupLabels[type] + ': ' + currentGroup;
-
-                groupCell.style.background = '#eaf1fc';
-                groupCell.style.color = '#0A3D8F';
-                groupCell.style.fontWeight = '800';
-
-                groupRow.appendChild(groupCell);
-                reportBody.appendChild(groupRow);
-
-                previousGroup = currentGroup;
-            }
-        }
-
-        reportBody.appendChild(row);
-    });
-}
-
-reportType.addEventListener('change', filterReports);
-reportSearch.addEventListener('input', filterReports);
-dateFilter.addEventListener('change', filterReports);
-reportStatus.addEventListener('change', filterReports);
 
 document.getElementById('exportCsv').addEventListener('click', function () {
     const rows = [
@@ -347,9 +269,10 @@ document.getElementById('exportCsv').addEventListener('click', function () {
     URL.revokeObjectURL(url);
 });
 
-filterReports();
+
 
 
 </script>
+<?php endif; ?>
 
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

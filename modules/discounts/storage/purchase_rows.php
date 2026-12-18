@@ -90,9 +90,17 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
     $columns = DISCOUNT_ENTRY_COLUMNS;
     $sql = <<<SQL
         SELECT dp.purchase_id, dp.purchase_reference, dp.member_id AS purchase_member_id,
-               dp.asp_id AS purchase_asp_id, {$columns}
+               dp.asp_id AS purchase_asp_id, {$columns},
+               CASE
+                   WHEN dt.id IS NULL THEN 1
+                   WHEN dt.entry_mode = 'member' AND dt.entered_by = member_profile.user_id THEN 1
+                   WHEN dt.entry_mode = 'ASP' AND dt.entered_by = asp_profile.user_id THEN 1
+                   ELSE 0
+               END AS participant_authored
         FROM discount_purchases dp
         LEFT JOIN discount_transactions dt ON dt.purchase_id = dp.purchase_id
+        LEFT JOIN members member_profile ON member_profile.id = dp.member_id
+        LEFT JOIN service_providers asp_profile ON asp_profile.id = dp.asp_id
         WHERE dp.purchase_reference = :reference
         SQL;
     $rows = discount_storage_query($pdo, $sql . ($forUpdate ? ' FOR UPDATE' : ''), [
@@ -109,6 +117,7 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
         'member_id' => $first['purchase_member_id'] === null ? null : discount_id($first['purchase_member_id']),
         'asp_id' => $first['purchase_asp_id'] === null ? null : discount_id($first['purchase_asp_id']),
         'reconciliation_required' => null,
+        'participant_authored' => true,
         'member_entry' => null,
         'asp_entry' => null,
     ];
@@ -122,6 +131,8 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
         if ($purchase[$slot] !== null || !discount_entry_belongs($purchase, $entry, $mode)) {
             throw new RuntimeException('Stored submission does not belong to its purchase slot.');
         }
+        $purchase['participant_authored'] = $purchase['participant_authored']
+            && discount_storage_uint($row['participant_authored']) === 1;
         $purchase[$slot] = $entry;
     }
     return $purchase;

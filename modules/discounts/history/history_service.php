@@ -64,7 +64,7 @@ function queryPlan(string $role, mixed $account, array $f): array {
     $match=discount_stored_amounts_match_sql();
     $progress="CASE WHEN m.id IS NOT NULL AND a.id IS NOT NULL THEN 'both_submitted' WHEN m.id IS NOT NULL THEN 'asp_pending' WHEN a.id IS NOT NULL THEN 'member_pending' ELSE 'neither_submitted' END";
     // Before one's own submission, no opposite-side amounts or comparison result are revealed.
-    $review="CASE WHEN $own.id IS NULL THEN 'pending' WHEN m.status='rejected' OR a.status='rejected' THEN 'rejected' WHEN m.id IS NOT NULL AND a.id IS NOT NULL AND NOT ($match) THEN 'disputed' WHEN ($match) AND m.status='verified' AND a.status='verified' THEN 'verified' ELSE 'pending' END";
+    $review="CASE WHEN $own.id IS NULL THEN 'pending' WHEN m.status='rejected' OR a.status='rejected' THEN 'rejected' WHEN m.id IS NOT NULL AND a.id IS NOT NULL AND NOT ($match) THEN 'disputed' WHEN ($match) AND m.status='verified' AND a.status='verified' AND m.verified_by=a.verified_by AND m.verified_at=a.verified_at AND m.entered_by=mem.user_id AND a.entered_by=sp.user_id THEN 'verified' ELSE 'pending' END";
     $base="SELECT p.purchase_id,p.purchase_reference,p.created_at AS purchase_date,$name AS counterparty_name,$code AS counterparty_code,
         $own.reference_id AS submission_reference,$own.created_at AS submission_date,$own.invoice_number,
         $own.bill_amount,$own.discount_amount,$own.discount_percent,$own.payable_amount,$own.status AS own_verification,

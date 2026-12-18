@@ -35,6 +35,15 @@ interface DiscountStorageEvidence
     public function readContext(PDO $pdo, string $submissionId): array;
 }
 
+interface DiscountPurchaseEvidenceInitializer
+{
+    /** Record explicit initial state only for a purchase created in this transaction. */
+    public function initialisePurchase(PDO $pdo, string $purchaseId): void;
+}
+
+/** The purchase has no recorded reconciliation decision. Infrastructure errors use a different exception. */
+final class DiscountReconciliationUnrecorded extends RuntimeException {}
+
 /** @internal Converted to a workflow retry only after rollback. */
 final class DiscountWriteConflict extends RuntimeException
 {
@@ -187,6 +196,9 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
             throw $error;
         }
         $id = discount_id($pdo->lastInsertId());
+        if ($this->evidence instanceof DiscountPurchaseEvidenceInitializer) {
+            $this->evidence->initialisePurchase($pdo, $id);
+        }
         $this->purchase = [
             'purchase_id' => $id,
             'purchase_reference' => $reference,

@@ -299,6 +299,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         return [
             'purchase_id' => PURCHASE_ID, 'purchase_reference' => PURCHASE_REFERENCE,
             'purchase_member_id' => 11, 'purchase_asp_id' => '22',
+            'participant_authored' => 1,
         ] + $entry;
     }
 
@@ -394,7 +395,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
 
         same(['items' => [], 'has_more' => false], D\list_admin_discount_purchases($pdo), 'Admin purchase list checks role before SQL');
         Fixtures::$admin = true;
-        $adminRow = ['purchase_id' => PURCHASE_ID, 'member_id' => 11, 'asp_id' => '22']
+        $adminRow = ['purchase_id' => PURCHASE_ID, 'member_id' => 11, 'asp_id' => '22', 'participant_authored' => 1]
             + $purchase + listedEntry('member_entry', $memberRow) + listedEntry('asp_entry', $aspRow);
         $pdo->expect('ORDER BY dp.created_at DESC, dp.purchase_id DESC LIMIT 2 OFFSET 3', [
             'member_id' => '11', 'asp_id' => '22', 'submission_status' => 'both_submitted',

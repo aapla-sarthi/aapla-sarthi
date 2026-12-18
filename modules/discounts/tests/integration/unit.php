@@ -49,6 +49,8 @@ foreach ([
 expect('private form token varies across sample', 128, count(array_unique($tokens)));
 foreach ([
     ['P7K4M2', true, false], ['S4M8R2', false, true], ['p7k4m2', false, false],
+    ['PUR-20261218-12ABCD34', true, false], ['DSC-20261218-A123B456', false, true],
+    ['PUR-20261218-12abcd34', false, false], ['DSC-20261218-A123B4567', false, false],
     ['PABCDE', false, false], ['S2A1BC', false, false], ['P8OBCC', false, false],
     ['099999', false, false], ['100000', true, false], ['399999', true, false],
     ['400000', false, true], ['999999', false, true], ['1000000', false, false],

@@ -121,6 +121,14 @@ try {
         $db->purchases[$ref][$profileColumn]='99';
         check_sprint(sprint_post($db,$b,$join)['code']==='ASSOCIATION_UNRESOLVED', "$first reference bound to another participant");
         $db->purchases[$ref][$profileColumn]=$other->profileId;
+        $db->entries[11]['entered_by']='303';
+        check_sprint(D\discount_entry_form($db,$b)['pending']===[], "$first proxy entry omitted from pending selector");
+        check_sprint(sprint_post($db,$b,$join)['code']==='REVIEW_REQUIRED', "$first proxy entry cannot act as an independent submission");
+        $proxy=D\discount_purchase_rows($db,$ref);
+        $proxy['reconciliation_required']=false;
+        check_sprint(!D\discount_reminder_preview($proxy,null,$policy,1060)['eligible'],
+            "$first proxy entry cannot start a missing-party reminder");
+        $db->entries[11]['entered_by']=$starter->userId;
         $db->hold=true;
         check_sprint(sprint_post($db,$b,$join)['code']==='RECONCILIATION_REQUIRED', "$first targeted hold");
         $db->hold=false;
@@ -144,11 +152,36 @@ try {
         $complete=D\get_discount_review($db,$ref);
         $complete['reconciliation_required']=false;
         check_sprint(D\discount_reminder_preview($complete,null,$policy,2000)['reason']==='both_submitted', "$first suppress stale reminder");
-        $db->entries[11]['status']=$db->entries[12]['status']='verified';
+        $db->verifiedEntry(11);
+        $db->verifiedEntry(12);
+        if ($first === 'member') {
+            $db->entries[11]['entered_by']='303';
+            $proxy = D\get_discount_review($db,$ref);
+            $proxy['reconciliation_required'] = false;
+            [$proxyRecords]=D\discount_admin_data($db,1,'',false,$db);
+            check_sprint(D\discount_purchase_review_policy($proxy)['verification']==='nonparticipant_submission'
+                && D\discount_report_totals(D\discount_report_rows($proxyRecords))['verified_count']===0,
+                'a proxy-authored slot blocks verification and contributes nothing to verified totals');
+            $db->entries[11]['entered_by']=$starter->userId;
+        }
         [$records]=D\discount_admin_data($db,1,'',false,$db);
         $summary=D\discount_report_totals(D\discount_report_rows($records));
         check_sprint($summary['purchases']===1 && $summary['bill_total']===($first==='member'?'100.00':'0.00'), "$first one purchase, disputed excluded");
         check_sprint($summary['discount_total']===($first==='member'?'10.00':'0.00'), "$first exact discount total");
+        $report = ['q'=>'', 'date'=>'', 'status'=>'all', 'group'=>'all'];
+        [, , , , , $disabledReport] = D\discount_admin_data($db,1,'',false,null,report:$report);
+        check_sprint(!$disabledReport['financial_reporting_available'] && $disabledReport['purchases'] === 1
+            && $disabledReport['bill_total'] === '0.00', "$first no financial report without approved evidence");
+        if ($first === 'member') {
+            [, , , , , $clearedReport] = D\discount_admin_data($db,1,'',false,$db,report:$report);
+            check_sprint($clearedReport['financial_reporting_available'] && $clearedReport['verified_count'] === 1
+                && $clearedReport['bill_total'] === '100.00', 'one cleared verified purchase counts once');
+            $db->holdUnrecorded = true;
+            [, , , , , $unresolvedReport] = D\discount_admin_data($db,1,'',false,$db,report:$report);
+            $db->holdUnrecorded = false;
+            check_sprint(!$unresolvedReport['financial_reporting_available'] && $unresolvedReport['verified_count'] === 0,
+                'an unrecorded hold decision withholds totals even with an evidence provider');
+        }
         $db->hold=true;
         [$held]=D\discount_admin_data($db,1,$ref,false,$db);
         $heldRows=D\discount_report_rows($held);

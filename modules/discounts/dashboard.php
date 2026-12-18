@@ -271,7 +271,7 @@ require_once __DIR__ . '/../../includes/header.php';
         <p class="menu-label">MAIN MENU</p>
 
         <nav>
-           <a href="index.php" class="discount-nav-link active">
+           <a href="dashboard.php" class="discount-nav-link active">
                 <span class="nav-icon">▦</span> Dashboard
             </a>
 

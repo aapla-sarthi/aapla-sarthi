@@ -31,7 +31,6 @@ if ($case !== 'guest') {
         'id'=>$role === 'member' ? '101' : '202',
         'role'=>$case === 'wrong_role' ? 'admin' : $role,
     ]);
-    $_SESSION['auth_user']['login_instance_id'] = bin2hex(random_bytes(32));
 }
 $db->active = $case !== 'revoked';
 $db->unavailablePending = $case === 'lookup_failure';

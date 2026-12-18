@@ -28,8 +28,6 @@ $db = new SprintDb();
 SprintDb::$role = $case === 'asp' ? 'asp' : 'member';
 $account = SprintDb::$role === 'asp' ? '202' : '101';
 establish_authenticated_session(['id'=>$account, 'role'=>SprintDb::$role]);
-// Simulate only the proposed login identifier. Authentication and routine rotation are shared helpers.
-$_SESSION['auth_user']['login_instance_id'] = bin2hex(random_bytes(32));
 $tokens = D\DiscountFormTokens::current();
 $actor = D\resolve_discount_participant($db);
 $token = $tokens->issue($actor, $case === 'expired' ? time() - (int)ini_get('session.gc_maxlifetime') : time());
@@ -42,7 +40,6 @@ if ($case === 'prior_login_grant') {
     $priorEpoch = current_user()['logged_in_at'];
     establish_authenticated_session(['id'=>$account,'role'=>SprintDb::$role]);
     $_SESSION['auth_user']['logged_in_at'] = $priorEpoch;
-    $_SESSION['auth_user']['login_instance_id'] = bin2hex(random_bytes(32));
 }
 $_SERVER['REQUEST_METHOD'] = $case === 'method' ? 'GET' : 'POST';
 $_POST = ['action'=>'clarify', 'csrf_token'=>$case === 'csrf' ? 'wrong' : $csrf, 'form_token'=>$token];

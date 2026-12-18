@@ -58,6 +58,7 @@ function discount_admin_purchase_snapshot(array $purchase): array
         'member_id'=>discount_id($purchase['member_id']),
         'asp_id'=>discount_id($purchase['asp_id']),
         'reconciliation_required'=>$purchase['reconciliation_required'] ?? null,
+        'participant_authored'=>$purchase['participant_authored'] ?? true,
         'member_entry'=>$purchase['member_entry'] === null ? null : discount_admin_entry_snapshot($purchase['member_entry']),
         'asp_entry'=>$purchase['asp_entry'] === null ? null : discount_admin_entry_snapshot($purchase['asp_entry']),
     ];

@@ -14,8 +14,8 @@ session_set_save_handler(static fn()=>true, static fn()=>true, static fn()=>'',
     static fn()=>true, static fn()=>true, static fn()=>0);
 start_secure_session();
 $role = in_array($case, ['member','asp'], true) ? $case : 'admin';
-establish_authenticated_session(['id'=>'303','role'=>$role]);
 new SprintDb();
+establish_authenticated_session(['id'=>'303','role'=>$role]);
 $_SERVER['REQUEST_METHOD'] = $case === 'get' ? 'GET' : 'POST';
 if ($case === 'oversize') $_SERVER['CONTENT_LENGTH'] = '32769';
 $_POST = [
@@ -28,7 +28,7 @@ register_shutdown_function(static function () use ($case, $cases): void {
     $body = ob_get_clean();
     $checks = [
         'HTTP boundary'=>http_response_code() === $cases[$case],
-        'no storage queries or transaction'=>!SprintDb::$db->queries && !SprintDb::$db->inTransaction(),
+        'no discount storage queries or transaction'=>!SprintDb::$db->queries && !SprintDb::$db->inTransaction(),
         'no payload or infrastructure leakage'=>preg_match('/PUR-hidden|1234\.77|private audit|Warning|SQLSTATE|Stack trace/', $body) === 0,
     ];
     foreach ($checks as $label=>$ok) echo ($ok ? 'PASS ' : 'FAIL ') . "$case $label\n";

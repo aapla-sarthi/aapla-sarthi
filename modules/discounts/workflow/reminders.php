@@ -35,7 +35,8 @@ function evaluate_discount_reminder(
         return $skip('invalid_policy_or_clock');
     }
     if (!array_key_exists('member_entry', $purchase) || !array_key_exists('asp_entry', $purchase)
-        || ($purchase['reconciliation_required'] ?? null) !== false) {
+        || ($purchase['reconciliation_required'] ?? null) !== false
+        || ($purchase['participant_authored'] ?? true) !== true) {
         return $skip('unresolved');
     }
 

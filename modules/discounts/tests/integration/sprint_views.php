@@ -45,11 +45,14 @@ if (in_array($screen,['notifications','sent_history'],true)) {
     $db->attempts['71']=[['attempt_number'=>1,'attempt_status'=>'sent','attempted_at'=>1099,'sent_at'=>1100]];
 }
 $view = match ($screen) {
+    'index'=>'dashboard',
     'sent_history'=>'notifications', 'comparison_one_side'=>'comparison', 'reports_verified'=>'reports',
     default=>$screen,
 };
 if ($screen==='reports_verified') {
     $db->entries[11]['status'] = 'verified';
+    $db->entries[11]['verified_by'] = '909';
+    $db->entries[11]['verified_at'] = 1100;
     $db->entries[12] = ['entry_mode'=>'ASP','member_id'=>null,'asp_id'=>'22','reference_id'=>'SUB-'.str_repeat('c',32)]
         + $db->entries[11];
 }
@@ -100,9 +103,8 @@ $checks=[
         'index','transactions'=>str_contains($html,$receipt) && str_contains($html,'SUB-'.str_repeat('c',32)),
         'comparison'=>str_contains($html,'data-different="1"') && str_contains($html,'REVIEW UNRESOLVED') && str_contains($html,'&lt;script&gt;invoice'),
         'discrepancies'=>str_contains($html,'Discount differs') && str_contains($html,'0.01'),
-        'reports'=>str_contains($html,'data-status="disputed"') && str_contains($html,'id="billTotal">₹0.00'),
-        'reports_verified'=>str_contains($html,'data-status="verified"') && str_contains($html,'id="billTotal">₹100.00')
-            && str_contains($html,'id="verifiedCount">1'),
+        'reports'=>str_contains($html,'data-status="disputed"') && str_contains($html,'id="countTotal">1'),
+        'reports_verified'=>str_contains($html,'data-status="verified"') && str_contains($html,'id="countTotal">1'),
         'comparison_one_side'=>str_contains($html,'Verification requires both submissions.')
             && str_contains($html,'Purchase review · Incomplete') && !str_contains($html,'<form method="post" action="comparison.php"'),
         'sent_history'=>str_contains($html,'id="successfulReminderAttempts">1</div>')
@@ -114,6 +116,11 @@ $checks=[
         'retry'=>str_contains($html,'name="resume"') && str_contains($html,'name="csrf_token"') && !str_contains($html,'name="form_token"'),
     },
 ];
+if ($view === 'reports') {
+    $checks['financial totals are withheld']=str_contains($html,'Financial totals and CSV export are unavailable')
+        && !str_contains($html,'id="verifiedCount"') && !str_contains($html,'id="billTotal"') && !str_contains($html,'BILL AMOUNT');
+    $checks['CSV export is withheld']=!str_contains($html,'id="exportCsv"') && !str_contains($html,'aapla-sarthi-reports.csv');
+}
 $finished=true;
 foreach ($checks as $label=>$success) {
     echo ($success?'PASS ':'FAIL ')."$screen $label\n";

@@ -34,6 +34,8 @@ function list_pending_discount_purchases(
     $isMember = $actor->entryMode === 'member';
     $profileTable = $isMember ? 'members' : 'service_providers';
     $profileColumn = $isMember ? 'member_id' : 'asp_id';
+    $otherProfileTable = $isMember ? 'service_providers' : 'members';
+    $otherProfileColumn = $isMember ? 'asp_id' : 'member_id';
     $rows = discount_storage_query($pdo, <<<SQL
         SELECT dp.purchase_reference, UNIX_TIMESTAMP(dp.created_at) AS created_at
         FROM discount_purchases dp
@@ -42,6 +44,10 @@ function list_pending_discount_purchases(
         JOIN discount_transactions other_entry
             ON other_entry.purchase_id = dp.purchase_id AND other_entry.entry_mode = :other_mode
             AND other_entry.status = 'pending'
+        JOIN {$otherProfileTable} other_profile
+            ON other_profile.id = dp.{$otherProfileColumn}
+            AND other_entry.{$otherProfileColumn} = other_profile.id
+            AND other_entry.entered_by = other_profile.user_id
         LEFT JOIN discount_transactions own_entry
             ON own_entry.purchase_id = dp.purchase_id AND own_entry.entry_mode = :own_mode
         WHERE dp.{$profileColumn} = CAST(:profile_id AS UNSIGNED)

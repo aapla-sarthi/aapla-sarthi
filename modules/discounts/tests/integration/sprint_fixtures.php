@@ -59,11 +59,19 @@ final class SprintStatement extends PDOStatement
 
 final class SprintDb extends PDO implements D\DiscountStorageEvidence
 {
+    public function verifiedEntry(int $id): void
+    {
+        $this->entries[$id] = array_replace($this->entries[$id], [
+            'status'=>'verified', 'verified_by'=>'303', 'verified_at'=>1100,
+        ]);
+    }
+
     public static self $db;
     public static string $role = 'member';
     public array $purchases = [], $entries = [], $receipts = [], $context = [], $queries = [], $events = [];
     public bool $unavailablePending = false, $unavailableReceipt = false, $unavailableCounts = false, $rollbackUnknown = false, $beginFails = false;
     public bool $active = true, $lost = false, $badReadback = false, $hold = false, $noFacts = false;
+    public bool $holdUnrecorded = false;
     public string $card = 'H-123', $cardType = 'health', $verifiedCard = 'H-123';
     public array $schedules = [], $attempts = [];
     public array $noticeEvents = [], $adminAudit = [], $adminOriginals = [];
@@ -121,7 +129,13 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
         if ($this->unavailableReceipt) throw new RuntimeException('Receipt read unavailable');
         return $this->receipts[$formToken] ?? null;
     }
-    public function reconciliationRequired(PDO $pdo, string $purchaseId): bool { return $this->hold; }
+    public function reconciliationRequired(PDO $pdo, string $purchaseId): bool
+    {
+        if ($this->holdUnrecorded) {
+            throw new D\DiscountReconciliationUnrecorded();
+        }
+        return $this->hold;
+    }
     public function persistSubmission(PDO $pdo, string $submissionId, string $formToken, D\DiscountReceipt $receipt, array $context): void
     {
         if ($pdo !== $this || !$pdo->inTransaction()) throw new LogicException('Wrong transaction');
@@ -149,6 +163,13 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
 
     public function answer(string $sql, array $args): array
     {
+        // Shared session activity stays separate from the discount storage boundary.
+        if (preg_match('/\ASELECT COUNT\(\*\)\s+FROM login_instances\b/', $sql)) {
+            return [[1]];
+        }
+        if (preg_match('/\A(?:INSERT INTO|UPDATE) login_instances\b/', $sql)) {
+            return [];
+        }
         $this->queries[] = $sql;
         if (str_starts_with(ltrim($sql), 'SELECT p.id FROM')) {
             if (!$this->active || $args['role'] !== self::$role || $args['account'] !== current_user_id()
@@ -203,17 +224,25 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
             return isset($this->purchases[$args['reference']]) ? [[$args['reference']]] : [];
         }
         if (str_contains($sql, 'LEFT JOIN discount_transactions dt')) {
+            if (!str_contains($sql, 'dt.entered_by = member_profile.user_id')
+                || !str_contains($sql, 'dt.entered_by = asp_profile.user_id')) {
+                throw new LogicException('The stored snapshot must check submission authors.');
+            }
             $parent = $this->purchases[$args['reference']] ?? null;
             $rows = [];
             foreach ($this->entries as $entry) {
-                if ($parent && $entry['purchase_id'] === $parent['purchase_id']) $rows[] = $parent + $entry;
+                if ($parent && $entry['purchase_id'] === $parent['purchase_id']) {
+                    $roleAccount = $entry['entry_mode'] === 'member' ? '101' : '202';
+                    $rows[] = $parent + $entry + ['participant_authored' => (int)(($entry['entered_by'] ?? $roleAccount) === $roleAccount)];
+                }
             }
             return $rows;
         }
         if (str_contains($sql, 'JOIN discount_transactions other_entry')) {
             if ($this->unavailablePending) throw new RuntimeException('Pending lookup unavailable');
             if (!str_contains($sql, 'own_entry.id IS NULL') || !str_contains($sql, "other_entry.status = 'pending'")
-                || !str_contains($sql, 'profile.user_id') || $args['account_id'] !== current_user_id()
+                || !str_contains($sql, 'profile.user_id') || !str_contains($sql, 'other_entry.entered_by = other_profile.user_id')
+                || $args['account_id'] !== current_user_id()
                 || !preg_match('/LIMIT ([0-9]+) OFFSET ([0-9]+)/', $sql, $page)) {
                 throw new LogicException('Incorrect pending lookup scope');
             }
@@ -222,8 +251,11 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
             foreach ($this->purchases as $purchase) {
                 if ($purchase[$column] !== $args['profile_id'] || !$purchase['purchase_member_id'] || !$purchase['purchase_asp_id']) continue;
                 $entries = array_column(array_filter($this->entries, static fn($entry)=>
-                    $entry['purchase_id'] === $purchase['purchase_id']), 'status', 'entry_mode');
-                if (!isset($entries[$args['own_mode']]) && ($entries[$args['other_mode']] ?? null) === 'pending') {
+                    $entry['purchase_id'] === $purchase['purchase_id']), null, 'entry_mode');
+                $other = $entries[$args['other_mode']] ?? null;
+                $account = $args['other_mode'] === 'member' ? '101' : '202';
+                if (!isset($entries[$args['own_mode']]) && ($other['status'] ?? null) === 'pending'
+                    && ($other['entered_by'] ?? $account) === $account) {
                     $rows[] = ['purchase_reference'=>$purchase['purchase_reference'],
                         'created_at'=>$purchase['created_at'] ?? '1000','bill_amount'=>'SECRET'];
                 }
@@ -269,7 +301,9 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
         foreach (['m.entry_mode=\'member\' AND m.member_id=p.member_id AND m.asp_id IS NULL',
             'a.entry_mode=\'ASP\' AND a.asp_id=p.asp_id AND a.member_id IS NULL',
             "THEN 'both_submitted' WHEN m.id IS NOT NULL THEN 'asp_pending' WHEN a.id IS NOT NULL THEN 'member_pending'",
-            "WHEN $ownAlias.id IS NULL THEN 'pending'", "m.status='verified' AND a.status='verified'"] as $clause) {
+            "WHEN $ownAlias.id IS NULL THEN 'pending'", "m.status='verified' AND a.status='verified'",
+            'm.verified_by=a.verified_by AND m.verified_at=a.verified_at',
+            'm.entered_by=mem.user_id AND a.entered_by=sp.user_id'] as $clause) {
             if (!str_contains($sql, $clause)) throw new LogicException('Wrong history lifecycle query');
         }
         $money = ['bill_amount','discount_amount','payable_amount','discount_percent'];
@@ -300,7 +334,11 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
                 $own === null => 'pending',
                 ($member['status'] ?? '') === 'rejected' || ($asp['status'] ?? '') === 'rejected' => 'rejected',
                 $pair && !$equal => 'disputed',
-                $equal && $member['status'] === 'verified' && $asp['status'] === 'verified' => 'verified',
+                $equal && $member['status'] === 'verified' && $asp['status'] === 'verified'
+                    && $member['entered_by'] === '101' && $asp['entered_by'] === '202'
+                    && isset($member['verified_by'], $member['verified_at'])
+                    && $member['verified_by'] === ($asp['verified_by'] ?? null)
+                    && $member['verified_at'] === ($asp['verified_at'] ?? null) => 'verified',
                 default => 'pending',
             };
             if (($args['progress'] ?? $progress) !== $progress || ($args['review'] ?? $review) !== $review) continue;
@@ -333,7 +371,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
         $result = [];
         foreach ($this->purchases as $ref => $parent) {
             $row = $parent + ['member_id'=>'11','asp_id'=>'22','member_name'=>'<script>unsafe</script>',
-                'asp_name'=>'Clinic','purchase_created_at'=>'1000'];
+                'asp_name'=>'Clinic','purchase_created_at'=>'1000','participant_authored'=>1];
             foreach (['member','asp'] as $side) {
                 $row[$side.'_submission_status']='pending';
                 $row[$side.'_entry_reference_id']=null;
@@ -343,6 +381,9 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
                     $row[$side.'_owner']=$entry[$side.'_id'];
                     $row[$side.'_other']=null;
                     $row[$side.'_invoice']=$entry['invoice_number'];
+                    $row[$side.'_verifier']=$entry['verified_by'] ?? null;
+                    $account = $side === 'member' ? '101' : '202';
+                    if (($entry['entered_by'] ?? $account) !== $account) $row['participant_authored'] = 0;
                     foreach ($entry as $key=>$value) $row[$side.'_entry_'.$key]=$value;
                 }
             }

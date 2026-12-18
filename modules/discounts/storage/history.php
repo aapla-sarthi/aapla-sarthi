@@ -62,12 +62,18 @@ function list_discount_history(
  * Page through one row per purchase for an Admin. Use get_discount_review() for the full entry details.
  * @return array{items:list<array>,has_more:bool}
  */
-function list_admin_discount_purchases(PDO $pdo, int $limit = 25, int $offset = 0, array $filters = []): array
+function list_admin_discount_purchases(PDO $pdo, int $limit = 25, int $offset = 0, array $filters = [], ?array $after = null): array
 {
     if (!function_exists('has_role') || !\has_role('admin')) {
         return ['items' => [], 'has_more' => false];
     }
     [$conditions, $params] = discount_list_filters($filters, true);
+    if ($after !== null) {
+        $conditions[] = '(dp.created_at < FROM_UNIXTIME(:before_date) OR
+            (dp.created_at = FROM_UNIXTIME(:same_date) AND dp.purchase_id < CAST(:before_id AS UNSIGNED)))';
+        $timestamp = discount_storage_uint($after['purchase_created_at']);
+        $params += ['before_date'=>$timestamp, 'same_date'=>$timestamp, 'before_id'=>discount_id($after['purchase_id'])];
+    }
     $purchaseColumns = DISCOUNT_LIST_PURCHASE_COLUMNS;
     $memberColumns = discount_list_entry_columns('member_entry');
     $aspColumns = discount_list_entry_columns('asp_entry');
@@ -77,9 +83,12 @@ function list_admin_discount_purchases(PDO $pdo, int $limit = 25, int $offset = 
         SELECT dp.purchase_id, dp.member_id, dp.asp_id, {$purchaseColumns}, {$memberColumns}, {$aspColumns},
                mem.full_name AS member_name, sp.business_name AS asp_name,
                member_entry.member_id AS member_owner, member_entry.asp_id AS member_other,
-               member_entry.invoice_number AS member_invoice,
+               member_entry.invoice_number AS member_invoice, member_entry.verified_by AS member_verifier,
                asp_entry.asp_id AS asp_owner, asp_entry.member_id AS asp_other,
-               asp_entry.invoice_number AS asp_invoice
+               asp_entry.invoice_number AS asp_invoice, asp_entry.verified_by AS asp_verifier,
+               CASE WHEN (member_entry.id IS NOT NULL AND NOT (member_entry.entered_by <=> mem.user_id))
+                      OR (asp_entry.id IS NOT NULL AND NOT (asp_entry.entered_by <=> sp.user_id))
+                    THEN 0 ELSE 1 END AS participant_authored
         {$source}
         LEFT JOIN members mem ON mem.id = dp.member_id
         LEFT JOIN service_providers sp ON sp.id = dp.asp_id
@@ -98,6 +107,7 @@ function list_admin_discount_purchases(PDO $pdo, int $limit = 25, int $offset = 
         'member_entry' => discount_admin_entry($row, 'member'),
         'asp_entry' => discount_admin_entry($row, 'asp'),
         'reconciliation_required' => null,
+        'participant_authored' => discount_storage_uint($row['participant_authored']) === 1,
     ], $rows);
     return ['items' => $items, 'has_more' => $hasMore];
 }
@@ -116,6 +126,7 @@ function discount_admin_entry(array $row, string $side): ?array
         'member_id' => $row[$side . ($member ? '_owner' : '_other')] ?? null,
         'asp_id' => $row[$side . ($member ? '_other' : '_owner')] ?? null,
         'invoice_number' => $row[$side . '_invoice'] ?? null,
+        'verified_by' => isset($row[$side . '_verifier']) ? discount_id($row[$side . '_verifier']) : null,
     ];
 }
 

@@ -80,7 +80,7 @@ require_once __DIR__ . '/../../includes/header.php';
 <aside class="sidebar">
 <div class="discount-brand"><h2>AAPLA <span>SARTHI</span></h2><p>Discount Management System</p></div>    <p class="menu-label">MAIN MENU</p>
     <nav>
-        <a href="index.php" class="discount-nav-link"><span class="nav-icon">▦</span>Dashboard</a>
+        <a href="dashboard.php" class="discount-nav-link"><span class="nav-icon">▦</span>Dashboard</a>
         <a href="transactions.php" class="discount-nav-link"><span class="nav-icon">▤</span>Transactions</a>
         <a href="comparison.php" class="discount-nav-link"><span class="nav-icon">⇄</span>Member vs ASP</a>
         <a href="discrepancies.php" class="discount-nav-link active" aria-current="page"><span class="nav-icon">⚑</span>Discrepancies</a>
@@ -98,7 +98,7 @@ require_once __DIR__ . '/../../includes/header.php';
 <div class="main">
 <header class="topbar">
     <div><div class="eyebrow">Discount monitoring</div><h1>Discrepancy Management</h1><p class="subtitle">Review differences and prepare information for Admin.</p></div>
-    <a href="index.php" class="back">← <span>Dashboard</span></a>
+    <a href="dashboard.php" class="back">← <span>Dashboard</span></a>
 </header>
 <?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 

@@ -108,7 +108,7 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
 
     <p class="menu-label">MAIN MENU</p>
     <nav>
-        <a href="index.php" class="discount-nav-link">▦ Dashboard</a>
+        <a href="dashboard.php" class="discount-nav-link">▦ Dashboard</a>
         <a href="transactions.php" class="discount-nav-link"">▤ Transactions</a>
         <a href="comparison.php" class="discount-nav-link active">⇄ Member vs ASP</a>
         <a href="discrepancies.php" class="discount-nav-link">⚑ Discrepancies</a>
@@ -129,7 +129,7 @@ input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,
         <h1>Member vs ASP Comparison</h1>
         <p class="subtitle">Compare discount entries and identify discrepancies.</p>
     </div>
-    <a href="index.php" class="back">← Dashboard</a>
+    <a href="dashboard.php" class="back">← Dashboard</a>
 </header>
 <?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
 
@@ -271,13 +271,14 @@ if (is_array($reviewResult) && ($reviewResult['account'] ?? null) === (string) c
                 <?php endforeach; ?>
             </div>
         <?php elseif ($record['financial_comparison'] === 'matched'): ?>
-            <p>Both independent amounts match. Verification is separate.</p>
+            <p>Both recorded amounts match. Verification is separate.</p>
         <?php endif; ?>
         <?php
         $verificationHelp = match ($record['verification']) {
             'missing_submission' => 'Verification requires both submissions.',
             'amount_mismatch' => 'Verification requires matching amounts.',
             'review_required' => 'An individual rejection requires review before purchase verification.',
+            'nonparticipant_submission' => 'Both entries must come from their linked Member and ASP accounts before verification.',
             'clearance_required' => 'A new verification requires confirmed reconciliation clearance.',
             'already_verified' => 'Both submissions are recorded as verified.',
             'eligible' => 'Eligible for an explicit verification decision once saving is available.',
