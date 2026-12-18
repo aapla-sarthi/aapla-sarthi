@@ -84,16 +84,26 @@ if (!function_exists('get_db_connection')) {
             PDO::ATTR_STRINGIFY_FETCHES => false,
         ];
 
-        try {
-            $pdo = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
-            return $pdo;
-        } catch (PDOException $e) {
-            // Log only a sanitized error summary; never output credentials or raw exception details to visitors.
-            error_log(sprintf(
-                '[Aapla Sarthi DB] MySQL connection failed (SQLSTATE %s). Verify .env settings and MySQL service.',
-                (string) $e->getCode()
-            ));
-            throw new RuntimeException('Database service is temporarily unavailable. Please try again later.');
+        $lastException = null;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            try {
+                $pdo = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
+                return $pdo;
+            } catch (PDOException $e) {
+                $lastException = $e;
+                $code = (string) $e->getCode();
+                if (!in_array($code, ['1040', '2002', 'HY000'], true) || $attempt === 2) {
+                    break;
+                }
+                usleep(random_int(25000, 75000));
+            }
         }
+
+        // Log only a sanitized error summary; never output credentials or raw exception details to visitors.
+        error_log(sprintf(
+            '[Aapla Sarthi DB] MySQL connection failed (SQLSTATE %s). Verify .env settings and MySQL service.',
+            (string) ($lastException ? $lastException->getCode() : 'unknown')
+        ));
+        throw new RuntimeException('Database service is temporarily unavailable. Please try again later.');
     }
 }

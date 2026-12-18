@@ -247,21 +247,35 @@ $cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
 $registrationId = 0;
 $cardId         = 0;
 
-try {
-    $pdo->beginTransaction();
+$passwordHash      = $isLoggedInMember ? '' : password_hash($password, PASSWORD_DEFAULT);
+$hasDistrictCodeCol = cards_table_has_column($pdo, 'members', 'district_code');
+$hasRegPlanKeyCol   = cards_table_has_column($pdo, 'member_registrations', 'plan_key');
+$hasCardPlanKeyCol  = cards_table_has_column($pdo, 'member_cards', 'plan_key');
+
+$roleStmt = $pdo->prepare("SELECT id FROM roles WHERE name = 'member' LIMIT 1");
+$roleStmt->execute();
+$memberRoleId = $roleStmt->fetchColumn();
+if ($memberRoleId === false) {
+    throw new RuntimeException("Required 'member' role is missing from roles table.");
+}
+
+$maxTxAttempts = 4;
+for ($txAttempt = 1; $txAttempt <= $maxTxAttempts; $txAttempt++) {
+    try {
+        $pdo->beginTransaction();
 
     // 1. Resolve or create user account + 'member' role.
     if ($isLoggedInMember) {
         $userId = (int) current_user_id();
     } else {
-        $existingUserStmt = $pdo->prepare(
-            'SELECT id FROM users WHERE LOWER(email) = LOWER(:email) OR mobile = :mobile LIMIT 1 FOR UPDATE'
-        );
-        $existingUserStmt->execute([
-            ':email'  => $email,
-            ':mobile' => $mobile,
-        ]);
-        $existingUserId = $existingUserStmt->fetchColumn();
+        $existingByEmail = $pdo->prepare('SELECT id FROM users WHERE email = :email LIMIT 1');
+        $existingByEmail->execute([':email' => $email]);
+        $existingUserId = $existingByEmail->fetchColumn();
+        if ($existingUserId === false) {
+            $existingByMobile = $pdo->prepare('SELECT id FROM users WHERE mobile = :mobile LIMIT 1');
+            $existingByMobile->execute([':mobile' => $mobile]);
+            $existingUserId = $existingByMobile->fetchColumn();
+        }
 
         if ($existingUserId !== false) {
             $pdo->rollBack();
@@ -271,8 +285,7 @@ try {
             cards_redirect('register.php?plan=' . urlencode($planKey));
         }
 
-        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-        $userInsert   = $pdo->prepare(
+        $userInsert = $pdo->prepare(
             "INSERT INTO users (email, mobile, password_hash, status)
              VALUES (:email, :mobile, :password_hash, 'active')"
         );
@@ -284,23 +297,19 @@ try {
         $userId = (int) $pdo->lastInsertId();
     }
 
-    $roleStmt = $pdo->prepare("SELECT id FROM roles WHERE name = 'member' LIMIT 1");
-    $roleStmt->execute();
-    $memberRoleId = $roleStmt->fetchColumn();
-    if ($memberRoleId === false) {
-        throw new RuntimeException("Required 'member' role is missing from roles table.");
-    }
-
     $urStmt = $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (:user_id, :role_id)');
     $urStmt->execute([
         ':user_id' => $userId,
         ':role_id' => (int) $memberRoleId,
     ]);
 
-    // 2. Find or create members record.
-    $memberStmt = $pdo->prepare('SELECT id FROM members WHERE user_id = :user_id LIMIT 1 FOR UPDATE');
-    $memberStmt->execute([':user_id' => $userId]);
-    $existingMemberId = $memberStmt->fetchColumn();
+    // 2. Find or create members record (skip FOR UPDATE gap lock for newly created users).
+    $existingMemberId = false;
+    if ($isLoggedInMember) {
+        $memberStmt = $pdo->prepare('SELECT id FROM members WHERE user_id = :user_id LIMIT 1 FOR UPDATE');
+        $memberStmt->execute([':user_id' => $userId]);
+        $existingMemberId = $memberStmt->fetchColumn();
+    }
 
     if ($existingMemberId !== false) {
         $memberId = (int) $existingMemberId;
@@ -349,7 +358,7 @@ try {
             ':terms_accepted'    => 1,
         ];
 
-        if (cards_table_has_column($pdo, 'members', 'district_code')) {
+        if ($hasDistrictCodeCol) {
             $mCols[] = 'district_code';
             $mParams[':district_code'] = $districtCode;
         }
@@ -381,7 +390,7 @@ try {
         ':card_type'         => $cardType,
         ':amount'            => $amount,
     ];
-    if (cards_table_has_column($pdo, 'member_registrations', 'plan_key')) {
+    if ($hasRegPlanKeyCol) {
         $regCols[] = 'plan_key';
         $regParams[':plan_key'] = $planKey;
     }
@@ -434,7 +443,7 @@ try {
         ':card_number'        => $cardNumber,
         ':verification_token' => $verificationToken,
     ];
-    if (cards_table_has_column($pdo, 'member_cards', 'plan_key')) {
+    if ($hasCardPlanKeyCol) {
         $cardCols[] = 'plan_key';
         $cardParams[':plan_key'] = $planKey;
     }
@@ -459,16 +468,24 @@ try {
     $cardInsert->execute($cardParams);
     $cardId = (int) $pdo->lastInsertId();
 
-    $pdo->commit();
-} catch (Throwable $e) {
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
+        $pdo->commit();
+        break;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        $sqlState = ($e instanceof PDOException) ? (string) $e->getCode() : '';
+        $isDeadlock = ($sqlState === '40001' || str_contains($e->getMessage(), '1213'));
+        if ($isDeadlock && $txAttempt < $maxTxAttempts) {
+            usleep(random_int(15000, 60000));
+            continue;
+        }
+        @unlink($photoAbsPath);
+        error_log('[Aapla Sarthi Paid Card Reg] Error: ' . $e->getMessage());
+        cards_set_old_input($oldInput);
+        cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
+        cards_redirect('register.php?plan=' . urlencode($planKey));
     }
-    @unlink($photoAbsPath);
-    error_log('[Aapla Sarthi Paid Card Reg] Error: ' . $e->getMessage());
-    cards_set_old_input($oldInput);
-    cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
-    cards_redirect('register.php?plan=' . urlencode($planKey));
 }
 
 if (function_exists('log_audit')) {
