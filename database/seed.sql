@@ -7,12 +7,53 @@ SET NAMES utf8mb4;
 -- Local setup (For cPanel/production: comment out this line and select your DB in phpMyAdmin first)
 USE aapla_sarthi;
 
-INSERT IGNORE INTO roles (name, display_name) VALUES
-('admin', 'Administrator'),
-('distributor', 'Distributor'),
-('vendor', 'Authorised Vendor'),
-('member', 'Member'),
-('asp', 'Authorised Service Provider');
+INSERT IGNORE INTO roles (name, display_name, access_scope) VALUES
+('admin', 'Administrator', 'internal'),
+('distributor', 'Distributor', 'internal'),
+('vendor', 'Authorised Vendor', 'internal'),
+('member', 'Member', 'public'),
+('asp', 'Authorised Service Provider', 'hybrid');
+
+UPDATE roles SET access_scope = 'internal' WHERE name IN ('admin', 'distributor', 'vendor');
+UPDATE roles SET access_scope = 'public' WHERE name = 'member';
+UPDATE roles SET access_scope = 'hybrid' WHERE name = 'asp';
+
+INSERT IGNORE INTO permissions (code, name, access_scope) VALUES
+('public.asp.search', 'Search authorised service providers', 'public'),
+('public.health_card.register', 'Register for a Health Card', 'public'),
+('public.gold_card.register', 'Register for a Gold Card', 'public'),
+('public.health_awareness.register', 'Submit a Free Health Awareness registration', 'public'),
+('public.asp.register', 'Submit Authorised Service Provider registration', 'public'),
+('internal.distributor.manage', 'Manage distributor registrations', 'internal'),
+('internal.vendor.manage', 'Manage vendor registrations', 'internal'),
+('internal.admin.operations', 'Use all admin panel operations', 'internal'),
+('internal.card.register', 'Create internal and additional card registrations', 'internal'),
+('internal.management.crud', 'Use internal edit, create, update and delete operations', 'internal'),
+('internal.audit.view', 'View the internal audit panel', 'internal');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.access_scope = 'public'
+WHERE r.name IN ('member', 'asp');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.access_scope = 'internal'
+WHERE r.name = 'admin';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code = 'internal.distributor.manage'
+WHERE r.name = 'distributor';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code = 'internal.vendor.manage'
+WHERE r.name = 'vendor';
 
 INSERT IGNORE INTO languages (code, name, is_default, is_active) VALUES
 ('en', 'English', TRUE, TRUE),
@@ -42,6 +83,7 @@ INSERT IGNORE INTO website_settings (setting_key, setting_value, setting_group, 
 ('card_activation_days', '30', 'cards', 'integer', TRUE),
 ('health_card_prefix', 'H', 'cards', 'string', TRUE),
 ('gold_card_prefix', 'G', 'cards', 'string', TRUE),
+('addon_resort_card_prefix', 'A', 'cards', 'string', FALSE),
 ('health_card_amount', '120.00', 'cards', 'decimal', TRUE),
 ('gold_card_amount', '200.00', 'cards', 'decimal', TRUE),
 ('maintenance_mode', '0', 'maintenance', 'boolean', TRUE),
