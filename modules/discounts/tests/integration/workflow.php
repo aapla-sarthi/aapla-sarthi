@@ -352,7 +352,7 @@ foreach ([[$member, $asp], [$asp, $member]] as [$first, $second]) {
     $a = D\submit_discount($start, $first, $validator, $store);
     $firstKey = $first->actor->entryMode === 'member' ? 'member_entry' : 'asp_entry';
     $otherKey = $firstKey === 'member_entry' ? 'asp_entry' : 'member_entry';
-    // Model a pending purchase and retry record issued before the six-digit format.
+    // Model a pending purchase and retry record issued with the original prefixed format.
     $ref = 'PUR-' . str_repeat('a', 32);
     $legacyReceipt = 'SUB-' . str_repeat('b', 32);
     $store->purchases[$ref] = $store->purchases[$a['purchase_reference']];
@@ -398,7 +398,7 @@ foreach ([[$member, $asp], [$asp, $member]] as [$first, $second]) {
     expect("$label valid old reference joins", 'ACCEPTED', $b['code']);
     expect("$label both present before review", 'both_submitted', $b['submission_status']);
     expect("$label matched still pending", 'pending', $b['verification_at_submission']);
-    expect("$label fresh submission uses six digits", 1, preg_match('/\A[4-9][0-9]{5}\z/', $b['reference_id']));
+    expect("$label fresh submission uses six letters and digits", 1, preg_match('/\AS[2-9][2-9A-HJKM-NP-Z]{4}\z/', $b['reference_id']));
     expect("$label receipt has only immutable facts", ['requestDigest', 'purchaseReference', 'submissionReference'],
         array_keys(get_object_vars($store->receipts[$start['form_token']])));
     expect("$label replay preserves legacy references", replayOf($a), D\submit_discount($start, $first, $validator, $store, $rotatedRefs));

@@ -15,9 +15,10 @@ final class ReferenceGenerationFailed extends RuntimeException {}
  */
 final readonly class DiscountReferences
 {
-    private const PURCHASE_MIN = 100_000;
-    private const SUBMISSION_MIN = 400_000;
-    private const REFERENCE_MAX = 999_999;
+    private const PURCHASE_PREFIX = 'P';
+    private const SUBMISSION_PREFIX = 'S';
+    private const DIGITS = '23456789';
+    private const SUFFIX_CHARACTERS = self::DIGITS . 'ABCDEFGHJKMNPQRSTUVWXYZ';
 
     private array $purchasePrefixes;
     private array $submissionPrefixes;
@@ -51,12 +52,12 @@ final readonly class DiscountReferences
 
     public function purchase(): string
     {
-        return self::randomNumber(self::PURCHASE_MIN, self::SUBMISSION_MIN - 1);
+        return self::randomReference(self::PURCHASE_PREFIX);
     }
 
     public function submission(): string
     {
-        return self::randomNumber(self::SUBMISSION_MIN, self::REFERENCE_MAX);
+        return self::randomReference(self::SUBMISSION_PREFIX);
     }
 
     /** Private retry token issued once per intended entry, separate from the session CSRF token. */
@@ -67,19 +68,21 @@ final readonly class DiscountReferences
 
     public function acceptsPurchase(string $value): bool
     {
-        return self::acceptsNumber($value, self::PURCHASE_MIN, self::SUBMISSION_MIN - 1)
+        return self::acceptsShortReference($value, self::PURCHASE_PREFIX)
+            || preg_match('/\A[1-3][0-9]{5}\z/', $value) === 1
             || self::acceptsLegacyReference($value, $this->purchasePrefixes);
     }
 
     public function acceptsSubmission(string $value): bool
     {
-        return self::acceptsNumber($value, self::SUBMISSION_MIN, self::REFERENCE_MAX)
+        return self::acceptsShortReference($value, self::SUBMISSION_PREFIX)
+            || preg_match('/\A[4-9][0-9]{5}\z/', $value) === 1
             || self::acceptsLegacyReference($value, $this->submissionPrefixes);
     }
 
-    private static function acceptsNumber(string $value, int $min, int $max): bool
+    private static function acceptsShortReference(string $value, string $prefix): bool
     {
-        return preg_match('/\A[0-9]{6}\z/', $value) === 1 && (int) $value >= $min && (int) $value <= $max;
+        return preg_match('/\A' . $prefix . '[' . self::DIGITS . '][' . self::SUFFIX_CHARACTERS . ']{4}\z/', $value) === 1;
     }
 
     private static function acceptsLegacyReference(string $value, array $prefixes): bool
@@ -93,10 +96,14 @@ final readonly class DiscountReferences
         return preg_match('/\A[0-9a-f]{64}\z/', $value) === 1;
     }
 
-    private static function randomNumber(int $min, int $max): string
+    private static function randomReference(string $prefix): string
     {
         try {
-            return (string) random_int($min, $max);
+            $reference = $prefix . self::DIGITS[random_int(0, strlen(self::DIGITS) - 1)];
+            for ($index = 0; $index < 4; $index++) {
+                $reference .= self::SUFFIX_CHARACTERS[random_int(0, strlen(self::SUFFIX_CHARACTERS) - 1)];
+            }
+            return $reference;
         } catch (Throwable) {
             throw new ReferenceGenerationFailed('Secure identifier generation is unavailable.');
         }

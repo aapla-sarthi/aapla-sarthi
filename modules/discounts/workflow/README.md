@@ -21,7 +21,7 @@ This PHP 8.2+ library for 64-bit runtimes coordinates one purchase and up to two
 
 **Duplicate prevention has a boundary.** Two accepted `initiate` requests with different tokens create separate purchases. If both people start the same real sale separately, the library cannot infer that they meant the same sale. Offer a choice to join an authorised pending purchase before starting another. If unsure, use `clarify`. Never silently turn a failed join or lost response into a new purchase.
 
-**Remaining decisions.** The shared reference approach is approved. Team D uses six digits for newly generated purchase references and submission receipts. The exact selection or sharing screen, reconciliation process, comparison convention, retry lifetime, reminder timing and exceptional Admin policy remain open.
+**Remaining decisions.** The shared reference approach is approved. Team D uses six characters, including both uppercase letters and digits, for newly generated purchase references and submission receipts. The exact selection or sharing screen, reconciliation process, comparison convention, retry lifetime, reminder timing and exceptional Admin policy remain open.
 
 **Repository baseline.** [Team G PR #5](https://github.com/aapla-sarthi/aapla-sarthi/pull/5) merged at `e855609`. The [discount schema](../../../database/schema.sql) and Team G's authentication foundation are present on `team-d@7ff108c`. This verifies repository content only. See [approval and test requirements](../INTEGRATION.md).
 
@@ -58,7 +58,7 @@ Use [Team G's session](https://github.com/aapla-sarthi/aapla-sarthi/blob/e855609
 
 Bind each private form token to account, active role, profile and session. Reject expired, unissued and cross-session tokens. Reuse the original form token on a legitimate retry, including after a lost response. A refreshed CSRF token is allowed. A new purchase needs a new token. Establish a recovery policy for lost responses after session expiry. Never log tokens, put them in URLs or return them with a receipt.
 
-New purchase references use a random six-digit number from `100000` to `399999`. New submission receipts use `400000` to `999999`. Both are strings in the existing `VARCHAR(100)` columns. The database enforces uniqueness, and the workflow retries reference collisions within its existing attempt limit. Previously issued prefixed references remain valid. List any historical custom prefixes in the corresponding constructor arguments and keep the two legacy prefix lists distinct. Private form tokens continue to use 32 random bytes in 64 lowercase hex characters within `VARCHAR(128)`.
+New purchase references start with `P`, and new submission receipts start with `S`. A random digit from `2` to `9` follows the prefix, then four random letters or digits. The generator omits `0`, `1`, `I`, `L` and `O` to make the codes easier to read. Both are strings in the existing `VARCHAR(100)` columns. The database enforces uniqueness, and the workflow retries reference collisions within its existing attempt limit. Previously issued six-digit and longer prefixed references remain valid. List any historical custom prefixes in the corresponding constructor arguments and keep the two legacy prefix lists distinct. Private form tokens continue to use 32 random bytes in 64 lowercase hex characters within `VARCHAR(128)`.
 
 ## Atomic submission and minimal retry recovery
 

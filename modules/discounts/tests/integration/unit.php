@@ -39,8 +39,8 @@ for ($i = 0; $i < 128; $i++) {
     $tokens[] = $refs->formToken();
 }
 foreach ([
-    ['purchase', $purchases, '/\A[1-3][0-9]{5}\z/', 6],
-    ['submission', $submissions, '/\A[4-9][0-9]{5}\z/', 6],
+    ['purchase', $purchases, '/\AP[2-9][2-9A-HJKM-NP-Z]{4}\z/', 6],
+    ['submission', $submissions, '/\AS[2-9][2-9A-HJKM-NP-Z]{4}\z/', 6],
     ['form token', $tokens, '/\A[0-9a-f]{64}\z/', 64],
 ] as [$name, $batch, $pattern, $length]) {
     expect("$name format", 128, count(preg_grep($pattern, $batch)));
@@ -48,12 +48,14 @@ foreach ([
 }
 expect('private form token varies across sample', 128, count(array_unique($tokens)));
 foreach ([
+    ['P7K4M2', true, false], ['S4M8R2', false, true], ['p7k4m2', false, false],
+    ['PABCDE', false, false], ['S2A1BC', false, false], ['P8OBCC', false, false],
     ['099999', false, false], ['100000', true, false], ['399999', true, false],
     ['400000', false, true], ['999999', false, true], ['1000000', false, false],
     ["123456\n", false, false], ['１２３４５６', false, false],
-] as $index => [$number, $purchase, $submission]) {
-    expect("purchase number boundary $index", $purchase, $refs->acceptsPurchase($number));
-    expect("receipt number boundary $index", $submission, $refs->acceptsSubmission($number));
+] as $index => [$reference, $purchase, $submission]) {
+    expect("purchase format accepts case $index", $purchase, $refs->acceptsPurchase($reference));
+    expect("receipt format accepts case $index", $submission, $refs->acceptsSubmission($reference));
 }
 expect('public identifiers cannot substitute for tokens', false, $refs->acceptsFormToken($purchases[0]));
 expect('submission reference cannot locate a purchase', false, $refs->acceptsPurchase($submissions[0]));
@@ -209,7 +211,7 @@ expect('legacy default purchase accepted', true, $current->acceptsPurchase('PUR-
 expect('legacy default submission accepted', true, $current->acceptsSubmission('SUB-' . $hex));
 expect('previous configured purchase prefix retained', true, $current->acceptsPurchase('ORD-' . $hex));
 expect('previous configured submission prefix retained', true, $current->acceptsSubmission('REC-' . $hex));
-expect('legacy custom prefixes are read-only', 1, preg_match('/\A[1-3][0-9]{5}\z/', $current->purchase()));
+expect('legacy custom prefixes are read-only', 1, preg_match('/\AP[2-9][2-9A-HJKM-NP-Z]{4}\z/', $current->purchase()));
 expect('unlisted prefix refused', false, $refs->acceptsPurchase('ORD-' . $hex));
 expect('historical roles stay distinct', false, $current->acceptsPurchase('REC-' . $hex));
 expect('legacy prefix stays case sensitive', false, $current->acceptsPurchase('pur-' . $hex));
