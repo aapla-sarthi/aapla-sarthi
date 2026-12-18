@@ -33,6 +33,8 @@ $headerUserRole = $headerCentralLogin ? current_user_role() : null;
 // Keep the existing role-specific logout handlers wherever they exist.
 if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/admin/logout.php';
+} elseif ($headerUserRole === 'vendor') {
+    $headerLogoutPath = $basePath . 'modules/vendors/logout.php';
 } elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
     $headerLogoutPath = $basePath . 'modules/distributors/logout.php';
 } elseif ($headerLegacyAdmin) {
@@ -107,8 +109,9 @@ $asLinks = [
     /*
      * Request New Tie-up: points to the public tie-up request form page.
      */
-    'tie_up'      => $basePath . 'modules/home/tie_up.php',
-    'login'       => $basePath . 'modules/admin/login.php',
+    'tie_up'       => $basePath . 'modules/home/tie_up.php',
+    'login'        => $basePath . 'modules/admin/login.php',
+    'vendor_login' => $basePath . 'modules/vendors/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
 ];
 

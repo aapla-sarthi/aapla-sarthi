@@ -37,16 +37,24 @@ try {
     $pdo = cards_payment_db();
     cards_refresh_status($pdo, $userId);
 
+    $extraCols = '';
+    if (function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_registrations', 'plan_key')) {
+        $extraCols .= ', r.plan_key AS reg_plan_key';
+    }
+    if (function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_cards', 'plan_key')) {
+        $extraCols .= ', mc.plan_key AS card_plan_key';
+    }
+
     $stmt = $pdo->prepare(
-        'SELECT mc.*, m.member_code, m.full_name, m.mobile, m.email, m.photograph_path, m.user_id
+        "SELECT mc.*, r.amount{$extraCols}, m.member_code, m.full_name, m.mobile, m.email, m.photograph_path, m.user_id
          FROM member_cards mc
          INNER JOIN members m ON m.id = mc.member_id
          INNER JOIN member_registrations r ON r.id = mc.registration_id AND r.member_id = m.id AND r.card_type = mc.card_type
          WHERE mc.id = :card_id
-           AND r.amount > 0 AND r.status = \'successful\' AND r.registration_type <> \'health_awareness\'
-           AND m.status IN (\'approved\', \'active\')
+           AND r.amount > 0 AND r.status = 'successful' AND r.registration_type <> 'health_awareness'
+           AND m.status IN ('approved', 'active')
            AND m.user_id = :user_id
-         LIMIT 1'
+         LIMIT 1"
     );
     $stmt->execute([
         ':card_id' => $cardId,
@@ -73,7 +81,7 @@ try {
         $cards = [$card];
         paid_add_starts($pdo, $cards);
         $card = $cards[0];
-        $generated  = cards_generate_paid_card_pdf($card);
+        $generated  = cards_generate_paid_card_pdf($card, $pdo);
         $pdfRelPath = (string) ($generated['pdf_path'] ?? '');
         $qrRelPath  = (string) ($generated['qr_code_path'] ?? $qrRelPath);
 

@@ -22,6 +22,40 @@ function cards_capture_event(string $body, string $signature, string $secret): ?
     return [$entity['order_id'] ?? '', $entity['id'] ?? ''];
 }
 
+/**
+ * Verify Razorpay webhook signature via HMAC-SHA256 + hash_equals() and
+ * extract normalized event metadata for payment.captured, order.paid,
+ * payment.failed, refund.created, and refund.processed.
+ *
+ * @return array<string, mixed>
+ */
+function cards_parse_webhook_event(string $body, string $signature, string $secret): array
+{
+    if ($secret === '' || $signature === '') {
+        throw new DomainException('Missing webhook signature or secret.');
+    }
+
+    cards_check_signature($body, $signature, $secret);
+    $decoded = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
+    if (!is_array($decoded)) {
+        throw new UnexpectedValueException('Invalid webhook payload.');
+    }
+
+    $eventName = (string) ($decoded['event'] ?? '');
+    $paymentEntity = $decoded['payload']['payment']['entity'] ?? [];
+    $orderEntity   = $decoded['payload']['order']['entity'] ?? [];
+    $refundEntity  = $decoded['payload']['refund']['entity'] ?? [];
+
+    return [
+        'event'         => $eventName,
+        'order_id'      => (string) ($paymentEntity['order_id'] ?? ($orderEntity['id'] ?? '')),
+        'payment_id'    => (string) ($paymentEntity['id'] ?? ($refundEntity['payment_id'] ?? '')),
+        'refund_id'     => (string) ($refundEntity['id'] ?? ''),
+        'refund_amount' => (int) ($refundEntity['amount'] ?? 0),
+        'refund_status' => (string) ($refundEntity['status'] ?? ''),
+    ];
+}
+
 function cards_api(string $path, ?array $payload = null): array
 {
     if (!extension_loaded('curl')) {

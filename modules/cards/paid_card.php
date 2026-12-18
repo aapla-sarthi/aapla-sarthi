@@ -1,55 +1,172 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__.'/includes/bootstrap.php';
-require_once __DIR__.'/includes/card_payments.php';
+
+require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/card_payments.php';
+require_once __DIR__ . '/includes/card_pdf_helper.php';
+
 require_role(['member'], 'login.php');
 header('Cache-Control: private, no-store');
+
 $db = cards_payment_db();
-$user = (int)current_user_id();
+$user = (int) current_user_id();
 cards_refresh_status($db, $user);
-$cards = cards_query($db, "SELECT c.id,c.card_type,c.card_number,c.registration_date,
-    c.payment_date,c.activation_date,c.expiry_date,m.member_code,m.full_name,m.photograph_path
-    FROM member_cards c JOIN members m ON m.id=c.member_id
+
+$extraCols = '';
+if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_registrations', 'plan_key')) {
+    $extraCols .= ', r.plan_key AS reg_plan_key';
+}
+if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_cards', 'plan_key')) {
+    $extraCols .= ', c.plan_key AS card_plan_key';
+}
+
+$cards = cards_query($db, "SELECT c.id, c.card_type, c.card_number, c.registration_date,
+    c.payment_date, c.activation_date, c.expiry_date, r.amount{$extraCols},
+    m.member_code, m.full_name, m.photograph_path
+    FROM member_cards c
+    JOIN members m ON m.id=c.member_id
     JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id AND r.card_type=c.card_type
     WHERE c.id=? AND m.user_id=? AND c.status='active' AND c.payment_date IS NOT NULL
     AND r.amount>0 AND r.status='successful' AND r.registration_type<>'health_awareness'
     AND m.status IN ('approved','active') AND DATE(c.activation_date)<=CURDATE() AND c.expiry_date>=CURDATE()",
-    [(int)filter_input(INPUT_GET,'card_id',FILTER_VALIDATE_INT),$user])->fetchAll(PDO::FETCH_ASSOC);
+    [(int) filter_input(INPUT_GET, 'card_id', FILTER_VALIDATE_INT), $user])->fetchAll(PDO::FETCH_ASSOC);
+
 if (!$cards) {
     http_response_code(404);
     exit('Active membership card unavailable.');
 }
-paid_add_starts($db,$cards);
+
+paid_add_starts($db, $cards);
 $c = $cards[0];
-$photo = (string)$c['photograph_path'];
+
+$plan          = cards_resolve_card_plan_details($c, $db);
+$isGold        = ($c['card_type'] === 'gold');
+$cardTitle     = $isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card';
+$packageName   = (string) ($plan['name'] ?? $cardTitle);
+$categories    = (array) ($plan['categories'] ?? []);
+$catSummary    = count($categories) > 4
+    ? implode(', ', array_slice($categories, 0, 4)) . ' +' . (count($categories) - 4) . ' more'
+    : implode(', ', $categories);
+$catFull       = implode(', ', $categories);
+$supportNumber = cards_get_support_number($db);
+
+$photoRaw = ltrim(str_replace('\\', '/', trim((string) ($c['photograph_path'] ?? ''))), '/');
+$hasPhoto = $photoRaw !== ''
+    && preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoRaw)
+    && is_file(PROJECT_ROOT . '/' . $photoRaw);
+$initials = strtoupper(substr(trim((string) $c['full_name']), 0, 2) ?: 'AS');
+$issueDate = paid_date($c['activation_date'] ?: ($c['payment_date'] ?: $c['registration_date']));
 ?>
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="../../assets/images/favicon.png">
-<title><?= e($c['card_number']) ?> · Aapla Sarthi</title>
+<title><?= e($c['card_number']) ?> &middot; Aapla Sarthi</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#edf2f9;color:#102858;font:16px Arial,sans-serif}
-main{max-width:560px;margin:9vh auto;padding:16px}
-article{container-type:inline-size;background:white;border:1px solid #aebed7;border-radius:3.5%/5.5%;overflow:hidden;aspect-ratio:85.6/54}
-header,section,footer{display:flex;align-items:center;justify-content:space-between}
-header{background:#173a8a;color:white;padding:3cqw 5cqw;font:bold 4.1cqw Arial;border-bottom:1.2cqw solid #ffdf00}
-header span{font-size:3cqw;color:#ffdf00}section{height:33cqw;padding:2cqw 5cqw;gap:3cqw}
-section div{min-width:0}img{flex-shrink:0;width:20cqw;height:25cqw;object-fit:cover;border-radius:2cqw}
-b{display:block;font-size:3.6cqw;overflow-wrap:anywhere}small{display:block;color:#43618b;font-size:2.6cqw;margin:1cqw 0}
-footer{margin:0 5cqw;border-top:1px solid #aebed7;padding-top:2cqw}footer b{font-size:3.25cqw}
-nav{display:flex;justify-content:space-between;align-items:center;margin:24px 0}button{padding:12px 16px;background:#173a8a;color:white;border:0;border-radius:8px;cursor:pointer}
-@media print{body{background:white;print-color-adjust:exact}main{margin:0;padding:0;width:85.6mm}nav,p{display:none}article{height:54mm;break-inside:avoid}}
-</style></head><body><main>
-<article>
-<header>Aapla Sarthi <span>Aapla Suvidha <?= e(ucfirst($c['card_type'])) ?> Card</span></header>
-<section><div><b style="font-size:<?= mb_strlen($c['full_name']) > 80 ? '2.3' : '3.6' ?>cqw"><?= e($c['full_name']) ?></b><small>Member <?= e($c['member_code']) ?></small>
-<b><?= e($c['card_number']) ?></b></div>
-<?php if (preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD',$photo)): ?>
-<img src="../../<?= e($photo) ?>" alt="Member photograph">
-<?php endif; ?></section>
-<footer><div><small>Registration Date</small><b><?= e(paid_date($c['registration_date'])) ?></b></div>
-<div><small>Validity Period</small><b><?= e(paid_period($c)) ?></b></div></footer>
-</article>
-<nav><a href="dashboard.php">Back to dashboard</a><button onclick="window.print()">Print or save PDF</button></nav>
-<p>For a physical card, print at 100% scale with headers and footers off. Trim to the card border.</p>
-</main></body></html>
+*{box-sizing:border-box}
+body{margin:0;background:#edf2f9;color:#13213F;font:15px/1.45 Arial,sans-serif}
+main{max-width:600px;margin:28px auto;padding:16px}
+.card-stack{display:grid;gap:20px}
+.id-card{background:#fff;border:1.5px solid #b7caee;border-radius:14px;overflow:hidden;box-shadow:0 8px 24px rgba(15,42,107,.1)}
+.id-card.is-gold{border-color:#e7c654;background:linear-gradient(175deg,#fffdf2 0%,#fff 55%)}
+.id-head{background:#173A8A;color:#fff;padding:12px 18px;border-bottom:4px solid #FFDF00;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.id-card.is-gold .id-head{background:#8A6100}
+.id-brand{font-weight:800;font-size:16px;letter-spacing:.03em}
+.id-sub{font-size:12px;opacity:.92}
+.id-side{font-size:11px;font-weight:800;background:#FFDF00;color:#0B1F52;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.id-front-body{padding:16px 18px;display:flex;gap:16px;align-items:flex-start}
+.id-photo{width:84px;height:102px;border-radius:10px;object-fit:cover;border:1.5px solid #cbd5e1;flex-shrink:0}
+.id-initials{width:84px;height:102px;border-radius:10px;background:#e8eefa;color:#173A8A;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px;border:1.5px solid #b7caee;flex-shrink:0}
+.id-info{min-width:0;flex:1;display:grid;gap:4px}
+.id-name{font-size:17px;font-weight:800;color:#13213F;overflow-wrap:anywhere}
+.id-row{font-size:13px;color:#334155}
+.id-row strong{color:#173A8A}
+.id-card.is-gold .id-row strong{color:#7A5200}
+.id-foot{padding:10px 18px;background:#f4f7fc;border-top:1px solid #dce3f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12.5px}
+.id-back-body{padding:14px 18px;display:grid;gap:10px;font-size:12.5px;color:#334155}
+.id-back-block strong{display:block;color:#173A8A;margin-bottom:2px;font-size:12.5px}
+.not-ins{background:#B91C1C;color:#fff;text-align:center;font-weight:800;font-size:12.5px;letter-spacing:.05em;padding:8px 12px}
+nav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:20px 0 8px}
+.btn{display:inline-block;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;cursor:pointer;border:1.5px solid #173A8A}
+.btn-primary{background:#173A8A;color:#fff}
+.btn-outline{background:#fff;color:#173A8A}
+@media print{
+  body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  main{margin:0;padding:8mm;max-width:none}
+  nav,.print-hint{display:none}
+  .id-card{box-shadow:none;break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="card-stack">
+    <!-- CARD FRONT -->
+    <article class="id-card <?= $isGold ? 'is-gold' : '' ?>">
+      <header class="id-head">
+        <div>
+          <div class="id-brand">AAPLA SARTHI</div>
+          <div class="id-sub"><?= e($cardTitle) ?></div>
+        </div>
+        <span class="id-side">FRONT &bull; 365 DAYS</span>
+      </header>
+      <div class="id-front-body">
+        <?php if ($hasPhoto): ?>
+          <img class="id-photo" src="../../<?= e($photoRaw) ?>" alt="<?= e($c['full_name']) ?>">
+        <?php else: ?>
+          <div class="id-initials" aria-hidden="true"><?= e($initials) ?></div>
+        <?php endif; ?>
+        <div class="id-info">
+          <div class="id-name"><?= e($c['full_name']) ?></div>
+          <div class="id-row"><strong>Membership ID:</strong> <?= e($c['card_number']) ?> (<?= e($c['member_code']) ?>)</div>
+          <div class="id-row"><strong>Selected Package:</strong> <?= e($packageName) ?></div>
+          <div class="id-row"><strong>Eligible Categories:</strong> <?= e($catSummary) ?></div>
+        </div>
+      </div>
+      <footer class="id-foot">
+        <span><strong>Issue Date:</strong> <?= e($issueDate) ?></span>
+        <span><strong>Valid Till:</strong> <?= e(paid_date($c['expiry_date'])) ?></span>
+      </footer>
+    </article>
+
+    <!-- CARD BACK -->
+    <article class="id-card <?= $isGold ? 'is-gold' : '' ?>">
+      <header class="id-head">
+        <div>
+          <div class="id-brand">AAPLA SUVIDHA &bull; MEMBERSHIP DETAILS</div>
+          <div class="id-sub">Package: <?= e($packageName) ?> &middot; ID: <?= e($c['card_number']) ?></div>
+        </div>
+        <span class="id-side">BACK SIDE</span>
+      </header>
+      <div class="id-back-body">
+        <div class="id-back-block">
+          <strong>Eligible Discount Categories</strong>
+          <span><?= e($catFull) ?></span>
+        </div>
+        <div class="id-back-block">
+          <strong>Discount Usage Instructions</strong>
+          <span>Show this card with Membership ID and photo at participating partner businesses. Unlimited usage during validity; no wallet balance or recharge required.</span>
+        </div>
+        <div class="id-back-block">
+          <strong>Offline Verification Instructions</strong>
+          <span>During internet/power outage, partner may verify using Membership ID, photo, and the latest printed Offline Member Register.</span>
+        </div>
+        <div class="id-back-block">
+          <strong>Terms &amp; Customer Support</strong>
+          <span>Non-transferable; valid only at participating Aapla Sarthi sticker outlets. Support: <strong><?= e($supportNumber) ?></strong></span>
+        </div>
+      </div>
+      <div class="not-ins">NOT AN INSURANCE CARD</div>
+    </article>
+  </div>
+
+  <nav>
+    <a href="dashboard.php" class="btn btn-outline">Back to Dashboard</a>
+    <button type="button" class="btn btn-primary" onclick="window.print()">Print Front &amp; Back Card</button>
+  </nav>
+  <p class="print-hint" style="color:#475569;font-size:13px;">Tip: Enable background graphics in your print dialog for best results.</p>
+</main>
+</body>
+</html>

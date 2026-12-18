@@ -35,12 +35,15 @@ function get_authenticated_vendor_id(PDO $pdo): int
         deny_unauthorized_access(401, 'Authentication required.');
     }
 
+    // users.status is checked too: a blocked/inactive login must lose access immediately.
     $stmt = $pdo->prepare("
-        SELECT id
-        FROM vendors
-        WHERE user_id = :user_id
-          AND approval_status = 'approved'
-          AND activation_status = 'active'
+        SELECT v.id
+        FROM vendors v
+        INNER JOIN users u ON u.id = v.user_id
+        WHERE v.user_id = :user_id
+          AND v.approval_status = 'approved'
+          AND v.activation_status = 'active'
+          AND u.status = 'active'
         LIMIT 1
     ");
     $stmt->execute([':user_id' => (int) $userId]);
@@ -65,6 +68,22 @@ function resolve_date_filter_range(
     ?string $customEnd = null
 ): array {
     $period = strtolower(trim($period));
+
+    if ($period === 'custom') {
+        // Accept only real calendar dates (rejects 2026-02-31) and fix reversed ranges.
+        $validDate = static function (?string $d): ?string {
+            if ($d === null) {
+                return null;
+            }
+            $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $d);
+            return ($dt !== false && $dt->format('Y-m-d') === $d) ? $d : null;
+        };
+        $customStart = $validDate($customStart);
+        $customEnd = $validDate($customEnd);
+        if ($customStart !== null && $customEnd !== null && $customStart > $customEnd) {
+            [$customStart, $customEnd] = [$customEnd, $customStart];
+        }
+    }
 
     return match ($period) {
         'daily'   => [
@@ -142,6 +161,17 @@ function get_vendor_dashboard_kpis(PDO $pdo): array
         WHERE recipient_type = 'vendor'
           AND vendor_id = :vendor_id
           AND status <> 'cancelled'
+          AND NOT EXISTS (
+              SELECT 1 FROM member_registrations mr_r
+              WHERE mr_r.id = commission_ledger.source_registration_id
+                AND mr_r.status = 'refunded'
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM payments p_r
+              INNER JOIN member_registrations mr_p ON mr_p.id = p_r.registration_id
+              WHERE p_r.id = commission_ledger.source_payment_id
+                AND (p_r.status = 'refunded' OR mr_p.status = 'refunded')
+          )
     ";
     $cStmt = $pdo->prepare($commSql);
     $cStmt->execute([':vendor_id' => $vendorId]);
@@ -183,7 +213,8 @@ function get_vendor_members_paginated(
     $search = trim($search);
     if ($search !== '') {
         $where .= " AND (m.full_name LIKE :q_name OR m.member_code LIKE :q_code OR m.mobile LIKE :q_mobile)";
-        $like = '%' . $search . '%';
+        // Escape LIKE wildcards typed by the user (% and _) so they match literally.
+        $like = '%' . addcslashes($search, '\\%_') . '%';
         $params[':q_name'] = $like;
         $params[':q_code'] = $like;
         $params[':q_mobile'] = $like;
@@ -192,6 +223,13 @@ function get_vendor_members_paginated(
     $countStmt = $pdo->prepare("SELECT COUNT(*) FROM members m {$where}");
     $countStmt->execute($params);
     $total = (int) $countStmt->fetchColumn();
+
+    // Clamp out-of-range pages so a stale link shows the last page, not an empty one.
+    $lastPage = max(1, (int) ceil($total / $perPage));
+    if ($page > $lastPage) {
+        $page = $lastPage;
+        $offset = ($page - 1) * $perPage;
+    }
 
     $dataSql = "
         SELECT
@@ -211,7 +249,11 @@ function get_vendor_members_paginated(
             mc.activation_date
         FROM members m
         LEFT JOIN member_registrations mr
-               ON mr.member_id = m.id AND mr.vendor_id = m.vendor_id
+               ON mr.id = (
+                   SELECT MAX(r2.id)
+                   FROM member_registrations r2
+                   WHERE r2.member_id = m.id AND r2.vendor_id = m.vendor_id
+               )
         LEFT JOIN member_cards mc
                ON mc.registration_id = mr.id
         {$where}
@@ -292,6 +334,12 @@ function get_vendor_ledger_paginated(
     $countStmt->execute($params);
     $total = (int) $countStmt->fetchColumn();
 
+    $lastPage = max(1, (int) ceil($total / $perPage));
+    if ($page > $lastPage) {
+        $page = $lastPage;
+        $offset = ($page - 1) * $perPage;
+    }
+
     $sql = "
         SELECT
             cl.id AS ledger_id,
@@ -305,7 +353,7 @@ function get_vendor_ledger_paginated(
             cl.commission_percent AS commission_percentage,
             cl.commission_amount AS total_commission,
             cl.paid_amount AS commission_paid,
-            cl.pending_amount AS commission_pending,
+            CASE WHEN cl.status = 'cancelled' THEN 0.00 ELSE cl.pending_amount END AS commission_pending,
             cl.payment_status,
             cl.status AS commission_status
         FROM commission_ledger cl
@@ -355,7 +403,9 @@ function get_vendor_report_summary(
     $vendorId = get_authenticated_vendor_id($pdo);
     $range = resolve_date_filter_range($period, $customStart, $customEnd);
 
-    $where = "WHERE recipient_type = 'vendor' AND vendor_id = :vendor_id AND status <> 'cancelled'";
+    $where = "WHERE recipient_type = 'vendor' AND vendor_id = :vendor_id AND status <> 'cancelled'"
+        . " AND NOT EXISTS (SELECT 1 FROM member_registrations mr_r WHERE mr_r.id = commission_ledger.source_registration_id AND mr_r.status = 'refunded')"
+        . " AND NOT EXISTS (SELECT 1 FROM payments p_r INNER JOIN member_registrations mr_p ON mr_p.id = p_r.registration_id WHERE p_r.id = commission_ledger.source_payment_id AND (p_r.status = 'refunded' OR mr_p.status = 'refunded'))";
     $params = [':vendor_id' => $vendorId];
 
     if ($range['start'] !== null) {
@@ -428,7 +478,7 @@ function get_vendor_ledger_for_export(
             cl.commission_percent AS commission_percentage,
             cl.commission_amount AS total_commission,
             cl.paid_amount AS commission_paid,
-            cl.pending_amount AS commission_pending,
+            CASE WHEN cl.status = 'cancelled' THEN 0.00 ELSE cl.pending_amount END AS commission_pending,
             cl.payment_status
         FROM commission_ledger cl
         LEFT JOIN member_registrations mr ON mr.id = cl.source_registration_id

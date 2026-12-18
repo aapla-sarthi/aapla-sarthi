@@ -110,7 +110,7 @@ function current_admin(): ?array
 
 function require_admin(): array
 {
-    require_role(['admin'], 'login.php');
+    require_role(['admin'], app_url('modules/admin/login.php'));
     return current_admin();
 }
 

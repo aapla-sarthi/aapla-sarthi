@@ -64,7 +64,7 @@ $footerGroups = [
         ['Request New Tie-up', 'tie_up'],
     ],
     'User Login & Dashboards' => [
-        ['Member Login', 'login'], ['Authorised Vendor Login', 'login'],
+        ['Member Login', 'login'], ['Authorised Vendor Login', 'vendor_login'],
         ['Distributor Login', 'login'], ['Authorised Service Provider Login', 'login'],
     ],
     'Help & Customer Support' => [

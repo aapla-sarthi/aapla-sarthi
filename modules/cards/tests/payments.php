@@ -55,7 +55,7 @@ cards_query($db, "INSERT INTO vendors(id,vendor_code,business_name,contact_perso
 cards_query($db, "INSERT INTO members(id,user_id,member_code,vendor_id,distributor_id,full_name,mobile,address,pincode)
     VALUES(1,1,'M1',1,1,'Test','0000000003','Test','400001')");
 cards_query($db, "INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount)
-    VALUES(1,1,'vendor','health',120),(2,1,'vendor','gold',200)");
+    VALUES(1,1,'vendor','health',50),(2,1,'vendor','gold',299)");
 cards_query($db, "INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
     VALUES(1,1,1,'health','H-1','one',NOW()),(2,2,1,'gold','G-1','two',NOW())");
 $get = fn($sql, $args=[])=>cards_query($db, $sql, $args)->fetchColumn();
@@ -63,7 +63,7 @@ $create = fn($body)=>['id'=>'order_'.$body['receipt'], 'status'=>'created'] + $b
 rejected(fn()=>cards_purchase($db,1,2,false,1), 'another user denied');
 rejected(fn()=>cards_purchase($db,1,1,false,2), 'registration mismatch denied');
 rejected(fn()=>cards_check_signature('example','invalid','test'), 'invalid signature denied');
-foreach ([1=>12000,2=>20000] as $id=>$amount) {
+foreach ([1=>5000,2=>29900] as $id=>$amount) {
     rejected(fn()=>cards_capture_event('{}','invalid',random_bytes(32)), 'unsigned capture rejected');
     try {
         cards_order($db,$id,1,false,$id,fn($body)=>['status'=>'paid']+$create($body));
@@ -107,18 +107,18 @@ foreach ([1=>12000,2=>20000] as $id=>$amount) {
     $credits = cards_query($db, "SELECT recipient_type,pending_amount FROM commission_ledger l
         JOIN payments p ON p.id=l.source_payment_id WHERE p.registration_id=? AND l.payment_status='pending'
         ORDER BY recipient_type", [$id])->fetchAll(PDO::FETCH_KEY_PAIR);
-    check(count($credits)===2 && $credits['vendor']===($id===1?'24.00':'40.00')
-        && $credits['distributor']===($id===1?'12.00':'20.00'), "correct outstanding credits for registration $id");
+    check(count($credits)===2 && $credits['vendor']===($id===1?'10.00':'59.80')
+        && $credits['distributor']===($id===1?'5.00':'29.90'), "correct outstanding credits for registration $id");
     check($get("SELECT COUNT(*) FROM payments WHERE registration_id=? AND verification_status='verified'", [$id])===1,
         'signed checkout and repeated capture reconcile');
-    check((bool)$get("SELECT status='inactive' AND registration_date=payment_date AND activation_date=DATE(payment_date)+INTERVAL 30 DAY
+    check((bool)$get("SELECT status='active' AND registration_date=payment_date AND activation_date=DATE(payment_date)
         AND expiry_date=DATE(activation_date+INTERVAL 1 YEAR-INTERVAL 1 DAY) FROM member_cards WHERE id=?", [$id]), "activation and expiry $id");
     check((bool)$get("SELECT status='successful' FROM member_registrations WHERE id=?", [$id]), 'registration paid');
 }
 check($get("SELECT GROUP_CONCAT(commission_amount ORDER BY commission_amount) FROM commission_ledger")
-    === '12.00,20.00,24.00,40.00','exact commission amounts with no duplicates');
+    === '5.00,10.00,29.90,59.80','exact commission amounts with no duplicates');
 cards_refresh_status($db,1);
-check(!$get("SELECT COUNT(*) FROM member_cards WHERE status='active'"),'no early activation');
+check($get("SELECT COUNT(*) FROM member_cards WHERE status='active'") === 2,'immediate activation');
 cards_query($db, "UPDATE member_cards SET activation_date=NOW()-INTERVAL 1 DAY");
 cards_refresh_status($db);
 check($get("SELECT COUNT(*) FROM member_cards WHERE status='active'") === 2,'automatic activation');
@@ -130,7 +130,7 @@ foreach ([1=>30,2=>-5] as $id=>$days) {
     [, $order] = cards_order($db,$id,1,true,0,$create);
     check(cards_order($db,$id,1,true,0,$create)[1] === $order,'renewal reuses pending order');
     $tx = 'pay_renew'.$id;
-    $remote = ['id'=>$tx,'order_id'=>$order,'amount'=>$id===1 ? 12000 : 20000]+$data;
+    $remote = ['id'=>$tx,'order_id'=>$order,'amount'=>$id===1 ? 5000 : 29900]+$data;
     cards_settle($db,$remote,$order,$tx);
     cards_settle($db,$remote,$order,$tx);
     $offset = max(0,$days+1);
@@ -147,17 +147,17 @@ cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(2,'test','ac
 cards_query($db, "INSERT INTO members(id,user_id,member_code,full_name,mobile,address,pincode)
     VALUES(2,2,'M2','Test','0000000004','Test','400001')");
 cards_query($db, "INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount)
-    VALUES(3,2,'self','health',120)");
+    VALUES(3,2,'self','health',50)");
 cards_query($db, "INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
     VALUES(3,3,2,'health','H-3','three',NOW())");
 [, $order] = cards_order($db,3,2,false,3,$create);
-$remote = ['order_id'=>$order,'amount'=>12000,'id'=>'pay_1']+$data;
+$remote = ['order_id'=>$order,'amount'=>5000,'id'=>'pay_1']+$data;
 try {
     cards_settle($db,$remote,$order,'pay_1');
     throw new RuntimeException('Transaction reused');
-} catch (PDOException $e) {
-    check($e->getCode()==='23000' && !$db->inTransaction() &&
-        $get("SELECT status FROM payments WHERE registration_id=3")==='pending','duplicate transaction rolls back');
+} catch (DomainException $e) {
+    check(!$db->inTransaction() &&
+        $get("SELECT status FROM payments WHERE registration_id=3")==='pending','duplicate transaction rejected');
 }
 $remote['id'] = 'pay_3';
 cards_settle($db,$remote,$order,'pay_3');
@@ -169,14 +169,14 @@ foreach ([4 => 'vendor', 5 => 'distributor'] as $id => $role) {
         VALUES(?,?,?,'Example',?,'Test','400001',?,?)",
         [$id,$id,'M'.$id,'900000000'.$id,$id===4?1:null,$id===5?1:null]);
     cards_query($db, "INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount)
-        VALUES(?,?,'self','health',120)", [$id,$id]);
+        VALUES(?,?,'self','health',50)", [$id,$id]);
     cards_query($db, "INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
         VALUES(?,?,?,'health',?,?,NOW())", [$id,$id,$id,'H-'.$id,'token'.$id]);
     [, $order] = cards_order($db,$id,$id,false,$id,$create);
     cards_refresh_status($db);
     check($get("SELECT status FROM member_cards WHERE id=?", [$id])==='pending', 'abandoned order stays unpaid');
     $tx = 'pay_'.$id;
-    cards_settle($db,['id'=>$tx,'order_id'=>$order,'amount'=>12000]+$data,$order,$tx);
+    cards_settle($db,['id'=>$tx,'order_id'=>$order,'amount'=>5000]+$data,$order,$tx);
     $rows = cards_query($db, "SELECT recipient_type FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
         WHERE p.registration_id=? AND l.payment_status='pending' AND l.pending_amount=l.commission_amount",
         [$id])->fetchAll(PDO::FETCH_COLUMN);
@@ -194,11 +194,11 @@ check(!$get("SELECT COUNT(*) FROM member_cards c JOIN member_registrations r ON 
 
 require_once __DIR__.'/../migrate_paid_dates.php';
 $sample = paid_schedule('2026-12-15 12:15:12');
-check($sample['activation']==='2027-01-14 00:00:00' && $sample['expiry']==='2028-01-13','inclusive example');
+check($sample['activation']==='2026-12-15 00:00:00' && $sample['expiry']==='2027-12-14','inclusive example');
 check(paid_end('2028-02-29')==='2029-02-27','leap anniversary clamped before subtraction');
 $dates = ['activation_date'=>$sample['activation'],'expiry_date'=>$sample['expiry'],'payment_date'=>'2026-12-15'];
-check(paid_period($dates)==='14-01-2027 – 13-01-2028','card validity display');
-foreach (['2027-01-13'=>'inactive','2027-01-14'=>'active','2028-01-13'=>'active','2028-01-14'=>'expired'] as $on=>$expected) {
+check(paid_period($dates)==='15-12-2026 – 14-12-2027','card validity display');
+foreach (['2026-12-14'=>'inactive','2026-12-15'=>'active','2027-12-14'=>'active','2027-12-15'=>'expired'] as $on=>$expected) {
     check(paid_state($dates,$on)===$expected,"boundary $on");
 }
 $log = static function(string $message): void {};
