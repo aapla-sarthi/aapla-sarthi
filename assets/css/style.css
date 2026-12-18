@@ -662,3 +662,28 @@ a.hero-slide-label strong { color: var(--yellow); }
     .site-header:not(.header-compact) .dash-full { display: none; }
     .site-header:not(.header-compact) .dash-short { display: inline; }
 }
+
+/* Watch our video (YouTube link from Admin) – Team A, 18 Dec */
+.yt-section { padding-top: 40px; padding-bottom: 40px; }
+.yt-strip {
+    display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+    background: #fff; border-radius: var(--radius); padding: 22px 26px;
+    box-shadow: var(--shadow); border-left: 6px solid #e62117;
+}
+.yt-icon { color: #e62117; display: inline-flex; flex-shrink: 0; }
+.yt-text { flex: 1; min-width: 220px; }
+.yt-text h2 { margin: 0 0 4px; color: var(--blue); font-size: 22px; }
+.yt-text p { margin: 0; color: var(--muted); }
+.yt-url { display: inline-block; margin-top: 6px; font-size: 14px; font-weight: 600; word-break: break-all; }
+.yt-btn { min-height: 46px; padding: 10px 22px; white-space: nowrap; }
+.yt-soon {
+    display: inline-flex; align-items: center; min-height: 42px; padding: 8px 16px;
+    border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-weight: 700;
+}
+@media (max-width: 600px) {
+    .yt-strip { padding: 18px; gap: 14px; }
+    .yt-btn, .yt-soon { width: 100%; justify-content: center; }
+}
+.footer-address { line-height: 1.6; }
+.footer-address strong { color: #fff; }
+.footer-office-phone { margin-top: -4px; }
