@@ -72,7 +72,7 @@ $footerGroups = [
         ['How to Register', 'help'], ['How to Download Digital Card', 'help'],
         ['How to Use Health Card', 'help'], ['How to Use Gold Card', 'help'],
         ['How to Find Service Providers', 'help'], ['How to Enter Discount Details', 'help'],
-        ['Contact Support', 'contact'],
+        ['Raise a Support Request', 'support'], ['Contact Support', 'contact'],
     ],
     'Legal Information' => [
         ['Terms & Conditions', 'help'], ['Privacy Policy', 'help'],
@@ -136,6 +136,7 @@ $footerGroups = [
                 <p>Phone: <a href="tel:<?php echo as_e(preg_replace('/[^\d+]/', '', $fPhone)); ?>"><?php echo as_e($fPhone); ?></a></p>
                 <p>Email: <a href="mailto:<?php echo as_e($fEmail); ?>"><?php echo as_e($fEmail); ?></a></p>
                 <p>Support: <a href="mailto:<?php echo as_e($fSupport); ?>"><?php echo as_e($fSupport); ?></a></p>
+                <a href="<?php echo as_e($link('support')); ?>" class="btn btn-accent footer-support-btn"><?php echo as_e(t('support_footer_btn')); ?></a>
                 <?php if ($fAddress !== ''): ?><p><?php echo nl2br(as_e($fAddress)); ?></p><?php endif; ?>
             </div>
 
