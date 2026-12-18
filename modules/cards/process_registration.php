@@ -483,7 +483,13 @@ for ($txAttempt = 1; $txAttempt <= $maxTxAttempts; $txAttempt++) {
         @unlink($photoAbsPath);
         error_log('[Aapla Sarthi Paid Card Reg] Error: ' . $e->getMessage());
         cards_set_old_input($oldInput);
-        cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
+        if ($sqlState === '23000' && (str_contains($e->getMessage(), 'uk_users_email') || str_contains($e->getMessage(), 'uk_users_mobile'))) {
+            cards_set_flash('error', 'An account with this email or mobile already exists. Please log in first to apply.');
+        } elseif ($sqlState === '23000' && str_contains($e->getMessage(), 'uk_member_card_type')) {
+            cards_set_flash('error', 'You already have a ' . ucfirst($cardType) . ' Card registration on your account.');
+        } else {
+            cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
+        }
         cards_redirect('register.php?plan=' . urlencode($planKey));
     }
 }

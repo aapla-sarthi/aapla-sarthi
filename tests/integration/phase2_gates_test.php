@@ -74,12 +74,13 @@ $pdo->exec("DELETE FROM users WHERE email IN ('p2dist@example.com', 'p2mem@examp
 $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
 
 // 1. Gate 6: Rule selection with active 10%, future 15%, expired 25%, disabled 30%
-$pdo->exec("DELETE FROM commission_rules WHERE recipient_type = 'distributor' AND transaction_type = 'member_registration'");
+$pdo->exec("UPDATE commission_rules SET is_active = 0 WHERE recipient_type = 'distributor' AND transaction_type = 'member_registration'");
 $pdo->exec("INSERT INTO commission_rules (recipient_type, transaction_type, commission_percent, effective_from, effective_to, is_active) VALUES
   ('distributor', 'member_registration', 25.00, '2024-01-01 00:00:00', '2025-01-01 00:00:00', 1),
   ('distributor', 'member_registration', 30.00, '2026-02-01 00:00:00', NULL, 0),
   ('distributor', 'member_registration', 15.00, '2029-01-01 00:00:00', NULL, 1),
-  ('distributor', 'member_registration', 10.00, '2026-01-01 00:00:00', NULL, 1)");
+  ('distributor', 'member_registration', 10.00, '2026-01-01 00:00:00', NULL, 1)
+  ON DUPLICATE KEY UPDATE commission_percent = VALUES(commission_percent), effective_to = VALUES(effective_to), is_active = VALUES(is_active)");
 $activeRuleId = (int) $pdo->query("SELECT id FROM commission_rules WHERE recipient_type='distributor' AND transaction_type='member_registration' AND commission_percent=10.00 AND is_active=1 LIMIT 1")->fetchColumn();
 $resolved = CommissionService::resolveActiveRule($pdo, 'distributor', 'member_registration', '2026-12-18 10:00:00');
 p2_assert($resolved['id'] === $activeRuleId && $resolved['percent'] === '10.00', 'Rule selection picks active 10.00% rule ID over expired/disabled/future rules (active=' . $activeRuleId . ', got=' . json_encode($resolved) . ')');
