@@ -849,6 +849,40 @@ CREATE TABLE IF NOT EXISTS support_requests (
   CONSTRAINT fk_support_req_updated_by FOREIGN KEY (status_updated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Card plans (Admin -> Card Plans). Every paid membership plan: name and texts per language,
+-- price, renewal price, activation and validity, and which partner categories it covers.
+-- card_type is the card series used for card numbers (health = H, gold = G).
+CREATE TABLE IF NOT EXISTS card_plans (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  plan_key VARCHAR(50) NOT NULL UNIQUE,
+  card_type VARCHAR(20) NOT NULL,
+  card_prefix VARCHAR(5) NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  texts JSON NULL,
+  price DECIMAL(10,2) NOT NULL,
+  renewal_price DECIMAL(10,2) NULL,
+  activation_days SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+  validity_months SMALLINT UNSIGNED NOT NULL DEFAULT 12,
+  all_categories BOOLEAN NOT NULL DEFAULT FALSE,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_card_plans_active_order (is_active, display_order),
+  INDEX idx_card_plans_type (card_type),
+  CONSTRAINT chk_card_plan_price CHECK (price >= 0 AND (renewal_price IS NULL OR renewal_price >= 0)),
+  CONSTRAINT chk_card_plan_validity CHECK (validity_months > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS card_plan_categories (
+  plan_id BIGINT UNSIGNED NOT NULL,
+  category_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (plan_id, category_id),
+  INDEX idx_card_plan_categories_category (category_id),
+  CONSTRAINT fk_card_plan_categories_plan FOREIGN KEY (plan_id) REFERENCES card_plans(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_card_plan_categories_category FOREIGN KEY (category_id) REFERENCES business_categories(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DELIMITER //
 
 DROP TRIGGER IF EXISTS trg_discount_purchases_before_update//
