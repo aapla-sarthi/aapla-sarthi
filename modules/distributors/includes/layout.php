@@ -230,6 +230,14 @@ function dist_render_admin_top(string $pageTitle, string $active = 'approvals', 
     </nav>
   </div>
 </header>
+<?php
+    // Admin menu beside these pages (Team G admin panel).
+    $adminLayout = DIST_PROJECT_ROOT . '/modules/admin/includes/layout_lib.php';
+    if (is_file($adminLayout)) {
+        require_once $adminLayout;
+        admin_embed_start($active === 'approvals' ? 'distributor_approvals' : '', '../../admin/');
+    }
+    ?>
 <main class="dist-wrap">
 <?php
     dist_render_flashes();
@@ -239,6 +247,7 @@ function dist_render_admin_bottom(): void
 {
     ?>
 </main>
+<?php if (function_exists('admin_embed_end')) { admin_embed_end('../../admin/'); } ?>
 <footer class="dist-footer">
   <div class="dist-footer-inner">
     <p><strong>Aapla Sarthi</strong> · Distributor Module (Team E) Admin Integration View</p>

@@ -32,10 +32,10 @@ function shared_links(?array $set = null): array
     return $set === null ? $links : $links = $set;
 }
 
-/** Opens the admin area: menu, page title and messages. layout_bottom.php closes it. */
-function admin_shell_start(string $pageTitle, string $active): void
+/** The admin menu: [link from modules/admin/, key, label]. */
+function admin_nav_items(): array
 {
-    $nav = [
+    return [
         ['index.php',         'dashboard',     'Dashboard'],
         ['users.php',         'users',         'Users & Roles'],
         ['registrations.php', 'registrations', 'Registrations'],
@@ -68,6 +68,53 @@ function admin_shell_start(string $pageTitle, string $active): void
         ['activity.php',      'activity',      'Activity Log'],
         ['system_logs.php',   'system_logs',   'System Logs'],
     ];
+}
+
+/** The menu links. $base is the path from the current page to modules/admin/. */
+function admin_nav_links(string $active, string $base = ''): string
+{
+    $out = '';
+    foreach (admin_nav_items() as [$href, $key, $label]) {
+        $out .= '<a href="' . e($base . $href) . '"' . ($active === $key ? ' class="active" aria-current="page"' : '') . '>' . e($label) . "</a>\n";
+    }
+    return $out;
+}
+
+/**
+ * Puts the admin menu beside a page that another module draws itself (Vendor and Distributor approvals).
+ * Call after that page's header and close with admin_embed_end() before its footer.
+ */
+function admin_embed_start(string $active, string $base): void
+{
+    $user = function_exists('current_user') ? current_user() : null;
+    ?>
+<link rel="stylesheet" href="<?= e($base) ?>assets/admin.css">
+<div class="admin-area" lang="en">
+  <div class="admin-bar">
+    <button class="btn btn-light btn-sm admin-menu-btn" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle>☰ Admin menu</button>
+    <span class="who"><?= $user ? 'Logged in as ' . e((string) ($user['display_name'] ?? '')) : '' ?></span>
+  </div>
+  <div class="shell">
+    <nav class="sidebar" id="sidebar" aria-label="Admin sections">
+      <?= admin_nav_links($active, $base) ?>
+    </nav>
+    <div class="content" style="padding:0">
+<?php
+}
+
+function admin_embed_end(string $base): void
+{
+    ?>
+    </div>
+  </div>
+</div>
+<script src="<?= e($base) ?>assets/admin.js"></script>
+<?php
+}
+
+/** Opens the admin area: menu, page title and messages. layout_bottom.php closes it. */
+function admin_shell_start(string $pageTitle, string $active): void
+{
     ?>
 <div class="admin-area" lang="en">
   <div class="admin-bar">
@@ -76,9 +123,7 @@ function admin_shell_start(string $pageTitle, string $active): void
   </div>
   <div class="shell">
     <nav class="sidebar" id="sidebar" aria-label="Admin sections">
-      <?php foreach ($nav as [$href, $key, $label]): ?>
-        <a href="<?= e($href) ?>"<?= $active === $key ? ' class="active" aria-current="page"' : '' ?>><?= e($label) ?></a>
-      <?php endforeach; ?>
+      <?= admin_nav_links($active) ?>
     </nav>
     <div class="content">
       <h1 class="page-title"><?= e($pageTitle) ?></h1>
