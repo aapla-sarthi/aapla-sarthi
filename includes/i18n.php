@@ -506,12 +506,68 @@ if (!function_exists('as_lang')) {
 
 }
 
+if (!function_exists('as_t_overrides')) {
+    /**
+     * Load database translation overrides keyed by language code (`languages` + `translations`).
+     *
+     * @return array{langs: array<string, string>, strings: array<string, array<string, string>>}
+     */
+    function as_t_overrides(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $cache = ['langs' => [], 'strings' => []];
+        $dbFile = dirname(__DIR__) . '/config/db.php';
+        if (!is_file($dbFile)) {
+            return $cache;
+        }
+        try {
+            require_once $dbFile;
+            if (!function_exists('is_database_configured') || !is_database_configured() || !function_exists('get_db_connection')) {
+                return $cache;
+            }
+            $pdo = get_db_connection();
+            $langStmt = $pdo->query('SELECT id, code, name FROM languages WHERE is_active = 1 ORDER BY is_default DESC, id ASC');
+            $langRows = $langStmt ? $langStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+            $shortLabels = ['en' => 'EN', 'mr' => 'मरा', 'hi' => 'हिं'];
+            foreach ($langRows as $lr) {
+                $code = strtolower(trim((string) ($lr['code'] ?? '')));
+                if ($code !== '') {
+                    $cache['langs'][$code] = $shortLabels[$code] ?? strtoupper($code);
+                }
+            }
+            $trStmt = $pdo->query(
+                'SELECT l.code, t.translation_key, t.translation_value
+                 FROM translations t
+                 INNER JOIN languages l ON l.id = t.language_id
+                 WHERE l.is_active = 1'
+            );
+            foreach (($trStmt ? $trStmt->fetchAll(PDO::FETCH_ASSOC) : []) as $tr) {
+                $c = strtolower(trim((string) $tr['code']));
+                $k = trim((string) $tr['translation_key']);
+                if ($c !== '' && $k !== '' && (string) $tr['translation_value'] !== '') {
+                    $cache['strings'][$c][$k] = (string) $tr['translation_value'];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Team A i18n] DB translation load skipped: ' . $e->getMessage());
+        }
+        return $cache;
+    }
+}
+
 if (!function_exists('t')) {
     function t(string $key): string
     {
         static $all = null;
         if ($all === null) {
             $all = as_translations();
+            $overrides = as_t_overrides();
+            foreach ($overrides['strings'] as $code => $pairs) {
+                $all[$code] = array_merge($all[$code] ?? [], $pairs);
+            }
         }
         $lang = as_lang();
         return $all[$lang][$key] ?? $all['en'][$key] ?? $key;

@@ -17,7 +17,7 @@ require_once __DIR__ . '/../../config/db.php';
 prevent_direct_file_access(__FILE__);
 
 if (!defined('VENDOR_DEFAULT_COMMISSION_PERCENT')) {
-    define('VENDOR_DEFAULT_COMMISSION_PERCENT', 20.00);
+    define('VENDOR_DEFAULT_COMMISSION_PERCENT', defined('AAPLA_VENDOR_COMMISSION_PERCENT') ? AAPLA_VENDOR_COMMISSION_PERCENT : 20.00);
 }
 
 /**
@@ -42,42 +42,15 @@ if (!defined('COMMISSION_LOGICAL_STATUSES')) {
  */
 function get_active_vendor_commission_rule(PDO $pdo, ?string $asOfDate = null): array
 {
-    $date = $asOfDate ?? date('Y-m-d');
-
-    $sql = "
-        SELECT id, commission_percent
-        FROM commission_rules
-        WHERE recipient_type = 'vendor'
-          AND transaction_type = 'member_registration'
-          AND is_active = 1
-          AND effective_from <= :as_of_date_start
-          AND (effective_to IS NULL OR effective_to >= :as_of_date_end)
-        ORDER BY effective_from DESC, id DESC
-        LIMIT 1
-    ";
-
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([
-        ':as_of_date_start' => $date,
-        ':as_of_date_end'   => $date,
-    ]);
-    $rule = $stmt->fetch();
-
-    if ($rule) {
-        return [
-            'rule_id'            => (int) $rule['id'],
-            'commission_percent' => round((float) $rule['commission_percent'], 2),
-        ];
-    }
-
+    $rule = resolve_active_commission_rule($pdo, 'vendor', 'member_registration', $asOfDate);
     return [
-        'rule_id'            => null,
-        'commission_percent' => VENDOR_DEFAULT_COMMISSION_PERCENT,
+        'rule_id'            => $rule['rule_id'],
+        'commission_percent' => $rule['commission_percent'],
     ];
 }
 
 /**
- * Pure calculation helper for vendor commission.
+ * Pure calculation helper for vendor commission (integer paise precision).
  *
  * @return array{commissionable_amount: float, commission_percent: float, commission_amount: float}
  */
@@ -90,14 +63,11 @@ function calculate_vendor_commission_amount(float $commissionableAmount, float $
         throw new InvalidArgumentException('Commission percentage must be between 0 and 100.');
     }
 
-    $base = round($commissionableAmount, 2);
-    $rate = round($commissionPercent, 2);
-    $commission = round(($base * $rate) / 100, 2);
-
+    $calc = calculate_commission_amount_decimal($commissionableAmount, $commissionPercent);
     return [
-        'commissionable_amount' => $base,
-        'commission_percent'    => $rate,
-        'commission_amount'     => $commission,
+        'commissionable_amount' => $calc['commissionable_amount'],
+        'commission_percent'    => $calc['commission_percent'],
+        'commission_amount'     => $calc['commission_amount'],
     ];
 }
 

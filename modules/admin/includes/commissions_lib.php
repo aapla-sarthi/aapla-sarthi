@@ -94,10 +94,11 @@ function commission_badge(string $status): string
     return '<span class="badge badge-' . $key . '">' . e(ucfirst(str_replace('_', ' ', $status))) . '</span>';
 }
 
-/** Commission the rate gives on the base (to show when an entry was adjusted). */
+/** Commission the rate gives on the base (to show when an entry was adjusted). Uses central integer-paise math. */
 function commission_by_rate($base, $percent): float
 {
-    return round((float) $base * (float) $percent / 100, 2);
+    $calc = calculate_commission_amount_decimal((float) $base, (float) $percent);
+    return $calc['commission_amount'];
 }
 
 /** Loads one ledger entry with its recipient and source, or null. */

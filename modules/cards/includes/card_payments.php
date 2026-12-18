@@ -2,6 +2,10 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/paid_dates.php';
+require_once __DIR__.'/card_hooks.php';
+if (is_file(dirname(__DIR__, 2) . '/notifications/includes/notifications_lib.php')) {
+    require_once dirname(__DIR__, 2) . '/notifications/includes/notifications_lib.php';
+}
 
 function cards_query(PDO $db, string $sql, array $values = []): PDOStatement
 {
@@ -21,6 +25,26 @@ function cards_refresh_status(PDO $db, ?int $user = null): void
 {
     $state = "CASE WHEN DATE(c.activation_date)>CURDATE() THEN 'inactive'
         WHEN c.expiry_date<CURDATE() THEN 'expired' ELSE 'active' END";
+
+    // Identify cards transitioning to 'active' so linked members receive an activation notification once.
+    $activating = [];
+    if (function_exists('notifications_safe_notify')) {
+        try {
+            $activating = cards_query($db, "SELECT c.id, c.card_number, c.card_type, m.user_id, u.email, m.full_name
+                FROM member_cards c
+                JOIN members m ON m.id=c.member_id
+                LEFT JOIN users u ON u.id=m.user_id
+                JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id
+                WHERE r.status='successful' AND r.amount>0 AND r.registration_type<>'health_awareness'
+                AND c.card_type=r.card_type AND c.payment_date IS NOT NULL
+                AND c.activation_date IS NOT NULL AND c.expiry_date IS NOT NULL
+                AND c.status IN ('pending','inactive') AND ($state)='active'"
+                . ($user === null ? '' : ' AND m.user_id=?'), $user === null ? [] : [$user])->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $ignored) {
+            $activating = [];
+        }
+    }
+
     cards_query($db, "UPDATE member_cards c
         JOIN members m ON m.id=c.member_id
         JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id
@@ -31,6 +55,20 @@ function cards_refresh_status(PDO $db, ?int $user = null): void
         AND c.status IN ('pending','inactive','active','expired')
         AND c.status<>$state"
         . ($user === null ? '' : ' AND m.user_id=?'), $user === null ? [] : [$user]);
+
+    foreach ($activating as $act) {
+        $actUid = (int) ($act['user_id'] ?? 0);
+        if ($actUid > 0 && function_exists('notifications_safe_notify')) {
+            notifications_safe_notify(
+                $db,
+                $actUid,
+                ucfirst((string) $act['card_type']) . ' Card Activated',
+                'Your Aapla Suvidha ' . ucfirst((string) $act['card_type']) . ' Card (' . $act['card_number'] . ') is now active for partner discounts.',
+                'card',
+                'card_activated:' . (int) $act['id']
+            );
+        }
+    }
 }
 
 function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registration, bool $lock = false): array
@@ -50,11 +88,16 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
         ? $row['reg_status'] === 'successful' && $row['payment_date'] && $row['due']
             && in_array($row['status'], ['active','expired'], true)
         : $row['reg_status'] === 'pending' && !$row['payment_date'] && $row['status'] === 'pending';
-    $fee = ['health'=>120, 'gold'=>200][$row['card_type']];
-    if (!$allowed || $row['amount'] !== $fee . '.00') {
+    $fees = cards_resolve_configured_fees($db);
+    $type = (string) $row['card_type'];
+    $configuredFee = $renew ? (float) ($fees[$type . '_renewal'] ?? $fees[$type] ?? 0) : (float) ($fees[$type] ?? 0);
+    $feeFormatted = number_format($configuredFee, 2, '.', '');
+    $expectedAmount = $renew ? $feeFormatted : (string) $row['amount'];
+    if (!$allowed || (!$renew && $row['amount'] !== $feeFormatted) || $configuredFee <= 0) {
         throw new DomainException('Payment unavailable. Check the current card status and fee.');
     }
-    $row['paise'] = $fee * 100;
+    $row['amount'] = $expectedAmount;
+    $row['paise'] = (int) round($configuredFee * 100);
     return $row;
 }
 
@@ -104,19 +147,84 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
     cards_query($db, "UPDATE member_cards SET status='inactive', payment_date=?, registration_date=?,
         activation_date=?, expiry_date=? WHERE id=?",
         [$registered, $registered, $dates['activation'], $dates['expiry'], $card['id']]);
-    foreach (['vendor'=>20, 'distributor'=>10] as $role=>$percent) {
-        if ($card[$role.'_id'] === null) {
+    foreach (['vendor', 'distributor'] as $role) {
+        if ($card[$role . '_id'] === null) {
             continue;
         }
-        $credit = intdiv($card['paise'] * $percent, 10000);
+        $partnerId = (int) $card[$role . '_id'];
+        $regId = (int) $card['registration_id'];
+
+        // Prevent duplicate commission entries across payment callbacks or Admin/Team E calculation flows.
+        $existingLedgerId = cards_query(
+            $db,
+            "SELECT id FROM commission_ledger
+             WHERE recipient_type = ? AND (source_payment_id = ? OR source_registration_id = ?)
+             LIMIT 1",
+            [$role, $payment, $regId]
+        )->fetchColumn();
+        if ($existingLedgerId !== false) {
+            continue;
+        }
+
+        // Resolve active rate from central commission configuration + commission_rules (Vendor 20% / Distributor 10%).
+        if (function_exists('resolve_active_commission_rule')) {
+            $rule = resolve_active_commission_rule($db, $role, 'member_registration');
+            $ruleId = $rule['rule_id'];
+            $percent = (float) $rule['commission_percent'];
+            $calc = calculate_commission_amount_decimal($card['amount'], $percent);
+            $credit = number_format($calc['commission_amount'], 2, '.', '');
+        } else {
+            $defaultPercent = $role === 'vendor' ? 20.00 : 10.00;
+            $ruleRow = cards_query(
+                $db,
+                "SELECT id, commission_percent
+                 FROM commission_rules
+                 WHERE recipient_type = ? AND transaction_type = 'member_registration'
+                   AND is_active = 1 AND effective_from <= CURDATE()
+                   AND (effective_to IS NULL OR effective_to >= CURDATE())
+                 ORDER BY effective_from DESC, id DESC
+                 LIMIT 1",
+                [$role]
+            )->fetch(PDO::FETCH_ASSOC);
+
+            $ruleId = $ruleRow ? (int) $ruleRow['id'] : null;
+            $percent = $ruleRow ? (float) $ruleRow['commission_percent'] : $defaultPercent;
+            $creditPaise = (int) round(($card['paise'] * $percent) / 100);
+            $credit = number_format($creditPaise / 100, 2, '.', '');
+        }
+
         cards_query($db, "INSERT INTO commission_ledger
-            (recipient_type,vendor_id,distributor_id,source_type,source_payment_id,
-             commission_percent,commissionable_amount,commission_amount,pending_amount)
-            VALUES (?,?,?,'payment',?,?,?,?,?)", [
-                $role, $role === 'vendor' ? $card['vendor_id'] : null,
-                $role === 'distributor' ? $card['distributor_id'] : null,
-                $payment, $percent, $card['amount'], $credit, $credit
+            (recipient_type, vendor_id, distributor_id, source_type, source_registration_id,
+             source_payment_id, commission_rule_id, commission_percent, commissionable_amount,
+             commission_amount, pending_amount)
+            VALUES (?, ?, ?, 'member_registration', ?, ?, ?, ?, ?, ?, ?)", [
+                $role,
+                $role === 'vendor' ? $partnerId : null,
+                $role === 'distributor' ? $partnerId : null,
+                $regId,
+                $payment,
+                $ruleId,
+                number_format($percent, 2, '.', ''),
+                $card['amount'],
+                $credit,
+                $credit,
             ]);
+        $ledgerId = (int) $db->lastInsertId();
+
+        if ($ledgerId > 0 && function_exists('notifications_safe_notify')) {
+            $table = $role === 'vendor' ? 'vendors' : 'distributors';
+            $partnerUid = (int) (cards_query($db, "SELECT user_id FROM {$table} WHERE id = ? LIMIT 1", [$partnerId])->fetchColumn() ?: 0);
+            if ($partnerUid > 0) {
+                notifications_safe_notify(
+                    $db,
+                    $partnerUid,
+                    'Commission Recorded',
+                    sprintf('Commission of Rs %s (%s%%) has been recorded for member registration payment #%d.', $credit, number_format($percent, 2), $payment),
+                    'commission',
+                    'commission_ledger:' . $ledgerId
+                );
+            }
+        }
     }
 }
 
@@ -175,6 +283,41 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
             SET r.status='successful', r.registration_date=c.registration_date, r.activation_date=c.activation_date, r.expiry_date=c.expiry_date
             WHERE c.id=?", [$card['id']]);
         $db->commit();
+
+        // Dispatch notifications & logged email strictly AFTER commit so SMTP failures never roll back a verified payment.
+        try {
+            $memberInfo = cards_query(
+                $db,
+                'SELECT m.user_id, m.full_name, COALESCE(u.email, m.email) AS email FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ? LIMIT 1',
+                [$card['member_id']]
+            )->fetch(PDO::FETCH_ASSOC);
+            if ($memberInfo) {
+                $mUid = !empty($memberInfo['user_id']) ? (int) $memberInfo['user_id'] : null;
+                $mName = (string) ($memberInfo['full_name'] ?? 'Member');
+                $mEmail = trim((string) ($memberInfo['email'] ?? ''));
+                $tierTitle = ucfirst((string) $card['card_type']);
+                $notifTitle = $renew ? "{$tierTitle} Card Renewed" : "Payment Verified – {$tierTitle} Card";
+                $notifMsg = $renew
+                    ? "Your {$tierTitle} Card ({$card['card_number']}) renewal payment of Rs {$card['amount']} is verified."
+                    : "Your payment of Rs {$card['amount']} for {$tierTitle} Card ({$card['card_number']}) is verified. Card activates 30 days after payment.";
+                if ($mUid && function_exists('notifications_safe_notify')) {
+                    notifications_safe_notify($db, $mUid, $notifTitle, $notifMsg, 'payment', 'payment:' . (int) $p['id']);
+                }
+                if ($mEmail !== '' && function_exists('send_logged_email')) {
+                    send_logged_email(
+                        $db,
+                        $mEmail,
+                        $mName,
+                        $notifTitle . ' - Aapla Sarthi',
+                        "Hello {$mName},\n\n{$notifMsg}\nTransaction ID: {$transaction}\n\nWarm regards,\nAapla Sarthi Team",
+                        $renew ? 'card_renewal_confirmed' : 'card_payment_confirmed',
+                        $mUid
+                    );
+                }
+            }
+        } catch (Throwable $ignored) {
+            error_log('[Cards Notification Hook] Non-fatal post-commit alert error: ' . $ignored->getMessage());
+        }
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();

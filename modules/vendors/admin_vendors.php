@@ -23,6 +23,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
+if (is_file(dirname(__DIR__) . '/notifications/includes/notifications_lib.php')) {
+    require_once dirname(__DIR__) . '/notifications/includes/notifications_lib.php';
+}
 require_once __DIR__ . '/../../config/mail.php';
 
 $configuredLogin = (string) env_value('AUTH_LOGIN_PATH', '');
@@ -747,8 +750,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->commit();
 
-        // Dispatch Member 3's email notification only after DB commit succeeds.
+        // Dispatch notification + email strictly after DB commit succeeds.
         if ($updatedVendorSnapshot !== null) {
+            $vUid = !empty($updatedVendorSnapshot['user_id']) ? (int) $updatedVendorSnapshot['user_id'] : null;
+            if ($vUid && function_exists('notifications_safe_notify')) {
+                $statusWord = ucfirst($action === 'approve' ? 'approved' : ($action === 'reject' ? 'rejected' : ($action === 'suspend' ? 'suspended' : 'activated')));
+                notifications_safe_notify(
+                    $pdo,
+                    $vUid,
+                    'Vendor Account ' . $statusWord,
+                    sprintf('Authorised Vendor "%s" (%s) is now %s.', (string) $updatedVendorSnapshot['business_name'], (string) ($updatedVendorSnapshot['vendor_code'] ?? ''), strtolower($statusWord)),
+                    'approval',
+                    "vendor_status:{$vendorId}:{$action}"
+                );
+            }
             $mailResult = dispatch_vendor_mailer_notification($updatedVendorSnapshot, $action, $tempPasswordForMailer, $reason);
             $flashMessage .= ' ' . $mailResult['status_note'];
             if ($issuedCredentials !== null) {

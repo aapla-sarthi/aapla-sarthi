@@ -160,8 +160,19 @@ function dist_register_application(PDO $pdo, array $cleanData, SchemaAdapter $sc
         . "Mobile: {$cleanData['contact_number']}\n"
         . "Email: {$cleanData['email']}\n"
         . "Pincode: {$cleanData['pincode']}\n"
-        . "Please review and approve or reject in the Admin Dashboard."
+        . "Please review and approve or reject in the Admin Dashboard.",
+        'distributor_application'
     );
+
+    if (function_exists('notifications_safe_notify_admins')) {
+        notifications_safe_notify_admins(
+            $pdo,
+            'New Distributor Application',
+            sprintf('%s (%s) applied to become a Distributor (#%d).', $cleanData['full_name'], $cleanData['pincode'], $newId),
+            'approval',
+            'distributor_application:' . $newId
+        );
+    }
 
     return ['success' => true, 'id' => $newId];
 }
@@ -327,6 +338,8 @@ function dist_admin_approve(PDO $pdo, int $distId, int $adminUserId, string $not
                      VALUES (?, ?, 'activate', ?, ?)"
                 )->execute([$linkedUserId, $distId, $tokenHash, $expiresAt]);
                 $activationToken = $rawToken;
+            } elseif (function_exists('create_password_reset_token')) {
+                $activationToken = create_password_reset_token($pdo, $linkedUserId, 48 * 3600, 'activation');
             }
         }
 
@@ -362,6 +375,17 @@ function dist_admin_approve(PDO $pdo, int $distId, int $adminUserId, string $not
             $pdo->commit();
         }
 
+        if ($linkedUserId !== null && function_exists('notifications_safe_notify')) {
+            notifications_safe_notify(
+                $pdo,
+                $linkedUserId,
+                "Distributor Application Approved ({$code})",
+                "Congratulations {$rec['full_name']}, your Distributor account is approved with ID {$code}. Set your password using your activation link.",
+                'approval',
+                "distributor_approved:{$distId}"
+            );
+        }
+
         if (!empty($raw['email']) && $activationToken !== null) {
             dist_send_notification(
                 (string) $raw['email'],
@@ -371,7 +395,9 @@ function dist_admin_approve(PDO $pdo, int $distId, int $adminUserId, string $not
                 . "Distributor ID: {$code}\n"
                 . "Set your password and activate your login using this one-time link (valid for 48 hours):\n"
                 . "activate.php?token={$activationToken}\n\n"
-                . "Do not share this activation link with anyone."
+                . "Do not share this activation link with anyone.",
+                'distributor_approved',
+                $linkedUserId
             );
         }
 
@@ -463,6 +489,26 @@ function dist_admin_transition(PDO $pdo, int $distId, string $action, int $admin
         if ($ownTx) {
             $pdo->commit();
         }
+        $targetUid = !empty($raw['user_id']) ? (int) $raw['user_id'] : null;
+        if ($targetUid && function_exists('notifications_safe_notify')) {
+            notifications_safe_notify(
+                $pdo,
+                $targetUid,
+                'Distributor Account ' . ucfirst($target),
+                "Your Distributor account status changed from {$rec['status']} to {$target}." . ($note !== '' ? " Reason: {$note}" : ''),
+                'approval',
+                "distributor_status:{$distId}:{$action}:{$target}"
+            );
+        }
+        if (!empty($raw['email'])) {
+            dist_send_notification(
+                (string) $raw['email'],
+                'Aapla Sarthi Distributor Status Update: ' . ucfirst($target),
+                "Hello {$rec['full_name']},\n\nYour Distributor account ({$rec['distributor_code']}) status is now: {$target}." . ($note !== '' ? "\nNotes: {$note}" : '') . "\n\nWarm regards,\nAapla Sarthi Team",
+                'distributor_status_' . $target,
+                $targetUid
+            );
+        }
         return $target;
     } catch (Throwable $e) {
         if ($ownTx && $pdo->inTransaction()) {
@@ -501,8 +547,10 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
     if (!preg_match('/^[a-f0-9]{64}$/i', $rawToken)) {
         return ['success' => false, 'error' => 'Invalid or malformed security link.'];
     }
-    if (!$schema->hasTable('distributor_tokens') || $schema->userSchemaMode() === 'no_password_hash') {
-        return ['success' => false, 'error' => 'Activation tokens require distributor_tokens and users.password_hash tables.'];
+    $useDistTokens = $schema->hasTable('distributor_tokens');
+    $useCentralResets = !$useDistTokens && $schema->hasTable('password_resets');
+    if ((!$useDistTokens && !$useCentralResets) || $schema->userSchemaMode() === 'no_password_hash') {
+        return ['success' => false, 'error' => 'Activation tokens require password_resets and users.password_hash tables.'];
     }
 
     $tokenHash = hash('sha256', strtolower($rawToken));
@@ -512,16 +560,30 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
         $pdo->beginTransaction();
     }
     try {
-        $stmt = $pdo->prepare(
-            'SELECT t.*, u.status AS user_status
-             FROM distributor_tokens t
-             INNER JOIN users u ON u.id = t.user_id
-             WHERE t.token_hash = ?
-             LIMIT 1
-             FOR UPDATE'
-        );
-        $stmt->execute([$tokenHash]);
-        $tok = $stmt->fetch();
+        if ($useDistTokens) {
+            $stmt = $pdo->prepare(
+                'SELECT t.*, u.status AS user_status
+                 FROM distributor_tokens t
+                 INNER JOIN users u ON u.id = t.user_id
+                 WHERE t.token_hash = ?
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $stmt->execute([$tokenHash]);
+            $tok = $stmt->fetch();
+        } else {
+            $stmt = $pdo->prepare(
+                'SELECT pr.*, d.id AS distributor_id, u.status AS user_status
+                 FROM password_resets pr
+                 INNER JOIN users u ON u.id = pr.user_id
+                 LEFT JOIN distributors d ON d.user_id = u.id
+                 WHERE pr.token_hash = ?
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $stmt->execute([$tokenHash]);
+            $tok = $stmt->fetch();
+        }
 
         if (!$tok || $tok['used_at'] !== null || strtotime((string) $tok['expires_at']) < time()) {
             if ($ownTx) {
@@ -547,11 +609,26 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
         $hash = password_hash($newPassword, PASSWORD_DEFAULT);
         dist_update_user_password($pdo, (int) $tok['user_id'], $hash, 'active', $schema);
 
-        $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')->execute([(int) $tok['id']]);
+        if ($useDistTokens) {
+            $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')->execute([(int) $tok['id']]);
+        } else {
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')->execute([(int) $tok['user_id']]);
+        }
 
         dist_audit($pdo, 'distributor_password_set', 'users', (int) $tok['user_id'], 'Password set via single-use token', (int) $tok['user_id']);
         if ($ownTx) {
             $pdo->commit();
+        }
+
+        if (function_exists('notifications_safe_notify')) {
+            notifications_safe_notify(
+                $pdo,
+                (int) $tok['user_id'],
+                'Distributor Account Activated',
+                'Your Distributor password has been set and your account is active.',
+                'account',
+                'distributor_activated:' . (int) $tok['user_id']
+            );
         }
 
         return ['success' => true];
@@ -611,6 +688,9 @@ function dist_change_password(
 
         if ($schema->hasTable('distributor_tokens')) {
             $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([$userId]);
+        } elseif ($schema->hasTable('password_resets')) {
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
                 ->execute([$userId]);
         }
 
@@ -1350,6 +1430,20 @@ function dist_admin_record_commission_for_payment(
             $pdo->commit();
         }
 
+        if ($ledgerId > 0 && function_exists('notifications_safe_notify')) {
+            $distUid = (int) ($pdo->query('SELECT user_id FROM distributors WHERE id = ' . $distributorId . ' LIMIT 1')->fetchColumn() ?: 0);
+            if ($distUid > 0) {
+                notifications_safe_notify(
+                    $pdo,
+                    $distUid,
+                    'Distributor Commission Credited',
+                    sprintf('Commission of Rs %s (%s%%) has been recorded.', $calc['commission_rupees'], $calc['rate_percent']),
+                    'commission',
+                    'commission_ledger:' . $ledgerId
+                );
+            }
+        }
+
         return ['created' => true, 'ledger_id' => $ledgerId, 'amount' => $calc['commission_rupees'], 'rate' => $calc['rate_percent']];
     } catch (Throwable $e) {
         if ($ownTx && $pdo->inTransaction()) {
@@ -1475,6 +1569,34 @@ function dist_admin_transition_commission(
         );
         if ($ownTx) {
             $pdo->commit();
+        }
+
+        if (!empty($row['distributor_id']) && in_array($nextStatus, ['approved', 'paid', 'cancelled'], true)) {
+            $dInfo = $pdo->prepare('SELECT user_id, name, email FROM distributors WHERE id = ? LIMIT 1');
+            $dInfo->execute([(int) $row['distributor_id']]);
+            $distRow = $dInfo->fetch();
+            if ($distRow) {
+                $dUid = !empty($distRow['user_id']) ? (int) $distRow['user_id'] : null;
+                if ($dUid && function_exists('notifications_safe_notify')) {
+                    notifications_safe_notify(
+                        $pdo,
+                        $dUid,
+                        'Commission ' . ucfirst($nextStatus),
+                        sprintf('Commission entry #%d (Rs %s) is now %s.%s', $ledgerId, (string) $row['commission_amount'], $nextStatus, $payoutRef !== '' ? " Ref: {$payoutRef}." : ''),
+                        'commission',
+                        "commission_status:{$ledgerId}:{$nextStatus}"
+                    );
+                }
+                if ($nextStatus === 'paid' && !empty($distRow['email'])) {
+                    dist_send_notification(
+                        (string) $distRow['email'],
+                        "Commission Payout Processed (#{$ledgerId}) - Aapla Sarthi",
+                        "Hello {$distRow['name']},\n\nYour commission entry #{$ledgerId} of Rs {$row['commission_amount']} has been marked as Paid.\nPayout Reference: {$payoutRef}\n\nWarm regards,\nAapla Sarthi Team",
+                        'commission_payout',
+                        $dUid
+                    );
+                }
+            }
         }
     } catch (Throwable $e) {
         if ($ownTx && $pdo->inTransaction()) {

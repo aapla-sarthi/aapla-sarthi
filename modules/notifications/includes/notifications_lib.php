@@ -35,6 +35,7 @@ if (!function_exists('notifications_allowed_types')) {
             'commission' => 'Commission',
             'discount'   => 'Discount',
             'approval'   => 'Approval',
+            'support'    => 'Support',
             'system'     => 'System',
         ];
     }
@@ -80,6 +81,123 @@ if (!function_exists('notifications_create')) {
         ]);
 
         return (int) $pdo->lastInsertId();
+    }
+}
+
+if (!function_exists('create_notification')) {
+    /**
+     * Canonical alias for creating an in-app notification in notifications.
+     */
+    function create_notification(
+        PDO $pdo,
+        int $userId,
+        string $title,
+        string $message,
+        string $type = 'general',
+        ?string $relatedReference = null
+    ): int {
+        return notifications_create($pdo, $userId, $title, $message, $type, $relatedReference);
+    }
+}
+
+if (!function_exists('notifications_create_unique')) {
+    /**
+     * Idempotently create a notification if no record already exists for the same user, type, and reference.
+     * Safe for retryable flows (payments, webhooks, scheduled transitions).
+     */
+    function notifications_create_unique(
+        PDO $pdo,
+        int $userId,
+        string $title,
+        string $message,
+        string $type = 'general',
+        ?string $relatedReference = null
+    ): int {
+        if ($userId <= 0) {
+            return 0;
+        }
+        try {
+            $cleanType = mb_substr(strtolower(trim($type)) ?: 'general', 0, 50);
+            $cleanRef = $relatedReference !== null && trim($relatedReference) !== ''
+                ? mb_substr(trim($relatedReference), 0, 255)
+                : null;
+            if ($cleanRef !== null) {
+                $chk = $pdo->prepare(
+                    'SELECT id FROM notifications
+                     WHERE user_id = :uid AND notification_type = :type AND related_reference = :ref
+                     LIMIT 1'
+                );
+                $chk->execute([':uid' => $userId, ':type' => $cleanType, ':ref' => $cleanRef]);
+                $existingId = $chk->fetchColumn();
+                if ($existingId !== false) {
+                    return (int) $existingId;
+                }
+            }
+            return notifications_create($pdo, $userId, $title, $message, $cleanType, $cleanRef);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Notifications] notifications_create_unique failed: ' . $e->getMessage());
+            return 0;
+        }
+    }
+}
+
+if (!function_exists('notifications_safe_notify')) {
+    /**
+     * Non-throwing wrapper to notify a user or all active admins without failing the caller's transaction.
+     */
+    function notifications_safe_notify(
+        PDO $pdo,
+        ?int $userId,
+        string $title,
+        string $message,
+        string $type = 'general',
+        ?string $relatedReference = null,
+        bool $uniqueByReference = true
+    ): int {
+        try {
+            if ($userId === null || $userId <= 0) {
+                return 0;
+            }
+            return $uniqueByReference
+                ? notifications_create_unique($pdo, $userId, $title, $message, $type, $relatedReference)
+                : notifications_create($pdo, $userId, $title, $message, $type, $relatedReference);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Notifications] safe_notify skipped: ' . $e->getMessage());
+            return 0;
+        }
+    }
+}
+
+if (!function_exists('notifications_safe_notify_admins')) {
+    /**
+     * Non-throwing wrapper to notify all active administrators.
+     */
+    function notifications_safe_notify_admins(
+        PDO $pdo,
+        string $title,
+        string $message,
+        string $type = 'system',
+        ?string $relatedReference = null
+    ): int {
+        try {
+            $stmt = $pdo->query(
+                "SELECT DISTINCT u.id
+                 FROM users u
+                 INNER JOIN user_roles ur ON ur.user_id = u.id
+                 INNER JOIN roles r ON r.id = ur.role_id
+                 WHERE u.status = 'active' AND r.name = 'admin' AND r.is_active = 1"
+            );
+            $count = 0;
+            foreach (($stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : []) as $adminUid) {
+                if (notifications_create_unique($pdo, (int) $adminUid, $title, $message, $type, $relatedReference) > 0) {
+                    $count++;
+                }
+            }
+            return $count;
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Notifications] safe_notify_admins skipped: ' . $e->getMessage());
+            return 0;
+        }
     }
 }
 
@@ -337,6 +455,7 @@ if (!function_exists('log_email_delivery')) {
 if (!function_exists('send_logged_email')) {
     /**
      * Send an email using config/mail.php + bundled PHPMailer and record the result in email_logs.
+     * Supports optional file attachments: [['path' => string, 'name' => string]].
      * Never throws; returns true when handed off to SMTP successfully.
      */
     function send_logged_email(
@@ -347,19 +466,21 @@ if (!function_exists('send_logged_email')) {
         string $textBody,
         string $emailType = 'general',
         ?int $userId = null,
-        ?string $htmlBody = null
+        ?string $htmlBody = null,
+        array $attachments = []
     ): bool {
         $recipient = trim($toEmail);
         $safeSubject = trim(str_replace(["\r", "\n"], ' ', $subject));
         $safeToName = trim(str_replace(["\r", "\n"], ' ', $toName));
 
+        $GLOBALS['aapla_last_email_log_id'] = null;
         if ($recipient === '' || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false) {
-            log_email_delivery($pdo, $recipient ?: '(empty)', $safeSubject ?: '(no subject)', $emailType, 'failed', $userId, 'Invalid recipient email address.');
+            $GLOBALS['aapla_last_email_log_id'] = log_email_delivery($pdo, $recipient ?: '(empty)', $safeSubject ?: '(no subject)', $emailType, 'failed', $userId, 'Invalid recipient email address.');
             return false;
         }
 
         if (!is_mail_configured()) {
-            log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'failed', $userId, 'SMTP mail settings are not configured in .env.');
+            $GLOBALS['aapla_last_email_log_id'] = log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'failed', $userId, 'SMTP mail settings are not configured in .env.');
             return false;
         }
 
@@ -402,18 +523,40 @@ if (!function_exists('send_logged_email')) {
             $mail->Body = $htmlBody ?? nl2br(e($textBody));
             $mail->AltBody = $textBody;
 
+            foreach ($attachments as $att) {
+                $attPath = (string) ($att['path'] ?? '');
+                $attName = (string) ($att['name'] ?? basename($attPath));
+                if ($attPath !== '' && is_file($attPath) && is_readable($attPath)) {
+                    $mail->addAttachment($attPath, $attName);
+                }
+            }
+
             $mail->send();
-            log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'sent', $userId);
+            $GLOBALS['aapla_last_email_log_id'] = log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'sent', $userId);
             return true;
         } catch (Throwable $e) {
             $err = str_replace(["\r", "\n"], ' ', $e->getMessage());
             if ($password !== '' && str_contains($err, $password)) {
                 $err = str_replace($password, '[REDACTED]', $err);
             }
+            if ($username !== '' && str_contains($err, $username)) {
+                $err = str_replace($username, '[SMTP_USER]', $err);
+            }
             error_log('[Aapla Sarthi Mailer] Failed sending ' . $emailType . ' to ' . $recipient . ': ' . $err);
-            log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'failed', $userId, $err !== '' ? $err : 'SMTP send failed.');
+            $GLOBALS['aapla_last_email_log_id'] = log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'failed', $userId, $err !== '' ? $err : 'SMTP send failed.');
             return false;
         }
+    }
+}
+
+if (!function_exists('notifications_last_email_log_id')) {
+    /**
+     * Returns the email_logs.id inserted by the most recent send_logged_email() call.
+     */
+    function notifications_last_email_log_id(): ?int
+    {
+        $id = $GLOBALS['aapla_last_email_log_id'] ?? null;
+        return (is_int($id) && $id > 0) ? $id : null;
     }
 }
 

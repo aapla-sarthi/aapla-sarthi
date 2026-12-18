@@ -39,6 +39,27 @@ if (!array_key_exists($selectedCategory, $categories)) {
 }
 
 $catalog = dist_tutorial_catalog();
+try {
+    $dbVids = $pdo->query("SELECT id, title, description, video_url, category FROM videos WHERE is_active = 1 ORDER BY display_order ASC, id DESC LIMIT 30")->fetchAll();
+    foreach ($dbVids as $vRow) {
+        $catRaw = strtolower((string) ($vRow['category'] ?? 'other'));
+        $catSlug = str_contains($catRaw, 'distributor') ? 'distributor'
+            : (str_contains($catRaw, 'vendor') ? 'vendor'
+            : (str_contains($catRaw, 'member') ? 'member'
+            : (str_contains($catRaw, 'service provider') || str_contains($catRaw, 'asp') ? 'asp'
+            : (str_contains($catRaw, 'discount') ? 'discounts' : 'other'))));
+        $vUrl = (string) ($vRow['video_url'] ?? '');
+        $vData = ['title' => (string) $vRow['title'], 'desc' => (string) ($vRow['description'] ?? ''), 'video_url' => $vUrl];
+        $catalog['db_video_' . (int) $vRow['id']] = [
+            'category'       => $catSlug,
+            'category_label' => (string) ($vRow['category'] ?: 'Tutorial'),
+            'duration'       => 'Video',
+            'langs'          => ['en' => $vData, 'hi' => $vData, 'mr' => $vData],
+        ];
+    }
+} catch (Throwable $ignored) {
+    // Fallback cleanly to built-in catalog.
+}
 $visibleTutorials = array_filter(
     $catalog,
     static fn(array $item): bool => $selectedCategory === 'all' || $item['category'] === $selectedCategory
@@ -86,8 +107,16 @@ dist_render_public_top('Help & Tutorials', 'tutorials', $pdo, $distSchema, $logg
       ?>
       <article class="tutorial-card" data-tutorial-widget>
         <div class="tutorial-player" data-tut-player>
-          <?php if ($active['video_url'] !== ''): ?>
-            <video controls playsinline preload="metadata" src="<?= e((string) $active['video_url']) ?>"></video>
+          <?php $vUrl = (string) ($active['video_url'] ?? ''); ?>
+          <?php if ($vUrl !== '' && preg_match('/\.(mp4|webm|ogg)(\?.*)?$/i', $vUrl)): ?>
+            <video controls playsinline preload="metadata" src="<?= e($vUrl) ?>"></video>
+          <?php elseif ($vUrl !== ''): ?>
+            <div class="tutorial-placeholder">
+              <span class="badge badge-approved">Video Guide</span>
+              <strong data-tut-player-title><?= e((string) $active['title']) ?></strong>
+              <small data-tut-player-desc><?= e((string) $active['desc']) ?></small>
+              <a class="btn btn-primary btn-sm" href="<?= e($vUrl) ?>" target="_blank" rel="noopener noreferrer">Open Video</a>
+            </div>
           <?php else: ?>
             <div class="tutorial-placeholder">
               <span class="badge badge-pending" data-tut-lang-badge><?= e($langLabels[$selectedLang]) ?> Video</span>

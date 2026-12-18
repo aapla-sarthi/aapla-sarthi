@@ -7,14 +7,11 @@
 
 declare(strict_types=1);
 
-// Load Team G's shared auth/CSRF helpers if already merged into main
-$authFile = __DIR__ . '/../../config/auth.php';
-if (file_exists($authFile)) {
-    require_once $authFile;
-}
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+// Load Team G's shared auth, security, and session helpers
+require_once __DIR__ . '/../../config/auth.php';
+require_once __DIR__ . '/../../config/security.php';
+if (PHP_SAPI !== 'cli') {
+    start_secure_session();
 }
 
 // Fallback CSRF token generation if Team G's csrf_input() is not present
