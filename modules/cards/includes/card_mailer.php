@@ -7,7 +7,8 @@
 
 declare(strict_types=1);
 
-require_once PROJECT_ROOT . '/config/mail.php';
+$cardsMailerRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 3);
+require_once $cardsMailerRoot . '/config/mail.php';
 
 if (!function_exists('cards_smtp_read_response')) {
     function cards_smtp_read_response($socket): string
@@ -41,7 +42,8 @@ if (!function_exists('cards_smtp_command')) {
 
 if (!function_exists('cards_send_smtp_email_with_pdf')) {
     /**
-     * Send an email (with optional PDF attachment) using SMTP settings from config/mail.php.
+     * Send an email (with optional PDF attachment) using central send_logged_email() + config/mail.php
+     * and record the outcome in email_logs.
      */
     function cards_send_smtp_email_with_pdf(
         string $toEmail,
@@ -49,9 +51,40 @@ if (!function_exists('cards_send_smtp_email_with_pdf')) {
         string $subject,
         string $bodyText,
         ?string $pdfAbsolutePath = null,
-        string $attachmentName = 'Aapla-Sarthi-Card.pdf'
+        string $attachmentName = 'Aapla-Sarthi-Card.pdf',
+        string $emailType = 'card_notification',
+        ?int $userId = null
     ): bool {
         $toEmail = trim($toEmail);
+        $cardsRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 3);
+        $notifLib = $cardsRoot . '/modules/notifications/includes/notifications_lib.php';
+        if (is_file($notifLib)) {
+            require_once $notifLib;
+            if (function_exists('send_logged_email') && function_exists('get_db_connection')) {
+                try {
+                    $attachments = [];
+                    if ($pdfAbsolutePath !== null && is_file($pdfAbsolutePath) && is_readable($pdfAbsolutePath)) {
+                        $safeAttach = preg_replace('/[^A-Za-z0-9._-]/', '_', $attachmentName) ?: 'card.pdf';
+                        $attachments[] = ['path' => $pdfAbsolutePath, 'name' => $safeAttach];
+                    }
+                    return send_logged_email(
+                        get_db_connection(),
+                        $toEmail,
+                        $toName,
+                        $subject,
+                        $bodyText,
+                        $emailType,
+                        $userId,
+                        null,
+                        $attachments
+                    );
+                } catch (Throwable $e) {
+                    error_log('[Cards Mailer] Central send_logged_email error: ' . $e->getMessage());
+                    return false;
+                }
+            }
+        }
+
         if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
             return false;
         }

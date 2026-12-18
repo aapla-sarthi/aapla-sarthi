@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/card_hooks.php';
+if (is_file(dirname(__DIR__) . '/notifications/includes/notifications_lib.php')) {
+    require_once dirname(__DIR__) . '/notifications/includes/notifications_lib.php';
+}
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     cards_redirect('register.php');
@@ -65,7 +68,13 @@ $oldInput = [
 
 $errors = [];
 
-$tierFees = ['health' => 120.00, 'gold' => 200.00];
+$configuredFees = ['health' => 120.00, 'gold' => 200.00];
+try {
+    $configuredFees = cards_resolve_configured_fees(get_db_connection());
+} catch (Throwable $ignored) {
+    $configuredFees = ['health' => 120.00, 'gold' => 200.00];
+}
+$tierFees = ['health' => $configuredFees['health'], 'gold' => $configuredFees['gold']];
 if (!array_key_exists($cardType, $tierFees)) {
     $errors[] = 'Please select a valid card tier (Health Card or Gold Card).';
 }
@@ -418,6 +427,38 @@ if (function_exists('log_audit')) {
         'member_registrations',
         $registrationId,
         'Card tier: ' . $cardType . ', card_id: ' . $cardId
+    );
+}
+
+// Notify member & admins + send logged registration confirmation email without blocking checkout redirect.
+if (function_exists('notifications_safe_notify')) {
+    notifications_safe_notify(
+        $pdo,
+        $userId,
+        'Card Registration Submitted',
+        sprintf('Your Aapla Suvidha %s Card (%s) registration is saved. Complete the Rs %s payment to begin activation.', ucfirst($cardType), $cardNumber, number_format((float) $amount, 2)),
+        'card',
+        'member_registration:' . $registrationId
+    );
+}
+if (function_exists('notifications_safe_notify_admins')) {
+    notifications_safe_notify_admins(
+        $pdo,
+        'New Card Registration',
+        sprintf('%s submitted a %s Card registration (#%d).', $fullName, ucfirst($cardType), $registrationId),
+        'card',
+        'admin_reg:' . $registrationId
+    );
+}
+if (function_exists('send_logged_email') && $email !== '') {
+    send_logged_email(
+        $pdo,
+        $email,
+        $fullName,
+        'Card Registration Submitted - Aapla Sarthi',
+        "Hello {$fullName},\n\nYour Aapla Suvidha " . ucfirst($cardType) . " Card ({$cardNumber}) registration has been received.\nAmount due: Rs " . number_format((float) $amount, 2) . "\n\nPlease complete checkout to start your 30-day activation period.\n\nWarm regards,\nAapla Sarthi Team",
+        'member_registration_submitted',
+        $userId
     );
 }
 

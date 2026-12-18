@@ -337,5 +337,148 @@ if (!function_exists('app_url')) {
     }
 }
 
+if (!function_exists('website_settings_map')) {
+    /**
+     * Load website_settings rows into a key => value map using the shared PDO connection.
+     *
+     * @return array<string, string>
+     */
+    function website_settings_map(PDO $pdo, bool $refresh = false): array
+    {
+        static $cached = null;
+        if (!$refresh && is_array($cached)) {
+            return $cached;
+        }
+        try {
+            $stmt = $pdo->query('SELECT setting_key, setting_value FROM website_settings');
+            $rows = $stmt ? $stmt->fetchAll(PDO::FETCH_KEY_PAIR) : [];
+            $cached = is_array($rows)
+                ? array_map(static fn (mixed $v): string => (string) ($v ?? ''), $rows)
+                : [];
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Settings] Could not load website_settings: ' . $e->getMessage());
+            $cached = [];
+        }
+        return $cached;
+    }
+}
+
+if (!function_exists('website_setting')) {
+    /**
+     * Fetch a single setting from website_settings with a safe fallback default.
+     */
+    function website_setting(PDO $pdo, string $key, string $default = ''): string
+    {
+        $map = website_settings_map($pdo);
+        if (!array_key_exists($key, $map) || $map[$key] === '') {
+            return $default;
+        }
+        return $map[$key];
+    }
+}
+
+if (!defined('AAPLA_VENDOR_COMMISSION_PERCENT')) {
+    define('AAPLA_VENDOR_COMMISSION_PERCENT', 20.00);
+}
+if (!defined('AAPLA_DISTRIBUTOR_COMMISSION_PERCENT')) {
+    define('AAPLA_DISTRIBUTOR_COMMISSION_PERCENT', 10.00);
+}
+
+if (!function_exists('commission_default_percent')) {
+    /**
+     * Central authoritative commission rate by recipient role.
+     * Client specification: Vendor = 20%, Distributor = 10%.
+     */
+    function commission_default_percent(string $recipientType, string $transactionType = 'member_registration'): float
+    {
+        $role = strtolower(trim($recipientType));
+        if ($role === 'vendor') {
+            return AAPLA_VENDOR_COMMISSION_PERCENT;
+        }
+        if ($role === 'distributor') {
+            return AAPLA_DISTRIBUTOR_COMMISSION_PERCENT;
+        }
+        return 0.00;
+    }
+}
+
+if (!function_exists('resolve_active_commission_rule')) {
+    /**
+     * Resolve the active commission_rules row (with central 20% Vendor / 10% Distributor fallback).
+     *
+     * @return array{rule_id: ?int, commission_percent: float, source: string}
+     */
+    function resolve_active_commission_rule(
+        PDO $pdo,
+        string $recipientType,
+        string $transactionType = 'member_registration',
+        ?string $asOfDate = null
+    ): array {
+        $role = strtolower(trim($recipientType));
+        $txn = strtolower(trim($transactionType));
+        $fallback = commission_default_percent($role, $txn);
+        $targetDate = ($asOfDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}/', trim($asOfDate)))
+            ? substr(trim($asOfDate), 0, 10)
+            : date('Y-m-d');
+
+        try {
+            $stmt = $pdo->prepare(
+                'SELECT id, commission_percent
+                 FROM commission_rules
+                 WHERE recipient_type = :role
+                   AND transaction_type = :txn
+                   AND is_active = 1
+                   AND effective_from <= :as_of_from
+                   AND (effective_to IS NULL OR effective_to >= :as_of_to)
+                 ORDER BY effective_from DESC, id DESC
+                 LIMIT 1'
+            );
+            $stmt->execute([
+                ':role'       => $role,
+                ':txn'        => $txn,
+                ':as_of_from' => $targetDate,
+                ':as_of_to'   => $targetDate,
+            ]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row && is_numeric($row['commission_percent'])) {
+                return [
+                    'rule_id'            => (int) $row['id'],
+                    'commission_percent' => round((float) $row['commission_percent'], 2),
+                    'source'             => 'database',
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Commission] Rule lookup failed: ' . $e->getMessage());
+        }
+
+        return [
+            'rule_id'            => null,
+            'commission_percent' => $fallback,
+            'source'             => 'central_default',
+        ];
+    }
+}
+
+if (!function_exists('calculate_commission_amount_decimal')) {
+    /**
+     * Calculate exact monetary commission using integer paise + half-up basis points.
+     *
+     * @return array{commissionable_amount: float, commission_percent: float, commission_amount: float, commission_paise: int}
+     */
+    function calculate_commission_amount_decimal(string|int|float $amount, float $percent): array
+    {
+        $basePaise = max(0, (int) round(((float) $amount) * 100));
+        $rateBps = max(0, min(10000, (int) round($percent * 100)));
+        $commPaise = intdiv(($basePaise * $rateBps) + 5000, 10000);
+
+        return [
+            'commissionable_amount' => round($basePaise / 100, 2),
+            'commission_percent'    => round($rateBps / 100, 2),
+            'commission_amount'     => round($commPaise / 100, 2),
+            'commission_paise'      => $commPaise,
+        ];
+    }
+}
+
 // Initialize application defaults immediately upon including this file.
 return app_config();

@@ -64,8 +64,8 @@ $footerGroups = [
         ['Request New Tie-up', 'tie_up'],
     ],
     'User Login & Dashboards' => [
-        ['Member Login', 'login'], ['Authorised Vendor Login', 'vendor_login'],
-        ['Distributor Login', 'login'], ['Authorised Service Provider Login', 'login'],
+        ['Member Login', 'login_member'], ['Authorised Vendor Login', 'login_vendor'],
+        ['Distributor Login', 'login_distributor'], ['Authorised Service Provider Login', 'login_asp'],
     ],
     'Help & Customer Support' => [
         ['Frequently Asked Questions (FAQs)', 'help'], ['Help & Tutorials', 'help'],
@@ -113,12 +113,30 @@ $footerGroups = [
         </div>
 
         <div class="footer-contact-row">
+            <?php
+            $footerSettings = [];
+            try {
+                if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection') && function_exists('website_settings_map')) {
+                    $footerSettings = website_settings_map(get_db_connection());
+                }
+            } catch (Throwable $ignored) {
+                $footerSettings = [];
+            }
+            $fSiteName = trim((string) ($footerSettings['site_name'] ?? 'AAPLA SARTHI')) ?: 'AAPLA SARTHI';
+            $fPhone    = trim((string) ($footerSettings['contact_phone'] ?? '')) ?: '+91 7400491393';
+            $fEmail    = trim((string) ($footerSettings['contact_email'] ?? '')) ?: 'aaplasarthi@gmail.com';
+            $fSupport  = trim((string) ($footerSettings['asp_support_email'] ?? '')) ?: 'support.aaplasarthi@gmail.com';
+            $fAddress  = trim((string) ($footerSettings['contact_address'] ?? ''));
+            $fAbout    = trim((string) ($footerSettings['footer_text'] ?? ''));
+            $fCopyright = trim((string) ($footerSettings['copyright_text'] ?? ''));
+            ?>
             <div class="footer-contact">
                 <h3 class="footer-heading-static">Contact Us</h3>
-                <p>AAPLA SARTHI</p>
-                <p>Phone: <a href="tel:+917400491393">+91 7400491393</a></p>
-                <p>Email: <a href="mailto:aaplasarthi@gmail.com">aaplasarthi@gmail.com</a></p>
-                <p>Support: <a href="mailto:support.aaplasarthi@gmail.com">support.aaplasarthi@gmail.com</a></p>
+                <p><?php echo as_e(strtoupper($fSiteName)); ?></p>
+                <p>Phone: <a href="tel:<?php echo as_e(preg_replace('/[^\d+]/', '', $fPhone)); ?>"><?php echo as_e($fPhone); ?></a></p>
+                <p>Email: <a href="mailto:<?php echo as_e($fEmail); ?>"><?php echo as_e($fEmail); ?></a></p>
+                <p>Support: <a href="mailto:<?php echo as_e($fSupport); ?>"><?php echo as_e($fSupport); ?></a></p>
+                <?php if ($fAddress !== ''): ?><p><?php echo nl2br(as_e($fAddress)); ?></p><?php endif; ?>
             </div>
 
             <div class="footer-social">
@@ -139,7 +157,8 @@ $footerGroups = [
 
     <div class="footer-bottom">
         <div class="container">
-            <p>&copy; <?php echo date('Y'); ?> Aapla Sarthi. All Rights Reserved.</p>
+            <p><?php echo $fCopyright !== '' ? as_e($fCopyright) : '&copy; ' . date('Y') . ' Aapla Sarthi. All Rights Reserved.'; ?></p>
+            <?php if ($fAbout !== ''): ?><p><?php echo as_e($fAbout); ?></p><?php endif; ?>
             <p><?php echo as_e(t('tagline_1')); ?> | <?php echo as_e(t('tagline_2')); ?></p>
             <p class="footer-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
         </div>

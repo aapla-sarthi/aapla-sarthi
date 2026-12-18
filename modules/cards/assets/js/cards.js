@@ -39,8 +39,15 @@
     var feeTotal = document.getElementById('feeTotal');
     var submitBtnLabel = document.getElementById('registerSubmitBtn');
 
+    var tierSelector = document.querySelector('.as-tier-selector');
+    var tierFees = {
+        health: (tierSelector && tierSelector.getAttribute('data-fee-health')) || '120',
+        gold: (tierSelector && tierSelector.getAttribute('data-fee-gold')) || '200'
+    };
+
     function syncTierUi(selectedValue) {
         var isGold = selectedValue === 'gold';
+        var feeLabel = '₹' + (isGold ? tierFees.gold : tierFees.health);
         tierCards.forEach(function (card) {
             var radio = card.querySelector('input[type="radio"]');
             var active = radio && radio.checked;
@@ -56,12 +63,10 @@
             feeSeries.textContent = isGold ? 'G-Series (Healthcare + General)' : 'H-Series (Healthcare Only)';
         }
         if (feeTotal) {
-            feeTotal.textContent = isGold ? '₹200' : '₹120';
+            feeTotal.textContent = feeLabel;
         }
         if (submitBtnLabel) {
-            submitBtnLabel.textContent = isGold
-                ? 'Proceed to Payment (₹200)'
-                : 'Proceed to Payment (₹120)';
+            submitBtnLabel.textContent = 'Proceed to Payment (' + feeLabel + ')';
         }
     }
 

@@ -28,54 +28,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ((int) ($attempt['locked_until'] ?? 0) > time()) {
             $error = 'Account is temporarily locked due to failed attempts. Please try again later.';
         } else {
-            $stmt = $pdo->prepare(
-                "SELECT u.id, u.email, u.password_hash, u.status
-                 FROM users u
-                 JOIN user_roles ur ON ur.user_id = u.id
-                 JOIN roles r ON r.id = ur.role_id
-                 WHERE LOWER(u.email) = ? AND r.name = 'admin' AND r.is_active = 1
-                 LIMIT 1"
-            );
-            $stmt->execute([$email]);
-            $user = $stmt->fetch();
-
-            if (!$user || $user['status'] !== 'active' || !password_verify($password, (string) $user['password_hash'])) {
+            $authResult = attempt_login($email, $password, 'admin');
+            if (!$authResult['success']) {
                 $attempt['count'] = (int) ($attempt['count'] ?? 0) + 1;
                 if ($attempt['count'] >= ASP_MAX_FAILED_LOGINS) {
                     $attempt['count'] = 0;
                     $attempt['locked_until'] = time() + ASP_LOCK_MINUTES * 60;
                 }
                 $_SESSION['asp_login_attempts'][$rateKey] = $attempt;
-                $error = 'Invalid admin credentials or inactive account.';
+                $error = (string) ($authResult['message'] ?? 'Invalid admin credentials or inactive account.');
             } else {
                 unset($_SESSION['asp_login_attempts'][$rateKey]);
-                if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
-                    $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-                        ->execute([password_hash($password, PASSWORD_DEFAULT), (int) $user['id']]);
-                }
-                $identity = [
-                    'id' => (int) $user['id'],
-                    'role' => 'admin',
-                    'display_name' => $email,
-                    'status' => (string) $user['status'],
-                ];
-                if (function_exists('establish_authenticated_session')) {
-                    establish_authenticated_session($identity);
-                } else {
-                    session_regenerate_id(true);
-                    $_SESSION['auth_user'] = $identity;
-                }
-                $adminData = [
-                    'id'       => (int) $user['id'],
-                    'role'     => 'admin',
-                    'name'     => $email,
-                    'email'    => $email,
-                ];
-                $_SESSION['admin'] = $adminData;
-                $_SESSION['user']  = $adminData;
                 $_SESSION['admin_last_seen'] = time();
-
-                asp_audit($pdo, 'asp_admin_login', 'users', (int) $user['id'], 'Signed into ASP admin');
+                asp_audit($pdo, 'asp_admin_login', 'users', (int) (current_user_id() ?? 0), 'Signed into ASP admin');
                 redirect('applications.php');
             }
         }

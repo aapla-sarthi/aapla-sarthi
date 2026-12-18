@@ -34,6 +34,9 @@ function verify_fmt_date(?string $dateStr): string
 
 function verify_get_db(): PDO
 {
+    if (function_exists('get_db_connection')) {
+        return get_db_connection();
+    }
     if (function_exists('cards_payment_db')) {
         return cards_payment_db();
     }

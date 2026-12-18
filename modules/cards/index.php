@@ -12,6 +12,16 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/card_hooks.php';
+
+$cardFees = ['health' => 120.00, 'gold' => 200.00];
+try {
+    $cardFees = cards_resolve_configured_fees(get_db_connection());
+} catch (Throwable $ignored) {
+    $cardFees = ['health' => 120.00, 'gold' => 200.00];
+}
+$healthPriceLabel = number_format((float) $cardFees['health'], (fmod((float) $cardFees['health'], 1.0) === 0.0) ? 0 : 2);
+$goldPriceLabel   = number_format((float) $cardFees['gold'], (fmod((float) $cardFees['gold'], 1.0) === 0.0) ? 0 : 2);
 
 $requestedCard = strtolower(trim((string) ($_GET['card'] ?? '')));
 
@@ -193,7 +203,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <span class="as-badge as-badge-blue">1 Year Validity</span>
                     </div>
                     <h2 class="as-tier-title">Aapla Suvidha Health Card</h2>
-                    <div class="as-tier-price">&#8377;120 <small>/ year</small></div>
+                    <div class="as-tier-price">&#8377;<?php echo e($healthPriceLabel); ?> <small>/ year</small></div>
                     <p class="as-tier-desc">
                         Focused healthcare savings across authorised medical partners displaying the Aapla Sarthi sticker.
                     </p>
@@ -204,7 +214,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Participating Hospitals &amp; QR-verified Digital PDF</span></li>
                     </ul>
                 </div>
-                <a href="index.php?card=health" class="btn btn-primary">Apply for Health Card (&#8377;120)</a>
+                <a href="index.php?card=health" class="btn btn-primary">Apply for Health Card (&#8377;<?php echo e($healthPriceLabel); ?>)</a>
             </article>
 
             <article class="as-tier-card as-tier-card--gold">
@@ -215,7 +225,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <span class="as-badge as-badge-gold">1 Year Validity</span>
                     </div>
                     <h2 class="as-tier-title">Aapla Suvidha Gold Card</h2>
-                    <div class="as-tier-price">&#8377;200 <small>/ year</small></div>
+                    <div class="as-tier-price">&#8377;<?php echo e($goldPriceLabel); ?> <small>/ year</small></div>
                     <p class="as-tier-desc">
                         Complete healthcare discounts plus everyday savings across authorised general partner businesses.
                     </p>
@@ -226,7 +236,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <li><span class="as-check" aria-hidden="true">&#10003;</span><span>Resorts, lifestyle &amp; general businesses + QR Digital PDF</span></li>
                     </ul>
                 </div>
-                <a href="index.php?card=gold" class="btn btn-accent">Apply for Gold Card (&#8377;200)</a>
+                <a href="index.php?card=gold" class="btn btn-accent">Apply for Gold Card (&#8377;<?php echo e($goldPriceLabel); ?>)</a>
             </article>
         </div>
 

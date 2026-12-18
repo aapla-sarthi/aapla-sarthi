@@ -729,26 +729,32 @@ if (!function_exists('log_system_event')) {
 
 if (!function_exists('create_password_reset_token')) {
     /**
-     * Issue a single-use SHA-256 hashed password reset token in password_resets.
-     * Invalidates any previous unused reset tokens for the same user.
+     * Issue a single-use SHA-256 hashed token in password_resets ('password_reset' or 'activation').
+     * Invalidates any previous unused tokens of the same purpose for the user.
      */
-    function create_password_reset_token(PDO $pdo, int $userId, int $ttlSeconds = 3600): string
-    {
-        $ttl = max(300, min(86400, $ttlSeconds));
+    function create_password_reset_token(
+        PDO $pdo,
+        int $userId,
+        int $ttlSeconds = 3600,
+        string $purpose = 'password_reset'
+    ): string {
+        $ttl = max(300, min(604800, $ttlSeconds));
+        $cleanPurpose = in_array($purpose, ['password_reset', 'activation'], true) ? $purpose : 'password_reset';
         $rawToken = bin2hex(random_bytes(32));
         $tokenHash = hash('sha256', $rawToken);
         $expiresAt = date('Y-m-d H:i:s', time() + $ttl);
 
-        $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL')
-            ->execute([':uid' => $userId]);
+        $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND purpose = :purpose AND used_at IS NULL')
+            ->execute([':uid' => $userId, ':purpose' => $cleanPurpose]);
 
         $pdo->prepare(
-            'INSERT INTO password_resets (user_id, token_hash, expires_at)
-             VALUES (:uid, :hash, :exp)'
+            'INSERT INTO password_resets (user_id, purpose, token_hash, expires_at)
+             VALUES (:uid, :purpose, :hash, :exp)'
         )->execute([
-            ':uid'  => $userId,
-            ':hash' => $tokenHash,
-            ':exp'  => $expiresAt,
+            ':uid'     => $userId,
+            ':purpose' => $cleanPurpose,
+            ':hash'    => $tokenHash,
+            ':exp'     => $expiresAt,
         ]);
 
         return $rawToken;
@@ -770,7 +776,7 @@ if (!function_exists('verify_password_reset_token')) {
 
         $tokenHash = hash('sha256', strtolower($clean));
         $stmt = $pdo->prepare(
-            'SELECT pr.id AS reset_id, pr.user_id, pr.expires_at, u.email, u.mobile, u.status
+            'SELECT pr.id AS reset_id, pr.user_id, pr.purpose, pr.expires_at, u.email, u.mobile, u.status
              FROM password_resets pr
              INNER JOIN users u ON u.id = pr.user_id
              WHERE pr.token_hash = :hash
@@ -804,7 +810,7 @@ if (!function_exists('consume_password_reset_token')) {
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare(
-                'SELECT pr.id AS reset_id, pr.user_id, pr.expires_at, pr.used_at, u.status
+                'SELECT pr.id AS reset_id, pr.user_id, pr.purpose, pr.expires_at, pr.used_at, u.status
                  FROM password_resets pr
                  INNER JOIN users u ON u.id = pr.user_id
                  WHERE pr.token_hash = :hash
@@ -825,18 +831,26 @@ if (!function_exists('consume_password_reset_token')) {
             }
 
             $userId = (int) $row['user_id'];
+            $purpose = (string) ($row['purpose'] ?? 'password_reset');
             $newHash = hash_user_password($newPassword);
 
-            $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :uid')
-                ->execute([':hash' => $newHash, ':uid' => $userId]);
+            if ($purpose === 'activation' && (string) $row['status'] === 'pending') {
+                $pdo->prepare("UPDATE users SET password_hash = :hash, status = 'active' WHERE id = :uid")
+                    ->execute([':hash' => $newHash, ':uid' => $userId]);
+            } else {
+                $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :uid')
+                    ->execute([':hash' => $newHash, ':uid' => $userId]);
+            }
 
             $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL')
                 ->execute([':uid' => $userId]);
 
-            log_audit($pdo, 'password_reset_completed', 'users', $userId, 'Password updated via reset token');
+            $auditAction = $purpose === 'activation' ? 'account_activated' : 'password_reset_completed';
+            $auditDetail = $purpose === 'activation' ? 'Password set via activation token' : 'Password updated via reset token';
+            log_audit($pdo, $auditAction, 'users', $userId, $auditDetail);
             $pdo->commit();
 
-            return ['success' => true, 'user_id' => $userId];
+            return ['success' => true, 'user_id' => $userId, 'purpose' => $purpose];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

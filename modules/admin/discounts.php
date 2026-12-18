@@ -20,6 +20,48 @@ function load_purchase(PDO $pdo, int $purchaseId): ?array
     return $s->fetch() ?: null;
 }
 
+/** Sends central notifications and logged emails to both member and ASP after verify/reject. */
+function admin_notify_discount_parties(PDO $pdo, array $d, string $outcome, string $reason = ''): void
+{
+    $ref = (string) ($d['purchase_reference'] ?? ('#' . (int) ($d['purchase_id'] ?? 0)));
+    $bill = number_format((float) ($d['bill'] ?? 0), 2);
+    $disc = number_format((float) ($d['discount'] ?? 0), 2);
+    $isVerified = ($outcome === 'verified');
+    $title = $isVerified ? 'Discount Purchase Verified' : 'Discount Purchase Rejected';
+    $msg = $isVerified
+        ? "Discount purchase {$ref} (Bill ₹{$bill}, Discount ₹{$disc}) has been verified by Admin."
+        : "Discount purchase {$ref} was rejected by Admin." . ($reason !== '' ? " Reason: {$reason}" : '');
+    $emailType = $isVerified ? 'discount_verified' : 'discount_rejected';
+
+    if (!empty($d['member_id'])) {
+        $ms = $pdo->prepare('SELECT m.user_id, COALESCE(u.email, m.email) AS email, m.full_name FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ? LIMIT 1');
+        $ms->execute([(int) $d['member_id']]);
+        if ($mRow = $ms->fetch()) {
+            $mUid = !empty($mRow['user_id']) ? (int) $mRow['user_id'] : null;
+            if ($mUid && function_exists('notifications_safe_notify')) {
+                notifications_safe_notify($pdo, $mUid, $title, $msg, 'discount', $ref, false);
+            }
+            if (!empty($mRow['email']) && function_exists('send_logged_email')) {
+                send_logged_email($pdo, (string) $mRow['email'], (string) ($mRow['full_name'] ?? ''), "{$title} ({$ref}) - Aapla Sarthi", "Hello " . ($mRow['full_name'] ?: 'Member') . ",\n\n{$msg}\n\nRegards,\nAapla Sarthi", $emailType, $mUid);
+            }
+        }
+    }
+
+    if (!empty($d['asp_id'])) {
+        $as = $pdo->prepare('SELECT sp.user_id, COALESCE(u.email, sp.email) AS email, sp.business_name FROM service_providers sp LEFT JOIN users u ON u.id = sp.user_id WHERE sp.id = ? LIMIT 1');
+        $as->execute([(int) $d['asp_id']]);
+        if ($aRow = $as->fetch()) {
+            $aUid = !empty($aRow['user_id']) ? (int) $aRow['user_id'] : null;
+            if ($aUid && function_exists('notifications_safe_notify')) {
+                notifications_safe_notify($pdo, $aUid, $title, $msg, 'discount', $ref, false);
+            }
+            if (!empty($aRow['email']) && function_exists('send_logged_email')) {
+                send_logged_email($pdo, (string) $aRow['email'], (string) ($aRow['business_name'] ?? ''), "{$title} ({$ref}) - Aapla Sarthi", "Hello " . ($aRow['business_name'] ?: 'Partner') . ",\n\n{$msg}\n\nRegards,\nAapla Sarthi", $emailType, $aUid);
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------ actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -44,6 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$me['id'], ...$ids]);
                 admin_audit($pdo, 'verify_discount', 'discount_purchases', $pid,
                     $d['purchase_reference'], ['Status' => $d['overall_status']], ['Status' => 'verified']);
+                admin_notify_discount_parties($pdo, $d, 'verified');
                 flash('success', "Purchase {$d['purchase_reference']} verified.");
                 break;
 
@@ -56,6 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$me['id'], ...$ids]);
                 admin_audit($pdo, 'reject_discount', 'discount_purchases', $pid, "{$d['purchase_reference']}. Reason: {$reason}",
                     ['Status' => $d['overall_status']], ['Status' => 'rejected']);
+                admin_notify_discount_parties($pdo, $d, 'rejected', $reason);
                 flash('success', "Purchase {$d['purchase_reference']} rejected.");
                 break;
 
