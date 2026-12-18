@@ -61,6 +61,8 @@ try {
 // Keep the existing role-specific logout handlers wherever they exist.
 if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/admin/logout.php';
+} elseif ($headerUserRole === 'vendor') {
+    $headerLogoutPath = $basePath . 'modules/vendors/logout.php';
 } elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
     $headerLogoutPath = $basePath . 'modules/distributors/logout.php';
 } elseif ($headerLegacyAdmin) {

@@ -25,9 +25,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
-if (is_file(dirname(__DIR__) . '/notifications/includes/notifications_lib.php')) {
-    require_once dirname(__DIR__) . '/notifications/includes/notifications_lib.php';
-}
 require_once __DIR__ . '/vendor_mailer.php';
 
 /**
@@ -413,18 +410,9 @@ try {
     vendor_redirect_to_register();
 }
 
-// Record audit trace & notify admins (non-blocking).
+// Record audit trace (non-blocking).
 if (function_exists('log_audit')) {
     log_audit($pdo, 'vendor_registration_submitted', 'vendors', $newVendorId, 'Pending vendor application created.');
-}
-if (function_exists('notifications_safe_notify_admins')) {
-    notifications_safe_notify_admins(
-        $pdo,
-        'New Vendor Application',
-        sprintf('%s (%s) submitted an Authorised Vendor application (#%d).', $businessName, $pincode, $newVendorId),
-        'approval',
-        'vendor_application:' . $newVendorId
-    );
 }
 
 // 7. Send email notifications (mail failures must NOT fail the registration).

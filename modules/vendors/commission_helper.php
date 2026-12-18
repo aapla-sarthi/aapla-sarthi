@@ -17,7 +17,7 @@ require_once __DIR__ . '/../../config/db.php';
 prevent_direct_file_access(__FILE__);
 
 if (!defined('VENDOR_DEFAULT_COMMISSION_PERCENT')) {
-    define('VENDOR_DEFAULT_COMMISSION_PERCENT', defined('AAPLA_VENDOR_COMMISSION_PERCENT') ? AAPLA_VENDOR_COMMISSION_PERCENT : 20.00);
+    define('VENDOR_DEFAULT_COMMISSION_PERCENT', 20.00);
 }
 
 /**
@@ -42,15 +42,42 @@ if (!defined('COMMISSION_LOGICAL_STATUSES')) {
  */
 function get_active_vendor_commission_rule(PDO $pdo, ?string $asOfDate = null): array
 {
-    $rule = resolve_active_commission_rule($pdo, 'vendor', 'member_registration', $asOfDate);
+    $date = $asOfDate ?? date('Y-m-d');
+
+    $sql = "
+        SELECT id, commission_percent
+        FROM commission_rules
+        WHERE recipient_type = 'vendor'
+          AND transaction_type = 'member_registration'
+          AND is_active = 1
+          AND effective_from <= :as_of_date_start
+          AND (effective_to IS NULL OR effective_to >= :as_of_date_end)
+        ORDER BY effective_from DESC, id DESC
+        LIMIT 1
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([
+        ':as_of_date_start' => $date,
+        ':as_of_date_end'   => $date,
+    ]);
+    $rule = $stmt->fetch();
+
+    if ($rule) {
+        return [
+            'rule_id'            => (int) $rule['id'],
+            'commission_percent' => round((float) $rule['commission_percent'], 2),
+        ];
+    }
+
     return [
-        'rule_id'            => $rule['rule_id'],
-        'commission_percent' => $rule['commission_percent'],
+        'rule_id'            => null,
+        'commission_percent' => VENDOR_DEFAULT_COMMISSION_PERCENT,
     ];
 }
 
 /**
- * Pure calculation helper for vendor commission (integer paise precision).
+ * Pure calculation helper for vendor commission.
  *
  * @return array{commissionable_amount: float, commission_percent: float, commission_amount: float}
  */
@@ -63,11 +90,14 @@ function calculate_vendor_commission_amount(float $commissionableAmount, float $
         throw new InvalidArgumentException('Commission percentage must be between 0 and 100.');
     }
 
-    $calc = calculate_commission_amount_decimal($commissionableAmount, $commissionPercent);
+    $base = round($commissionableAmount, 2);
+    $rate = round($commissionPercent, 2);
+    $commission = round(($base * $rate) / 100, 2);
+
     return [
-        'commissionable_amount' => $calc['commissionable_amount'],
-        'commission_percent'    => $calc['commission_percent'],
-        'commission_amount'     => $calc['commission_amount'],
+        'commissionable_amount' => $base,
+        'commission_percent'    => $rate,
+        'commission_amount'     => $commission,
     ];
 }
 
@@ -89,6 +119,7 @@ function record_vendor_registration_commission(
     ?int $calculatedByUserId = null
 ): array {
     $startedTx = false;
+    $commissionKey = null;
 
     try {
         if (!$pdo->inTransaction()) {
@@ -189,6 +220,17 @@ function record_vendor_registration_commission(
 
         // 3. Determine commissionable base (verified net amount) & active rule
         $netAmount = max(0.00, (float) $row['payment_amount'] - (float) $row['refunded_amount']);
+        if ($netAmount <= 0.0) {
+            if ($startedTx) {
+                $pdo->rollBack();
+            }
+            return [
+                'success'       => false,
+                'created'       => false,
+                'commission_id' => null,
+                'message'       => 'Net verified amount is zero (fully refunded); no commission accrues.',
+            ];
+        }
         $regDate = substr((string) $row['registration_date'], 0, 10);
         $rule = get_active_vendor_commission_rule($pdo, $regDate);
         $calc = calculate_vendor_commission_amount($netAmount, $rule['commission_percent']);
@@ -270,6 +312,28 @@ function record_vendor_registration_commission(
         if ($startedTx && $pdo->inTransaction()) {
             $pdo->rollBack();
         }
+
+        // A concurrent request may have inserted the same commission_key first
+        // (unique-key violation, SQLSTATE 23000): treat as idempotent success.
+        if ($e instanceof PDOException && (string) $e->getCode() === '23000' && $commissionKey !== null) {
+            try {
+                $again = $pdo->prepare('SELECT id, commission_amount, status, payment_status FROM commission_ledger WHERE commission_key = :k LIMIT 1');
+                $again->execute([':k' => $commissionKey]);
+                $dup = $again->fetch();
+                if ($dup) {
+                    return [
+                        'success'       => true,
+                        'created'       => false,
+                        'commission_id' => (int) $dup['id'],
+                        'message'       => 'Commission already recorded for this registration (idempotent).',
+                        'data'          => $dup,
+                    ];
+                }
+            } catch (Throwable $inner) {
+                error_log('[Team F Commission] duplicate lookup failed: ' . $inner->getMessage());
+            }
+        }
+
         error_log('[Team F Commission] record_vendor_registration_commission failed: ' . $e->getMessage());
         return [
             'success'       => false,
@@ -346,6 +410,14 @@ function update_vendor_commission_status(
                 'success' => false,
                 'message' => sprintf("Transition from '%s' to '%s' is not allowed.", $currentStatus, $target),
             ];
+        }
+
+        // A commission with money already paid out can only be reversed, never silently cancelled.
+        if ($target === 'cancelled' && $currentPaid > 0) {
+            if ($startedTx) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'message' => 'A commission with payouts already made cannot be cancelled; reverse it instead.'];
         }
 
         // Map logical status -> schema ENUMs

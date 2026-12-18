@@ -17,16 +17,27 @@ declare(strict_types=1);
  *   secure credential provisioning in users/user_roles via hash_user_password(),
  *   Member 3 confirmation mailer hook (vendor_mailer.php), and immutable audit logging.
  * - Responsive desktop & mobile UI using shared includes/header.php & footer.php
- *   (with Bootstrap 5 fallback when Team A layout files are not yet present).
+ *   without clobbering Team A header styles.
  */
 
 require_once __DIR__ . '/../../config/auth.php';
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/security.php';
-if (is_file(dirname(__DIR__) . '/notifications/includes/notifications_lib.php')) {
-    require_once dirname(__DIR__) . '/notifications/includes/notifications_lib.php';
-}
 require_once __DIR__ . '/../../config/mail.php';
+
+// This page can display one-time credentials: never let browsers/proxies cache it.
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
+
+// Escaping helper fallback (some config files expose e(), others as_e()).
+if (!function_exists('e')) {
+    function e(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
 
 $configuredLogin = (string) env_value('AUTH_LOGIN_PATH', '');
 $loginTarget = $configuredLogin !== '' ? app_url($configuredLogin) : null;
@@ -43,7 +54,8 @@ try {
 } catch (RuntimeException $e) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit($e->getMessage());
+    error_log('[Aapla Sarthi Admin Vendors] DB connection: ' . $e->getMessage());
+    exit('Service temporarily unavailable. Please try again later.');
 }
 
 // Verify the authenticated session user is an active Admin in MySQL RBAC tables.
@@ -72,11 +84,6 @@ const ADMIN_VENDORS_PAGE_SIZE = 15;
 const ADMIN_VENDORS_ALLOWED_STATUSES = ['pending', 'approved', 'rejected', 'suspended'];
 const ADMIN_VENDORS_ALLOWED_ACTIONS = ['approve', 'reject', 'suspend', 'activate'];
 
-/**
- * Resolve a unified display status key from vendors.approval_status + activation_status.
- *
- * @return array{key: string, label: string, badge_class: string}
- */
 function resolve_vendor_display_status(array $vendor): array
 {
     $approval = (string) ($vendor['approval_status'] ?? 'pending');
@@ -97,11 +104,6 @@ function resolve_vendor_display_status(array $vendor): array
     return ['key' => 'suspended', 'label' => 'Approved (Inactive)', 'badge_class' => 'badge-status-suspended'];
 }
 
-/**
- * Determine which admin actions are valid for a vendor's current state.
- *
- * @return array<int, string>
- */
 function allowed_vendor_actions(array $vendor): array
 {
     $approval = (string) ($vendor['approval_status'] ?? 'pending');
@@ -122,19 +124,11 @@ function allowed_vendor_actions(array $vendor): array
     return [];
 }
 
-/**
- * Escape LIKE wildcards safely using '|' so queries work regardless of
- * MySQL NO_BACKSLASH_ESCAPES SQL mode.
- */
 function escape_like_term(string $term): string
 {
     return str_replace(['|', '%', '_'], ['||', '|%', '|_'], $term);
 }
 
-/**
- * Generate a cryptographically safe, unique Vendor ID (ASV-XXXXXXXX).
- * Uses unambiguous Crockford-style characters via random_int() CSPRNG.
- */
 function generate_unique_vendor_code(PDO $pdo): string
 {
     $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -157,9 +151,6 @@ function generate_unique_vendor_code(PDO $pdo): string
     throw new RuntimeException('Unable to generate a unique Vendor ID. Please retry.');
 }
 
-/**
- * Generate a cryptographically strong temporary password for newly approved vendors.
- */
 function generate_vendor_temp_password(int $length = 12): string
 {
     $length = max(10, $length);
@@ -185,7 +176,6 @@ function generate_vendor_temp_password(int $length = 12): string
         $chars[] = $all[random_int(0, $allMax)];
     }
 
-    // Fisher-Yates shuffle using CSPRNG
     for ($i = count($chars) - 1; $i > 0; $i--) {
         $j = random_int(0, $i);
         [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
@@ -194,9 +184,6 @@ function generate_vendor_temp_password(int $length = 12): string
     return implode('', $chars);
 }
 
-/**
- * Ensure the 'vendor' role exists in roles and return its primary key ID.
- */
 function ensure_vendor_role_id(PDO $pdo): int
 {
     $stmt = $pdo->prepare('SELECT id FROM roles WHERE name = "vendor" LIMIT 1');
@@ -213,9 +200,6 @@ function ensure_vendor_role_id(PDO $pdo): int
     return (int) $pdo->lastInsertId();
 }
 
-/**
- * Check whether an optional legacy table exists in the current database.
- */
 function db_table_exists(PDO $pdo, string $tableName): bool
 {
     static $cache = [];
@@ -237,10 +221,34 @@ function db_table_exists(PDO $pdo, string $tableName): bool
 }
 
 /**
- * Commit an immutable audit entry into audit_logs (database/schema.sql),
- * invoke config/auth.php log_audit(), and also record into admin_activity_logs
- * if that table exists in the connected database.
+ * Safety guard: a vendor application must never be able to reset, block or
+ * reject a login that belongs to another platform role (e.g. an admin) just
+ * because vendors.user_id / email / mobile points at it.
  */
+function assert_user_is_vendor_only(PDO $pdo, int $userId): void
+{
+    $stmt = $pdo->prepare(
+        'SELECT r.name
+         FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = :uid AND r.name <> "vendor"
+         LIMIT 1'
+    );
+    $stmt->execute([':uid' => $userId]);
+    $other = $stmt->fetchColumn();
+    if ($other !== false) {
+        throw new RuntimeException(
+            'The linked login account belongs to another platform role (' . (string) $other . '); action blocked.'
+        );
+    }
+}
+
+function format_admin_date(?string $value, string $format): string
+{
+    $ts = $value !== null && $value !== '' ? strtotime($value) : false;
+    return $ts === false ? '-' : date($format, $ts);
+}
+
 function record_vendor_admin_audit(
     PDO $pdo,
     int $adminUserId,
@@ -284,16 +292,8 @@ function record_vendor_admin_audit(
             ':ip_address' => $ipAddress !== '' ? $ipAddress : null,
         ]);
     }
-
-    log_audit($pdo, $action, 'vendors', $vendorId, $summary);
 }
 
-/**
- * Invoke Member 3's confirmation/status mailer (vendor_mailer.php) if present.
- * Never throws on missing mailer or SMTP failure; returns structured status for UI flash.
- *
- * @return array{dispatched: bool, status_note: string}
- */
 function dispatch_vendor_mailer_notification(array $vendor, string $action, ?string $tempPassword = null, string $reason = ''): array
 {
     $recipientEmail = trim((string) ($vendor['email'] ?? ''));
@@ -373,9 +373,6 @@ function dispatch_vendor_mailer_notification(array $vendor, string $action, ?str
     }
 }
 
-/**
- * Build a safe relative URL for admin_vendors.php using whitelisted filter parameters.
- */
 function admin_vendors_url(array $overrides = []): string
 {
     $current = [
@@ -500,6 +497,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$existingUser) {
                     $linkedUserId = null;
                 } else {
+                    assert_user_is_vendor_only($pdo, $linkedUserId);
                     $updateUser = $pdo->prepare(
                         'UPDATE users
                          SET password_hash = :password_hash,
@@ -656,6 +654,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
 
             if ($vendor['user_id'] !== null) {
+                assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "rejected" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
             }
@@ -692,6 +691,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
 
             if ($vendor['user_id'] !== null) {
+                assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "blocked" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
             }
@@ -724,6 +724,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             )->execute([':id' => $vendorId]);
 
             if ($vendor['user_id'] !== null) {
+                assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "active" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
             }
@@ -750,20 +751,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->commit();
 
-        // Dispatch notification + email strictly after DB commit succeeds.
         if ($updatedVendorSnapshot !== null) {
-            $vUid = !empty($updatedVendorSnapshot['user_id']) ? (int) $updatedVendorSnapshot['user_id'] : null;
-            if ($vUid && function_exists('notifications_safe_notify')) {
-                $statusWord = ucfirst($action === 'approve' ? 'approved' : ($action === 'reject' ? 'rejected' : ($action === 'suspend' ? 'suspended' : 'activated')));
-                notifications_safe_notify(
-                    $pdo,
-                    $vUid,
-                    'Vendor Account ' . $statusWord,
-                    sprintf('Authorised Vendor "%s" (%s) is now %s.', (string) $updatedVendorSnapshot['business_name'], (string) ($updatedVendorSnapshot['vendor_code'] ?? ''), strtolower($statusWord)),
-                    'approval',
-                    "vendor_status:{$vendorId}:{$action}"
-                );
-            }
             $mailResult = dispatch_vendor_mailer_notification($updatedVendorSnapshot, $action, $tempPasswordForMailer, $reason);
             $flashMessage .= ' ' . $mailResult['status_note'];
             if ($issuedCredentials !== null) {
@@ -777,10 +765,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        $publicError = $e instanceof RuntimeException
+        $publicError = ($e instanceof RuntimeException && !($e instanceof PDOException))
             ? $e->getMessage()
             : 'Unable to update vendor status due to a database error.';
-        if (!($e instanceof RuntimeException)) {
+        if (!($e instanceof RuntimeException) || $e instanceof PDOException) {
             error_log('[Aapla Sarthi Admin Vendors] ' . $e->getMessage());
         }
         set_admin_vendor_flash('danger', $publicError);
@@ -801,7 +789,6 @@ if (!in_array($statusFilter, ADMIN_VENDORS_ALLOWED_STATUSES, true)) {
 $searchQuery = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
 $currentPage = max(1, (int) ($_GET['page'] ?? 1));
 
-// Live MySQL status counts across all vendor records
 $countsStmt = $pdo->query(
     'SELECT
        COUNT(*) AS total_all,
@@ -888,7 +875,6 @@ $listStmt->bindValue(':offset_val', $offset, PDO::PARAM_INT);
 $listStmt->execute();
 $vendors = $listStmt->fetchAll();
 
-// Recent vendor-module audit log entries for quick Admin visibility
 $recentAuditStmt = $pdo->prepare(
     'SELECT
        al.id,
@@ -911,7 +897,7 @@ $recentAudits = $recentAuditStmt->fetchAll();
 $flash = take_admin_vendor_flash();
 
 // ---------------------------------------------------------------------------
-// Render Shared Team A Header (when merged) or Reference-Aligned Bootstrap 5
+// Render Shared Team A Header (when merged) or Fallback Layout
 // ---------------------------------------------------------------------------
 $centralHeader = __DIR__ . '/../../includes/header.php';
 $centralFooter = __DIR__ . '/../../includes/footer.php';
@@ -930,664 +916,788 @@ if ($hasCentralHeader) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0B3D91">
   <title><?php echo e($pageTitle); ?></title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
 </head>
-<body class="d-flex flex-column min-vh-100 ref-body">
-<header class="ref-header sticky-top">
-  <div class="ref-container px-3 px-md-4 py-2 d-flex flex-wrap align-items-center justify-content-between gap-3">
-    <a href="admin_vendors.php" class="d-flex align-items-center gap-3 text-decoration-none">
-      <div class="ref-logo-box">
-        <?php if (is_file(__DIR__ . '/../../assets/images/logo.png')): ?>
-          <img src="../../assets/images/logo.png" alt="Aapla Sarthi" class="img-fluid" style="max-height:58px; object-fit:contain;">
-        <?php else: ?>
-          <svg width="52" height="52" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <rect width="64" height="64" rx="16" fill="#0A3D8F"/>
-            <circle cx="32" cy="32" r="22" stroke="#FFDF00" stroke-width="3"/>
-            <path d="M21 38L32 18L43 38H37L32 28L27 38H21Z" fill="#FFDF00"/>
-            <circle cx="32" cy="43" r="3.5" fill="#0E9F6E"/>
-          </svg>
-        <?php endif; ?>
-      </div>
-      <div class="lh-1">
-        <div class="fw-bolder d-flex align-items-baseline gap-1" style="font-size:22px; letter-spacing:-0.025em;">
-          <span style="color:#0A3D8F;">Aapla</span>
-          <span style="color:#0E9F6E;">Sarthi</span>
-        </div>
-        <div class="fw-bold mt-1" style="color:#DC2626; font-size:9px; letter-spacing:0.18em;">ADMINISTRATION &bull; AUTHORISED VENDORS</div>
-        <div class="fw-medium mt-1 d-none d-sm-block" style="color:#68748C; font-size:11px;">One Card, Multiple Benefits &mdash; Har Kadam Aapke Saath</div>
-      </div>
+<body class="av-body">
+<header class="av-fallback-header">
+  <div class="av-wrap av-fallback-header-inner">
+    <a href="admin_vendors.php" class="av-fallback-brand">
+      <strong>Aapla Sarthi</strong> &bull; Admin Vendor Management
     </a>
-
-    <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
-      <nav class="d-flex flex-wrap align-items-center gap-3" aria-label="Admin Vendor Navigation">
-        <a href="admin_vendors.php" class="ref-nav-link active">Vendor Approvals</a>
-        <?php if (is_file(__DIR__ . '/../admin/index.php')): ?>
-          <a href="../admin/index.php" class="ref-nav-link">Admin Home</a>
-        <?php endif; ?>
-      </nav>
-      <span class="ref-header-pill d-none d-sm-inline-flex">
-        Admin: <?php echo e((string) ($adminAccount['email'] ?? $adminAccount['mobile'] ?? ('#' . $adminUserId))); ?>
-      </span>
-    </div>
+    <span class="av-pill av-pill-blue">
+      Admin: <?php echo e((string) ($adminAccount['email'] ?? $adminAccount['mobile'] ?? ('#' . $adminUserId))); ?>
+    </span>
   </div>
 </header>
+<main class="av-main">
 <?php
 }
 ?>
 
 <style>
   :root {
-    --ref-blue: #0A3D8F;
-    --ref-blue-deep: #0B3D91;
-    --ref-green: #0E9F6E;
-    --ref-bg: #EDF1F8;
-    --ref-card: #FFFFFF;
-    --ref-text: #1A2540;
-    --ref-muted: #68748C;
-    --ref-border: #DDE4F0;
-    --ref-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
+    --av-blue: #0A3D8F;
+    --av-blue-dark: #072C68;
+    --av-yellow: #FFDF00;
+    --av-green: #0E9F6E;
+    --av-bg: #EDF1F8;
+    --av-card: #FFFFFF;
+    --av-text: #1A2540;
+    --av-muted: #68748C;
+    --av-border: #DDE4F0;
+    --av-shadow: 0 8px 24px rgba(11, 61, 145, 0.08);
   }
-  .ref-body {
-    background-color: var(--ref-bg);
-    color: var(--ref-text);
-    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .ref-container {
-    width: 100%;
-    max-width: 1280px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-  .ref-header {
-    background-color: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(8px);
-    border-bottom: 2px solid #FFDF00;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  }
-  .ref-logo-box {
-    width: 56px;
-    height: 56px;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+
+  /* Keep Team A's header logo proportioned properly on nested module routes */
+  .site-header .brand-logo {
+    width: 238px;
+    height: auto;
+    max-height: 68px;
+    object-fit: contain;
     flex-shrink: 0;
-    overflow: hidden;
   }
-  .ref-nav-link {
-    font-size: 13px;
-    font-weight: 500;
-    color: #374151;
+
+  @media (max-width: 420px) {
+    .site-header .brand-logo {
+      width: 205px;
+      max-height: 58px;
+      height: auto;
+    }
+  }
+
+  .av-body {
+    margin: 0;
+    background-color: var(--av-bg);
+    color: var(--av-text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+
+  .av-fallback-header {
+    background: #FFFFFF;
+    border-bottom: 3px solid var(--av-yellow);
+    padding: 12px 0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+
+  .av-fallback-header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .av-fallback-brand {
+    color: var(--av-blue);
     text-decoration: none;
+    font-size: 16px;
   }
-  .ref-nav-link:hover,
-  .ref-nav-link.active {
-    color: var(--ref-blue);
+
+  .av-main {
+    background-color: var(--av-bg);
+    color: var(--av-text);
+    padding: <?php echo $hasCentralHeader ? '36px' : '24px'; ?> 16px 48px;
+    box-sizing: border-box;
   }
-  .ref-nav-link.active {
+
+  .av-main *,
+  .av-main *::before,
+  .av-main *::after,
+  .av-modal-backdrop,
+  .av-modal-backdrop *,
+  .av-modal-backdrop *::before,
+  .av-modal-backdrop *::after {
+    box-sizing: border-box;
+  }
+
+  .av-wrap {
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+
+  .av-card {
+    background: var(--av-card);
+    border: 1px solid var(--av-border);
+    border-radius: 16px;
+    box-shadow: var(--av-shadow);
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+
+  .av-eyebrow {
+    font-size: 11px;
     font-weight: 700;
-    text-decoration: underline;
-    text-underline-offset: 6px;
-    text-decoration-thickness: 2px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--av-blue);
+    margin-bottom: 4px;
   }
-  .ref-header-pill {
-    border: 1px solid #DDE4F0;
+
+  .av-title {
+    margin: 0 0 6px;
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--av-blue);
+  }
+
+  .av-section-h {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--av-blue);
+  }
+
+  .av-muted {
+    color: var(--av-muted);
+    font-size: 13px;
+  }
+
+  .av-flex-between {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .av-gap-2 {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .av-pill {
+    display: inline-block;
+    padding: 5px 12px;
     border-radius: 999px;
-    padding: 6px 12px;
     font-size: 12px;
     font-weight: 700;
-    color: var(--ref-blue);
-    background-color: #F4F7FC;
   }
-  .ref-card {
-    background-color: var(--ref-card);
-    border: 1px solid var(--ref-border);
-    border-radius: 16px;
-    box-shadow: var(--ref-shadow);
+
+  .av-pill-blue {
+    background: #EEF4FF;
+    color: var(--av-blue);
+    border: 1px solid #CFDDF5;
   }
-  .ref-stat-card {
+
+  .av-pill-gold {
+    background: #FFF9DB;
+    color: #8A6300;
+    border: 1px solid #FFE58F;
+  }
+
+  .av-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .av-stat {
     display: block;
     text-decoration: none;
     color: inherit;
-    background-color: #FFFFFF;
-    border: 1px solid var(--ref-border);
+    background: #FFFFFF;
+    border: 1px solid var(--av-border);
     border-radius: 14px;
     padding: 16px;
-    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    transition: transform 0.15s ease, border-color 0.15s ease;
   }
-  .ref-stat-card:hover {
+
+  .av-stat:hover {
     transform: translateY(-2px);
-    border-color: var(--ref-blue);
-    box-shadow: var(--ref-shadow);
+    border-color: var(--av-blue);
   }
-  .ref-stat-card.active {
-    border-color: var(--ref-blue);
-    border-width: 2px;
-    background-color: #F5F8FF;
+
+  .av-stat.active {
+    border: 2px solid var(--av-blue);
+    background: #F5F8FF;
   }
-  .ref-eyebrow {
+
+  .av-stat-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--av-muted);
+  }
+
+  .av-stat-num {
+    font-size: 28px;
+    font-weight: 800;
+    margin-top: 6px;
+    color: var(--av-blue);
+  }
+
+  .av-filter-form {
+    display: grid;
+    grid-template-columns: 220px 1fr auto;
+    gap: 12px;
+    align-items: end;
+  }
+
+  .av-label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--av-text);
+  }
+
+  .av-input,
+  .av-select,
+  .av-textarea {
+    width: 100%;
+    padding: 9px 12px;
+    font-size: 14px;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: var(--av-text);
+  }
+
+  .av-input:focus,
+  .av-select:focus,
+  .av-textarea:focus {
+    outline: none;
+    border-color: var(--av-blue);
+    box-shadow: 0 0 0 3px rgba(10, 61, 143, 0.12);
+  }
+
+  .av-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-decoration: none;
+    line-height: 1.25;
+  }
+
+  .av-btn-primary {
+    background: var(--av-blue);
+    color: #FFFFFF;
+  }
+
+  .av-btn-primary:hover {
+    background: var(--av-blue-dark);
+  }
+
+  .av-btn-secondary {
+    background: #FFFFFF;
+    color: #334155;
+    border-color: #CBD5E1;
+  }
+
+  .av-btn-success {
+    background: #15803D;
+    color: #FFFFFF;
+  }
+
+  .av-btn-danger-outline {
+    background: #FFFFFF;
+    color: #B91C1C;
+    border-color: #FCA5A5;
+  }
+
+  .av-btn-warn-outline {
+    background: #FEF9C3;
+    color: #854D0E;
+    border-color: #FDE047;
+  }
+
+  .av-btn-danger {
+    background: #DC2626;
+    color: #FFFFFF;
+  }
+
+  .av-btn-warn {
+    background: #EAB308;
+    color: #1A2540;
+  }
+
+  .av-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 14px;
+  }
+
+  .av-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+
+  .av-table th {
+    text-align: left;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--av-muted);
+    background: #F8FAFD;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--av-border);
+    white-space: nowrap;
+  }
+
+  .av-table td {
+    padding: 12px;
+    border-bottom: 1px solid #EEF2F8;
+    vertical-align: middle;
+  }
+
+  .av-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
     font-size: 11.5px;
     font-weight: 700;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-    color: var(--ref-blue);
   }
-  .ref-section-h {
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    color: var(--ref-blue);
-  }
+
   .badge-status-pending {
     background-color: #FEF3C7;
     color: #92400E;
     border: 1px solid #FDE68A;
   }
+
   .badge-status-approved {
     background-color: #D1FAE5;
     color: #065F46;
     border: 1px solid #A7F3D0;
   }
+
   .badge-status-rejected {
     background-color: #FEE2E2;
     color: #991B1B;
     border: 1px solid #FECACA;
   }
+
   .badge-status-suspended {
     background-color: #E5E7EB;
     color: #374151;
     border: 1px solid #D1D5DB;
   }
-  .vendor-code-pill {
+
+  .av-code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 12px;
     font-weight: 700;
-    background-color: #EEF4FF;
-    color: #0A3D8F;
+    background: #EEF4FF;
+    color: var(--av-blue);
     border: 1px solid #CFDDF5;
     border-radius: 8px;
     padding: 3px 8px;
     display: inline-block;
   }
-  .cred-box {
-    background-color: #F8FAFC;
-    border: 1px dashed #0A3D8F;
-    border-radius: 12px;
+
+  .av-alert {
+    padding: 14px 16px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+    font-size: 14px;
   }
-  .table-vendors th {
-    font-size: 11.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--ref-muted);
-    background-color: #F8FAFD;
-    border-bottom: 1px solid var(--ref-border);
-    white-space: nowrap;
+
+  .av-alert-success {
+    background: #DCFCE7;
+    color: #14532D;
+    border: 1px solid #86EFAC;
   }
-  .table-vendors td {
-    vertical-align: middle;
-    border-bottom: 1px solid #EEF2F8;
+
+  .av-alert-danger {
+    background: #FEE2E2;
+    color: #7F1D1D;
+    border: 1px solid #FCA5A5;
+  }
+
+  .av-cred-box {
+    margin-top: 12px;
+    padding: 14px;
+    background: #F8FAFC;
+    border: 1px dashed var(--av-blue);
+    border-radius: 10px;
+    color: var(--av-text);
+  }
+
+  .av-cred-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .av-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 9999;
+  }
+
+  .av-modal-backdrop.is-open {
+    display: flex;
+  }
+
+  .av-modal-dialog {
+    background: #FFFFFF;
+    border-radius: 14px;
+    max-width: 480px;
+    width: 100%;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+  }
+
+  .av-modal-header,
+  .av-modal-footer {
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .av-modal-header {
+    border-bottom: 1px solid var(--av-border);
+  }
+
+  .av-modal-body {
+    padding: 16px 18px;
+  }
+
+  .av-modal-footer {
+    border-top: 1px solid var(--av-border);
+    justify-content: flex-end;
+  }
+
+  @media (max-width: 960px) {
+    .av-stats-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .av-filter-form {
+      grid-template-columns: 1fr;
+    }
+    .av-cred-grid {
+      grid-template-columns: 1fr;
+    }
   }
 </style>
 
-<main class="ref-container px-3 px-md-4 py-4 flex-grow-1">
-  <!-- Workspace Heading -->
-  <div class="ref-card p-3 p-md-4 mb-4">
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
-      <div>
-        <div class="ref-eyebrow mb-1">Admin Governance &bull; Authorised Vendor Module</div>
-        <h1 class="h4 fw-bold mb-1" style="color:var(--ref-blue);">Authorised Vendor Management &amp; Credential Issuance</h1>
-        <p class="small text-muted mb-0">
-          Review vendor applications, generate cryptographically unique Vendor IDs, provision hashed credentials, and manage vendor lifecycle states.
-        </p>
-      </div>
-      <div class="d-flex flex-wrap gap-2">
-        <span class="badge rounded-pill px-3 py-2" style="background-color:#EEF4FF; color:#0A3D8F; border:1px solid #DDE4F0;">
-          RBAC: Admin Restricted
-        </span>
-        <span class="badge rounded-pill px-3 py-2" style="background-color:#FFF9DB; color:#8A6300; border:1px solid #FFE58F;">
-          20% Member Commission Role
-        </span>
+<div class="av-main">
+  <div class="av-wrap">
+    <div class="av-card">
+      <div class="av-flex-between">
+        <div>
+          <div class="av-eyebrow">Admin Governance &bull; Authorised Vendor Module</div>
+          <h1 class="av-title">Authorised Vendor Management &amp; Credential Issuance</h1>
+          <p class="av-muted" style="margin:0;">
+            Review vendor applications, generate cryptographically unique Vendor IDs, provision hashed credentials, and manage vendor lifecycle states.
+          </p>
+        </div>
+        <div class="av-gap-2">
+          <span class="av-pill av-pill-blue">RBAC: Admin Restricted</span>
+          <span class="av-pill av-pill-gold">Commission-Based Vendor Role</span>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- PRG Flash & One-Time Issued Credentials Banner -->
-  <?php if ($flash !== null): ?>
-    <div class="alert alert-<?php echo e((string) ($flash['type'] ?? 'info')); ?> alert-dismissible fade show shadow-sm mb-4" role="alert">
-      <div class="fw-semibold"><?php echo e((string) ($flash['message'] ?? '')); ?></div>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    <?php if ($flash !== null): ?>
+      <div class="av-alert av-alert-<?php echo ($flash['type'] ?? '') === 'danger' ? 'danger' : 'success'; ?>" role="alert">
+        <div style="font-weight:600;"><?php echo e((string) ($flash['message'] ?? '')); ?></div>
 
-      <?php if (!empty($flash['credentials']) && is_array($flash['credentials'])):
-          $cred = $flash['credentials'];
-      ?>
-        <div class="cred-box p-3 mt-3 text-dark">
-          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-            <span class="fw-bold small text-uppercase" style="color:#0A3D8F;">
-              One-Time Provisioned Vendor Credentials (<?php echo e((string) ($cred['business_name'] ?? '')); ?>)
-            </span>
-            <span class="badge bg-warning text-dark">Shown once &mdash; cleared on reload</span>
-          </div>
-          <div class="row g-2 small">
-            <div class="col-12 col-md-4">
-              <div class="text-muted">Assigned Vendor ID</div>
-              <div class="fw-bold font-monospace fs-6" id="issuedVendorCode"><?php echo e((string) ($cred['vendor_code'] ?? '')); ?></div>
+        <?php if (!empty($flash['credentials']) && is_array($flash['credentials'])):
+            $cred = $flash['credentials'];
+        ?>
+          <div class="av-cred-box">
+            <div class="av-flex-between">
+              <strong style="font-size:12px; text-transform:uppercase; color:var(--av-blue);">
+                One-Time Provisioned Vendor Credentials (<?php echo e((string) ($cred['business_name'] ?? '')); ?>)
+              </strong>
+              <span class="av-pill av-pill-gold">Shown once &mdash; cleared on reload</span>
             </div>
-            <div class="col-12 col-md-4">
-              <div class="text-muted">Login Identifier</div>
-              <div class="fw-semibold text-break"><?php echo e((string) ($cred['login_identifier'] ?? '')); ?></div>
-            </div>
-            <div class="col-12 col-md-4">
-              <div class="text-muted">Temporary Password</div>
-              <div class="d-flex align-items-center gap-2">
-                <code class="fs-6 fw-bold text-danger" id="issuedTempPassword"><?php echo e((string) ($cred['temp_password'] ?? '')); ?></code>
-                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-copy-target="issuedTempPassword">Copy</button>
+            <div class="av-cred-grid">
+              <div>
+                <div class="av-muted">Assigned Vendor ID</div>
+                <div style="font-weight:700; font-family:monospace; font-size:15px; margin-top:2px;">
+                  <?php echo e((string) ($cred['vendor_code'] ?? '')); ?>
+                </div>
+              </div>
+              <div>
+                <div class="av-muted">Login Identifier</div>
+                <div style="font-weight:600; margin-top:2px; word-break:break-word;">
+                  <?php echo e((string) ($cred['login_identifier'] ?? '')); ?>
+                </div>
+              </div>
+              <div>
+                <div class="av-muted">Temporary Password</div>
+                <div class="av-gap-2" style="margin-top:2px;">
+                  <code id="issuedTempPassword" style="font-size:15px; font-weight:700; color:#B91C1C;"><?php echo e((string) ($cred['temp_password'] ?? '')); ?></code>
+                  <button type="button" class="av-btn av-btn-secondary" data-copy-target="issuedTempPassword">Copy</button>
+                </div>
               </div>
             </div>
           </div>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+
+    <section class="av-stats-grid" aria-label="Vendor Status Summary Filters">
+      <a href="<?php echo e(admin_vendors_url(['status' => '', 'page' => 1])); ?>" class="av-stat <?php echo $statusFilter === '' ? 'active' : ''; ?>">
+        <div class="av-stat-label">All Vendors</div>
+        <div class="av-stat-num"><?php echo e((string) ((int) $statusCounts['total_all'])); ?></div>
+      </a>
+      <a href="<?php echo e(admin_vendors_url(['status' => 'pending', 'page' => 1])); ?>" class="av-stat <?php echo $statusFilter === 'pending' ? 'active' : ''; ?>">
+        <div class="av-stat-label" style="color:#92400E;">Pending Review</div>
+        <div class="av-stat-num" style="color:#92400E;"><?php echo e((string) ((int) $statusCounts['total_pending'])); ?></div>
+      </a>
+      <a href="<?php echo e(admin_vendors_url(['status' => 'approved', 'page' => 1])); ?>" class="av-stat <?php echo $statusFilter === 'approved' ? 'active' : ''; ?>">
+        <div class="av-stat-label" style="color:#065F46;">Approved &amp; Active</div>
+        <div class="av-stat-num" style="color:#065F46;"><?php echo e((string) ((int) $statusCounts['total_approved'])); ?></div>
+      </a>
+      <a href="<?php echo e(admin_vendors_url(['status' => 'rejected', 'page' => 1])); ?>" class="av-stat <?php echo $statusFilter === 'rejected' ? 'active' : ''; ?>">
+        <div class="av-stat-label" style="color:#991B1B;">Rejected</div>
+        <div class="av-stat-num" style="color:#991B1B;"><?php echo e((string) ((int) $statusCounts['total_rejected'])); ?></div>
+      </a>
+      <a href="<?php echo e(admin_vendors_url(['status' => 'suspended', 'page' => 1])); ?>" class="av-stat <?php echo $statusFilter === 'suspended' ? 'active' : ''; ?>">
+        <div class="av-stat-label" style="color:#374151;">Suspended</div>
+        <div class="av-stat-num" style="color:#374151;"><?php echo e((string) ((int) $statusCounts['total_suspended'])); ?></div>
+      </a>
+    </section>
+
+    <section class="av-card" aria-label="Search and Filter Vendors">
+      <form method="get" action="admin_vendors.php" class="av-filter-form">
+        <div>
+          <label for="status" class="av-label">Status Filter</label>
+          <select id="status" name="status" class="av-select">
+            <option value="">All Statuses</option>
+            <?php foreach (ADMIN_VENDORS_ALLOWED_STATUSES as $st): ?>
+              <option value="<?php echo e($st); ?>" <?php echo $statusFilter === $st ? 'selected' : ''; ?>>
+                <?php echo e(ucfirst($st)); ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div>
+          <label for="q" class="av-label">Search Applicant / Vendor</label>
+          <input
+            type="search"
+            id="q"
+            name="q"
+            class="av-input"
+            maxlength="100"
+            value="<?php echo e($searchQuery); ?>"
+            placeholder="Vendor ID, business name, category, contact person, mobile, email or pincode"
+          >
+        </div>
+        <div class="av-gap-2">
+          <button type="submit" class="av-btn av-btn-primary">Apply Filter</button>
+          <?php if ($statusFilter !== '' || $searchQuery !== ''): ?>
+            <a href="admin_vendors.php" class="av-btn av-btn-secondary">Clear</a>
+          <?php endif; ?>
+        </div>
+      </form>
+    </section>
+
+    <section class="av-card" aria-label="Vendor Applicant Listings">
+      <div class="av-flex-between">
+        <h2 class="av-section-h">
+          Vendor Applications
+          <?php if ($statusFilter !== ''): ?>
+            <span class="av-muted">&middot; <?php echo e(ucfirst($statusFilter)); ?></span>
+          <?php endif; ?>
+        </h2>
+        <span class="av-muted">
+          Showing <?php echo e((string) count($vendors)); ?> of <?php echo e((string) $totalMatched); ?> matching record(s)
+        </span>
+      </div>
+
+      <?php if ($vendors === []): ?>
+        <div style="text-align:center; padding:40px 16px; margin-top:14px; border:1px solid var(--av-border); border-radius:10px; background:#F8FAFC;">
+          <div style="font-weight:600; margin-bottom:4px;">No Authorised Vendor records match the current filter.</div>
+          <div class="av-muted">Adjust your search criteria or switch status tabs above.</div>
+        </div>
+      <?php else: ?>
+        <div class="av-table-wrap">
+          <table class="av-table">
+            <thead>
+              <tr>
+                <th>Vendor ID</th>
+                <th>Business &amp; Category</th>
+                <th>Contact Details</th>
+                <th>Pincode</th>
+                <th>Applied On</th>
+                <th>Status</th>
+                <th style="text-align:right;">Admin Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($vendors as $v):
+                  $vId = (int) $v['id'];
+                  $state = resolve_vendor_display_status($v);
+                  $actions = allowed_vendor_actions($v);
+              ?>
+                <tr>
+                  <td>
+                    <?php if (!empty($v['vendor_code'])): ?>
+                      <span class="av-code"><?php echo e((string) $v['vendor_code']); ?></span>
+                    <?php else: ?>
+                      <span class="av-muted">Pending ID</span>
+                    <?php endif; ?>
+                    <div class="av-muted" style="margin-top:4px;">Record #<?php echo e((string) $vId); ?></div>
+                  </td>
+                  <td style="max-width:280px;">
+                    <div style="font-weight:700; word-break:break-word;"><?php echo e((string) $v['business_name']); ?></div>
+                    <div class="av-muted" style="word-break:break-word;"><?php echo e((string) ($v['business_category'] ?: 'Uncategorized')); ?></div>
+                    <details style="margin-top:6px;">
+                      <summary style="font-size:12px; color:var(--av-blue); cursor:pointer;">View full details</summary>
+                      <div class="av-muted" style="margin-top:6px; padding:8px; background:#F8FAFC; border:1px solid var(--av-border); border-radius:8px;">
+                        <div><strong>Address:</strong> <?php echo e((string) $v['address']); ?></div>
+                        <?php if (!empty($v['alternate_number'])): ?>
+                          <div><strong>Alt. Contact:</strong> <?php echo e((string) $v['alternate_number']); ?></div>
+                        <?php endif; ?>
+                        <?php if (!empty($v['rejection_reason'])): ?>
+                          <div style="color:#B91C1C; margin-top:4px;"><strong>Note / Reason:</strong> <?php echo e((string) $v['rejection_reason']); ?></div>
+                        <?php endif; ?>
+                      </div>
+                    </details>
+                  </td>
+                  <td>
+                    <div style="font-weight:600;"><?php echo e((string) $v['contact_person']); ?></div>
+                    <div style="font-size:13px;"><?php echo e((string) $v['contact_number']); ?></div>
+                    <?php if (!empty($v['email'])): ?>
+                      <div class="av-muted" style="word-break:break-word;"><?php echo e((string) $v['email']); ?></div>
+                    <?php endif; ?>
+                  </td>
+                  <td><strong><?php echo e((string) $v['pincode']); ?></strong></td>
+                  <td style="white-space:nowrap;">
+                    <div><?php echo e(format_admin_date($v['application_date'] ?? null, 'd M Y')); ?></div>
+                    <div class="av-muted"><?php echo e(format_admin_date($v['application_date'] ?? null, 'h:i A')); ?></div>
+                  </td>
+                  <td>
+                    <span class="av-badge <?php echo e($state['badge_class']); ?>"><?php echo e($state['label']); ?></span>
+                    <?php if (!empty($v['user_account_status'])): ?>
+                      <div class="av-muted" style="margin-top:4px;">Login: <?php echo e(ucfirst((string) $v['user_account_status'])); ?></div>
+                    <?php endif; ?>
+                  </td>
+                  <td style="text-align:right;">
+                    <div class="av-gap-2" style="justify-content:flex-end;">
+                      <?php if (in_array('approve', $actions, true)): ?>
+                        <form method="post" action="admin_vendors.php" style="display:inline;" data-confirm="Approve <?php echo e((string) $v['business_name']); ?>, generate a unique Vendor ID, and issue new login credentials?">
+                          <?php echo csrf_input(); ?>
+                          <input type="hidden" name="vendor_id" value="<?php echo e((string) $vId); ?>">
+                          <input type="hidden" name="action" value="approve">
+                          <input type="hidden" name="return_status" value="<?php echo e($statusFilter); ?>">
+                          <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
+                          <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
+                          <button type="submit" class="av-btn av-btn-success">Approve</button>
+                        </form>
+                      <?php endif; ?>
+
+                      <?php if (in_array('activate', $actions, true)): ?>
+                        <form method="post" action="admin_vendors.php" style="display:inline;" data-confirm="Re-activate <?php echo e((string) $v['business_name']); ?>?">
+                          <?php echo csrf_input(); ?>
+                          <input type="hidden" name="vendor_id" value="<?php echo e((string) $vId); ?>">
+                          <input type="hidden" name="action" value="activate">
+                          <input type="hidden" name="return_status" value="<?php echo e($statusFilter); ?>">
+                          <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
+                          <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
+                          <button type="submit" class="av-btn av-btn-primary">Activate</button>
+                        </form>
+                      <?php endif; ?>
+
+                      <?php if (in_array('reject', $actions, true)): ?>
+                        <button
+                          type="button"
+                          class="av-btn av-btn-danger-outline"
+                          data-open-reason-modal="1"
+                          data-vendor-id="<?php echo e((string) $vId); ?>"
+                          data-vendor-name="<?php echo e((string) $v['business_name']); ?>"
+                          data-action="reject"
+                        >Reject</button>
+                      <?php endif; ?>
+
+                      <?php if (in_array('suspend', $actions, true)): ?>
+                        <button
+                          type="button"
+                          class="av-btn av-btn-warn-outline"
+                          data-open-reason-modal="1"
+                          data-vendor-id="<?php echo e((string) $vId); ?>"
+                          data-vendor-name="<?php echo e((string) $v['business_name']); ?>"
+                          data-action="suspend"
+                        >Suspend</button>
+                      <?php endif; ?>
+                    </div>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+
+        <?php if ($totalPages > 1): ?>
+          <div class="av-flex-between" style="margin-top:16px; padding-top:14px; border-top:1px solid var(--av-border);">
+            <div class="av-muted">Page <?php echo e((string) $currentPage); ?> of <?php echo e((string) $totalPages); ?></div>
+            <div class="av-gap-2">
+              <?php if ($currentPage > 1): ?>
+                <a class="av-btn av-btn-secondary" href="<?php echo e(admin_vendors_url(['page' => $currentPage - 1])); ?>">&larr; Previous</a>
+              <?php endif; ?>
+              <?php if ($currentPage < $totalPages): ?>
+                <a class="av-btn av-btn-secondary" href="<?php echo e(admin_vendors_url(['page' => $currentPage + 1])); ?>">Next &rarr;</a>
+              <?php endif; ?>
+            </div>
+          </div>
+        <?php endif; ?>
+      <?php endif; ?>
+    </section>
+
+    <section class="av-card" aria-label="Recent Vendor Governance Audit Logs">
+      <div class="av-flex-between">
+        <div>
+          <div class="av-eyebrow">Immutable Governance Trail</div>
+          <h2 class="av-section-h">Recent Vendor Admin Activity</h2>
+        </div>
+        <span class="av-muted">Logged in <code>audit_logs</code></span>
+      </div>
+
+      <?php if ($recentAudits === []): ?>
+        <p class="av-muted" style="margin:12px 0 0;">No vendor administrative audit actions have been recorded yet.</p>
+      <?php else: ?>
+        <div class="av-table-wrap">
+          <table class="av-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Action</th>
+                <th>Vendor Record</th>
+                <th>Admin</th>
+                <th>IP</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($recentAudits as $audit): ?>
+                <tr>
+                  <td style="white-space:nowrap;"><?php echo e(format_admin_date($audit['created_at'] ?? null, 'd M Y, H:i:s')); ?></td>
+                  <td><span class="av-pill av-pill-blue"><?php echo e((string) $audit['action']); ?></span></td>
+                  <td>Vendor #<?php echo e((string) ($audit['record_id'] ?? '-')); ?></td>
+                  <td style="word-break:break-word;"><?php echo e((string) ($audit['actor_email'] ?? $audit['actor_mobile'] ?? 'Admin')); ?></td>
+                  <td style="font-family:monospace;"><?php echo e((string) ($audit['ip_address'] ?? '-')); ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
         </div>
       <?php endif; ?>
-    </div>
-  <?php endif; ?>
-
-  <!-- Live Status Filter Cards -->
-  <section class="mb-4" aria-label="Vendor Status Summary Filters">
-    <div class="row g-3">
-      <div class="col-6 col-md-4 col-lg">
-        <a href="<?php echo e(admin_vendors_url(['status' => '', 'page' => 1])); ?>" class="ref-stat-card <?php echo $statusFilter === '' ? 'active' : ''; ?>">
-          <div class="small fw-semibold text-muted">All Vendors</div>
-          <div class="h3 fw-bold mb-0 mt-1" style="color:var(--ref-blue);"><?php echo e((string) ((int) $statusCounts['total_all'])); ?></div>
-        </a>
-      </div>
-      <div class="col-6 col-md-4 col-lg">
-        <a href="<?php echo e(admin_vendors_url(['status' => 'pending', 'page' => 1])); ?>" class="ref-stat-card <?php echo $statusFilter === 'pending' ? 'active' : ''; ?>">
-          <div class="small fw-semibold text-warning-emphasis">Pending Review</div>
-          <div class="h3 fw-bold mb-0 mt-1 text-warning-emphasis"><?php echo e((string) ((int) $statusCounts['total_pending'])); ?></div>
-        </a>
-      </div>
-      <div class="col-6 col-md-4 col-lg">
-        <a href="<?php echo e(admin_vendors_url(['status' => 'approved', 'page' => 1])); ?>" class="ref-stat-card <?php echo $statusFilter === 'approved' ? 'active' : ''; ?>">
-          <div class="small fw-semibold text-success">Approved &amp; Active</div>
-          <div class="h3 fw-bold mb-0 mt-1 text-success"><?php echo e((string) ((int) $statusCounts['total_approved'])); ?></div>
-        </a>
-      </div>
-      <div class="col-6 col-md-6 col-lg">
-        <a href="<?php echo e(admin_vendors_url(['status' => 'rejected', 'page' => 1])); ?>" class="ref-stat-card <?php echo $statusFilter === 'rejected' ? 'active' : ''; ?>">
-          <div class="small fw-semibold text-danger">Rejected</div>
-          <div class="h3 fw-bold mb-0 mt-1 text-danger"><?php echo e((string) ((int) $statusCounts['total_rejected'])); ?></div>
-        </a>
-      </div>
-      <div class="col-12 col-md-6 col-lg">
-        <a href="<?php echo e(admin_vendors_url(['status' => 'suspended', 'page' => 1])); ?>" class="ref-stat-card <?php echo $statusFilter === 'suspended' ? 'active' : ''; ?>">
-          <div class="small fw-semibold text-secondary">Suspended</div>
-          <div class="h3 fw-bold mb-0 mt-1 text-secondary"><?php echo e((string) ((int) $statusCounts['total_suspended'])); ?></div>
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- Search & Status Filter Form -->
-  <section class="ref-card p-3 mb-4" aria-label="Search and Filter Vendors">
-    <form method="get" action="admin_vendors.php" class="row g-2 align-items-end">
-      <div class="col-12 col-md-3">
-        <label for="status" class="form-label small fw-semibold mb-1">Status Filter</label>
-        <select id="status" name="status" class="form-select form-select-sm">
-          <option value="">All Statuses</option>
-          <?php foreach (ADMIN_VENDORS_ALLOWED_STATUSES as $st): ?>
-            <option value="<?php echo e($st); ?>" <?php echo $statusFilter === $st ? 'selected' : ''; ?>>
-              <?php echo e(ucfirst($st)); ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div class="col-12 col-md-6">
-        <label for="q" class="form-label small fw-semibold mb-1">Search Applicant / Vendor</label>
-        <input
-          type="search"
-          id="q"
-          name="q"
-          class="form-control form-control-sm"
-          maxlength="100"
-          value="<?php echo e($searchQuery); ?>"
-          placeholder="Vendor ID, business name, category, contact person, mobile, email or pincode"
-        >
-      </div>
-      <div class="col-12 col-md-3 d-flex flex-wrap gap-2">
-        <button type="submit" class="btn btn-sm text-white fw-semibold flex-grow-1 flex-md-grow-0" style="background-color:#0A3D8F;">Apply Filter</button>
-        <?php if ($statusFilter !== '' || $searchQuery !== ''): ?>
-          <a href="admin_vendors.php" class="btn btn-sm btn-outline-secondary">Clear</a>
-        <?php endif; ?>
-      </div>
-    </form>
-  </section>
-
-  <!-- Vendor Listings (Desktop Table + Mobile Cards) -->
-  <section class="ref-card p-3 p-md-4 mb-4" aria-label="Vendor Applicant Listings">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-      <h2 class="ref-section-h mb-0">
-        Vendor Applications
-        <?php if ($statusFilter !== ''): ?>
-          <span class="fs-6 fw-semibold text-muted">&middot; <?php echo e(ucfirst($statusFilter)); ?></span>
-        <?php endif; ?>
-      </h2>
-      <span class="small text-muted">
-        Showing <?php echo e((string) count($vendors)); ?> of <?php echo e((string) $totalMatched); ?> matching record(s)
-      </span>
-    </div>
-
-    <?php if ($vendors === []): ?>
-      <div class="text-center py-5 border rounded bg-light text-muted">
-        <p class="mb-1 fw-semibold">No Authorised Vendor records match the current filter.</p>
-        <p class="small mb-0">Adjust your search criteria or switch status tabs above.</p>
-      </div>
-    <?php else: ?>
-      <!-- Desktop / Tablet Table View -->
-      <div class="table-responsive d-none d-lg-block">
-        <table class="table table-hover table-vendors align-middle mb-0">
-          <thead>
-            <tr>
-              <th>Vendor ID</th>
-              <th>Business &amp; Category</th>
-              <th>Contact Details</th>
-              <th>Location</th>
-              <th>Applied On</th>
-              <th>Status</th>
-              <th class="text-end">Admin Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($vendors as $v):
-                $vId = (int) $v['id'];
-                $state = resolve_vendor_display_status($v);
-                $actions = allowed_vendor_actions($v);
-            ?>
-              <tr>
-                <td>
-                  <?php if (!empty($v['vendor_code'])): ?>
-                    <span class="vendor-code-pill"><?php echo e((string) $v['vendor_code']); ?></span>
-                  <?php else: ?>
-                    <span class="text-muted small">Pending ID</span>
-                  <?php endif; ?>
-                  <div class="small text-muted mt-1">Record #<?php echo e((string) $vId); ?></div>
-                </td>
-                <td style="max-width:260px;">
-                  <div class="fw-bold text-break" style="color:var(--ref-text);"><?php echo e((string) $v['business_name']); ?></div>
-                  <div class="small text-muted text-break">
-                    <?php echo e((string) ($v['business_category'] ?: 'Uncategorized')); ?>
-                  </div>
-                  <?php if (!empty($v['distributor_code'])): ?>
-                    <div class="small text-muted mt-1">
-                      Distributor: <span class="fw-semibold"><?php echo e((string) $v['distributor_code']); ?></span>
-                    </div>
-                  <?php endif; ?>
-                  <details class="mt-1">
-                    <summary class="small text-primary" style="cursor:pointer;">View full details</summary>
-                    <div class="small text-muted mt-2 p-2 rounded bg-light border">
-                      <div><strong>Address:</strong> <?php echo e((string) $v['address']); ?></div>
-                      <?php if (!empty($v['alternate_number'])): ?>
-                        <div><strong>Alt. Contact:</strong> <?php echo e((string) $v['alternate_number']); ?></div>
-                      <?php endif; ?>
-                      <?php if (!empty($v['approved_at'])): ?>
-                        <div>
-                          <strong>Approved:</strong> <?php echo e(date('d M Y, H:i', strtotime((string) $v['approved_at']))); ?>
-                          <?php if (!empty($v['approved_by_email']) || !empty($v['approved_by_mobile'])): ?>
-                            by <?php echo e((string) ($v['approved_by_email'] ?? $v['approved_by_mobile'])); ?>
-                          <?php endif; ?>
-                        </div>
-                      <?php endif; ?>
-                      <?php if (!empty($v['rejection_reason'])): ?>
-                        <div class="text-danger mt-1"><strong>Admin Note / Reason:</strong> <?php echo e((string) $v['rejection_reason']); ?></div>
-                      <?php endif; ?>
-                    </div>
-                  </details>
-                </td>
-                <td>
-                  <div class="fw-semibold"><?php echo e((string) $v['contact_person']); ?></div>
-                  <div class="small">
-                    <a href="tel:<?php echo e((string) $v['contact_number']); ?>" class="text-decoration-none">
-                      <?php echo e((string) $v['contact_number']); ?>
-                    </a>
-                  </div>
-                  <?php if (!empty($v['email'])): ?>
-                    <div class="small text-muted text-break"><?php echo e((string) $v['email']); ?></div>
-                  <?php endif; ?>
-                </td>
-                <td>
-                  <span class="fw-semibold"><?php echo e((string) $v['pincode']); ?></span>
-                </td>
-                <td class="small text-nowrap">
-                  <?php echo e(date('d M Y', strtotime((string) $v['application_date']))); ?>
-                  <div class="text-muted"><?php echo e(date('h:i A', strtotime((string) $v['application_date']))); ?></div>
-                </td>
-                <td>
-                  <span class="badge rounded-pill px-2 py-1 <?php echo e($state['badge_class']); ?>">
-                    <?php echo e($state['label']); ?>
-                  </span>
-                  <?php if (!empty($v['user_account_status'])): ?>
-                    <div class="small text-muted mt-1">Login: <?php echo e(ucfirst((string) $v['user_account_status'])); ?></div>
-                  <?php endif; ?>
-                </td>
-                <td class="text-end">
-                  <div class="d-inline-flex flex-wrap justify-content-end gap-1">
-                    <?php if (in_array('approve', $actions, true)): ?>
-                      <form method="post" action="admin_vendors.php" class="d-inline" data-confirm="Approve <?php echo e((string) $v['business_name']); ?>, generate a unique Vendor ID, and issue new login credentials?">
-                        <?php echo csrf_input(); ?>
-                        <input type="hidden" name="vendor_id" value="<?php echo e((string) $vId); ?>">
-                        <input type="hidden" name="action" value="approve">
-                        <input type="hidden" name="return_status" value="<?php echo e($statusFilter); ?>">
-                        <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
-                        <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
-                        <button type="submit" class="btn btn-sm btn-success fw-semibold">Approve</button>
-                      </form>
-                    <?php endif; ?>
-
-                    <?php if (in_array('activate', $actions, true)): ?>
-                      <form method="post" action="admin_vendors.php" class="d-inline" data-confirm="Re-activate <?php echo e((string) $v['business_name']); ?>?">
-                        <?php echo csrf_input(); ?>
-                        <input type="hidden" name="vendor_id" value="<?php echo e((string) $vId); ?>">
-                        <input type="hidden" name="action" value="activate">
-                        <input type="hidden" name="return_status" value="<?php echo e($statusFilter); ?>">
-                        <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
-                        <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
-                        <button type="submit" class="btn btn-sm btn-primary fw-semibold">Activate</button>
-                      </form>
-                    <?php endif; ?>
-
-                    <?php if (in_array('reject', $actions, true)): ?>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-outline-danger fw-semibold"
-                        data-bs-toggle="modal"
-                        data-bs-target="#vendorReasonModal"
-                        data-vendor-id="<?php echo e((string) $vId); ?>"
-                        data-vendor-name="<?php echo e((string) $v['business_name']); ?>"
-                        data-action="reject"
-                      >Reject</button>
-                    <?php endif; ?>
-
-                    <?php if (in_array('suspend', $actions, true)): ?>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-outline-warning text-dark fw-semibold"
-                        data-bs-toggle="modal"
-                        data-bs-target="#vendorReasonModal"
-                        data-vendor-id="<?php echo e((string) $vId); ?>"
-                        data-vendor-name="<?php echo e((string) $v['business_name']); ?>"
-                        data-action="suspend"
-                      >Suspend</button>
-                    <?php endif; ?>
-                  </div>
-                </td>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Mobile / Small Viewport Card View -->
-      <div class="d-lg-none d-flex flex-column gap-3">
-        <?php foreach ($vendors as $v):
-            $vId = (int) $v['id'];
-            $state = resolve_vendor_display_status($v);
-            $actions = allowed_vendor_actions($v);
-        ?>
-          <article class="border rounded-3 p-3 bg-white shadow-sm">
-            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-              <div class="min-w-0">
-                <span class="vendor-code-pill mb-1"><?php echo e((string) ($v['vendor_code'] ?: ('#' . $vId))); ?></span>
-                <h3 class="h6 fw-bold mb-0 text-break" style="color:var(--ref-blue);"><?php echo e((string) $v['business_name']); ?></h3>
-                <div class="small text-muted"><?php echo e((string) ($v['business_category'] ?: 'Uncategorized')); ?></div>
-              </div>
-              <span class="badge rounded-pill px-2 py-1 flex-shrink-0 <?php echo e($state['badge_class']); ?>">
-                <?php echo e($state['label']); ?>
-              </span>
-            </div>
-
-            <dl class="row g-1 small mb-2">
-              <dt class="col-4 text-muted">Contact</dt>
-              <dd class="col-8 mb-0"><?php echo e((string) $v['contact_person']); ?></dd>
-              <dt class="col-4 text-muted">Phone</dt>
-              <dd class="col-8 mb-0"><a href="tel:<?php echo e((string) $v['contact_number']); ?>"><?php echo e((string) $v['contact_number']); ?></a></dd>
-              <?php if (!empty($v['email'])): ?>
-                <dt class="col-4 text-muted">Email</dt>
-                <dd class="col-8 mb-0 text-break"><?php echo e((string) $v['email']); ?></dd>
-              <?php endif; ?>
-              <dt class="col-4 text-muted">Pincode</dt>
-              <dd class="col-8 mb-0"><?php echo e((string) $v['pincode']); ?></dd>
-              <dt class="col-4 text-muted">Applied</dt>
-              <dd class="col-8 mb-0"><?php echo e(date('d M Y, h:i A', strtotime((string) $v['application_date']))); ?></dd>
-            </dl>
-
-            <details class="small mb-3">
-              <summary class="text-primary fw-semibold" style="cursor:pointer;">Address &amp; Review Details</summary>
-              <div class="mt-2 p-2 rounded bg-light border text-muted">
-                <div><strong>Address:</strong> <?php echo e((string) $v['address']); ?></div>
-                <?php if (!empty($v['alternate_number'])): ?>
-                  <div><strong>Alt. Contact:</strong> <?php echo e((string) $v['alternate_number']); ?></div>
-                <?php endif; ?>
-                <?php if (!empty($v['rejection_reason'])): ?>
-                  <div class="text-danger mt-1"><strong>Note:</strong> <?php echo e((string) $v['rejection_reason']); ?></div>
-                <?php endif; ?>
-              </div>
-            </details>
-
-            <div class="d-flex flex-wrap gap-2">
-              <?php if (in_array('approve', $actions, true)): ?>
-                <form method="post" action="admin_vendors.php" class="flex-grow-1" data-confirm="Approve <?php echo e((string) $v['business_name']); ?> and generate Vendor ID + credentials?">
-                  <?php echo csrf_input(); ?>
-                  <input type="hidden" name="vendor_id" value="<?php echo e((string) $vId); ?>">
-                  <input type="hidden" name="action" value="approve">
-                  <input type="hidden" name="return_status" value="<?php echo e($statusFilter); ?>">
-                  <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
-                  <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
-                  <button type="submit" class="btn btn-sm btn-success fw-semibold w-100">Approve</button>
-                </form>
-              <?php endif; ?>
-
-              <?php if (in_array('activate', $actions, true)): ?>
-                <form method="post" action="admin_vendors.php" class="flex-grow-1" data-confirm="Re-activate <?php echo e((string) $v['business_name']); ?>?">
-                  <?php echo csrf_input(); ?>
-                  <input type="hidden" name="vendor_id" value="<?php echo e((string) $vId); ?>">
-                  <input type="hidden" name="action" value="activate">
-                  <input type="hidden" name="return_status" value="<?php echo e($statusFilter); ?>">
-                  <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
-                  <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
-                  <button type="submit" class="btn btn-sm btn-primary fw-semibold w-100">Activate</button>
-                </form>
-              <?php endif; ?>
-
-              <?php if (in_array('reject', $actions, true)): ?>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline-danger fw-semibold flex-grow-1"
-                  data-bs-toggle="modal"
-                  data-bs-target="#vendorReasonModal"
-                  data-vendor-id="<?php echo e((string) $vId); ?>"
-                  data-vendor-name="<?php echo e((string) $v['business_name']); ?>"
-                  data-action="reject"
-                >Reject</button>
-              <?php endif; ?>
-
-              <?php if (in_array('suspend', $actions, true)): ?>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline-warning text-dark fw-semibold flex-grow-1"
-                  data-bs-toggle="modal"
-                  data-bs-target="#vendorReasonModal"
-                  data-vendor-id="<?php echo e((string) $vId); ?>"
-                  data-vendor-name="<?php echo e((string) $v['business_name']); ?>"
-                  data-action="suspend"
-                >Suspend</button>
-              <?php endif; ?>
-            </div>
-          </article>
-        <?php endforeach; ?>
-      </div>
-
-      <!-- Pagination -->
-      <?php if ($totalPages > 1): ?>
-        <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 pt-3 border-top" aria-label="Vendor Pagination">
-          <div class="small text-muted">
-            Page <?php echo e((string) $currentPage); ?> of <?php echo e((string) $totalPages); ?>
-          </div>
-          <div class="d-flex gap-2">
-            <?php if ($currentPage > 1): ?>
-              <a class="btn btn-sm btn-outline-primary" href="<?php echo e(admin_vendors_url(['page' => $currentPage - 1])); ?>">&larr; Previous</a>
-            <?php endif; ?>
-            <?php if ($currentPage < $totalPages): ?>
-              <a class="btn btn-sm btn-outline-primary" href="<?php echo e(admin_vendors_url(['page' => $currentPage + 1])); ?>">Next &rarr;</a>
-            <?php endif; ?>
-          </div>
-        </nav>
-      <?php endif; ?>
-    <?php endif; ?>
-  </section>
-
-  <!-- Recent Immutable Vendor Audit Trail -->
-  <section class="ref-card p-3 p-md-4" aria-label="Recent Vendor Governance Audit Logs">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-      <div>
-        <div class="ref-eyebrow mb-1">Immutable Governance Trail</div>
-        <h2 class="h6 fw-bold mb-0" style="color:var(--ref-blue);">Recent Vendor Admin Activity</h2>
-      </div>
-      <span class="small text-muted">Logged in <code>audit_logs</code></span>
-    </div>
-
-    <?php if ($recentAudits === []): ?>
-      <p class="small text-muted mb-0">No vendor administrative audit actions have been recorded yet.</p>
-    <?php else: ?>
-      <div class="table-responsive">
-        <table class="table table-sm align-middle mb-0 small">
-          <thead>
-            <tr class="text-muted">
-              <th>Timestamp</th>
-              <th>Action</th>
-              <th>Vendor Record</th>
-              <th>Admin</th>
-              <th>IP</th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($recentAudits as $audit): ?>
-              <tr>
-                <td class="text-nowrap"><?php echo e(date('d M Y, H:i:s', strtotime((string) $audit['created_at']))); ?></td>
-                <td><span class="badge bg-light text-dark border"><?php echo e((string) $audit['action']); ?></span></td>
-                <td>Vendor #<?php echo e((string) ($audit['record_id'] ?? '-')); ?></td>
-                <td class="text-break"><?php echo e((string) ($audit['actor_email'] ?? $audit['actor_mobile'] ?? 'Admin')); ?></td>
-                <td class="font-monospace"><?php echo e((string) ($audit['ip_address'] ?? '-')); ?></td>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-    <?php endif; ?>
-  </section>
-</main>
+    </section>
+  </div>
+</div>
 
 <!-- Modal for Reject / Suspend with Optional Reason -->
-<div class="modal fade" id="vendorReasonModal" tabindex="-1" aria-labelledby="vendorReasonModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <form method="post" action="admin_vendors.php" class="modal-content">
+<div class="av-modal-backdrop" id="vendorReasonModal" tabindex="-1" aria-hidden="true">
+  <div class="av-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="vendorReasonModalLabel">
+    <form method="post" action="admin_vendors.php">
       <?php echo csrf_input(); ?>
       <input type="hidden" name="vendor_id" id="modalVendorId" value="">
       <input type="hidden" name="action" id="modalAction" value="">
@@ -1595,27 +1705,25 @@ if ($hasCentralHeader) {
       <input type="hidden" name="return_q" value="<?php echo e($searchQuery); ?>">
       <input type="hidden" name="return_page" value="<?php echo e((string) $currentPage); ?>">
 
-      <div class="modal-header">
-        <h5 class="modal-title fw-bold" id="vendorReasonModalLabel" style="color:var(--ref-blue);">Confirm Vendor Action</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      <div class="av-modal-header">
+        <strong id="vendorReasonModalLabel" style="font-size:16px; color:var(--av-blue);">Confirm Vendor Action</strong>
+        <button type="button" class="av-btn av-btn-secondary" id="modalCloseBtn" aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body">
-        <p class="small mb-3" id="modalDescription"></p>
-        <div class="mb-2">
-          <label for="modalReasonInput" class="form-label small fw-semibold">Reason / Admin Note (Optional)</label>
-          <textarea
-            id="modalReasonInput"
-            name="reason"
-            class="form-control form-control-sm"
-            rows="3"
-            maxlength="500"
-            placeholder="Enter reason for audit log and vendor notification..."
-          ></textarea>
-        </div>
+      <div class="av-modal-body">
+        <p class="av-muted" id="modalDescription" style="margin:0 0 12px;"></p>
+        <label for="modalReasonInput" class="av-label">Reason / Admin Note (Optional)</label>
+        <textarea
+          id="modalReasonInput"
+          name="reason"
+          class="av-textarea"
+          rows="3"
+          maxlength="500"
+          placeholder="Enter reason for audit log and vendor notification..."
+        ></textarea>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-sm fw-semibold" id="modalSubmitBtn">Confirm</button>
+      <div class="av-modal-footer">
+        <button type="button" class="av-btn av-btn-secondary" id="modalCancelBtn">Cancel</button>
+        <button type="submit" class="av-btn av-btn-danger" id="modalSubmitBtn">Confirm</button>
       </div>
     </form>
   </div>
@@ -1623,7 +1731,6 @@ if ($hasCentralHeader) {
 
 <script>
 (function () {
-  // Confirm prompt for Approve / Activate POST forms
   document.querySelectorAll('form[data-confirm]').forEach(function (form) {
     form.addEventListener('submit', function (event) {
       var msg = form.getAttribute('data-confirm');
@@ -1633,17 +1740,23 @@ if ($hasCentralHeader) {
     });
   });
 
-  // Populate Reject / Suspend reason modal
-  var reasonModal = document.getElementById('vendorReasonModal');
-  if (reasonModal) {
-    reasonModal.addEventListener('show.bs.modal', function (event) {
-      var trigger = event.relatedTarget;
-      if (!trigger) {
-        return;
-      }
-      var vendorId = trigger.getAttribute('data-vendor-id') || '';
-      var vendorName = trigger.getAttribute('data-vendor-name') || 'this vendor';
-      var action = trigger.getAttribute('data-action') || '';
+  var modal = document.getElementById('vendorReasonModal');
+  var closeBtn = document.getElementById('modalCloseBtn');
+  var cancelBtn = document.getElementById('modalCancelBtn');
+
+  function closeReasonModal() {
+    if (modal) {
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  document.querySelectorAll('[data-open-reason-modal]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!modal) return;
+      var vendorId = btn.getAttribute('data-vendor-id') || '';
+      var vendorName = btn.getAttribute('data-vendor-name') || 'this vendor';
+      var action = btn.getAttribute('data-action') || '';
 
       document.getElementById('modalVendorId').value = vendorId;
       document.getElementById('modalAction').value = action;
@@ -1657,30 +1770,36 @@ if ($hasCentralHeader) {
         titleEl.textContent = 'Reject Vendor Application';
         descEl.textContent = 'Are you sure you want to reject "' + vendorName + '"?';
         submitBtn.textContent = 'Reject Application';
-        submitBtn.className = 'btn btn-sm btn-danger fw-semibold';
+        submitBtn.className = 'av-btn av-btn-danger';
       } else {
         titleEl.textContent = 'Suspend Authorised Vendor';
         descEl.textContent = 'Are you sure you want to suspend "' + vendorName + '"? Their vendor login access will be blocked until re-activated.';
         submitBtn.textContent = 'Suspend Vendor';
-        submitBtn.className = 'btn btn-sm btn-warning text-dark fw-semibold';
+        submitBtn.className = 'av-btn av-btn-warn';
       }
+
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+    });
+  });
+
+  if (closeBtn) closeBtn.addEventListener('click', closeReasonModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', closeReasonModal);
+  if (modal) {
+    modal.addEventListener('click', function (e) {
+      if (e.target === modal) closeReasonModal();
     });
   }
 
-  // Copy temporary password helper
   document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var targetId = btn.getAttribute('data-copy-target');
       var el = targetId ? document.getElementById(targetId) : null;
-      if (!el || !navigator.clipboard) {
-        return;
-      }
+      if (!el || !navigator.clipboard) return;
       navigator.clipboard.writeText(el.textContent.trim()).then(function () {
         var orig = btn.textContent;
         btn.textContent = 'Copied';
-        setTimeout(function () {
-          btn.textContent = orig;
-        }, 1500);
+        setTimeout(function () { btn.textContent = orig; }, 1500);
       });
     });
   });
@@ -1692,13 +1811,13 @@ if ($hasCentralFooter) {
     require_once $centralFooter;
 } else {
     ?>
-<footer class="py-3 mt-4 text-white" style="background-color:#0A3D8F; border-top:4px solid #FFDF00;">
-  <div class="ref-container px-3 px-md-4 d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 small">
+</main>
+<footer style="padding:14px 16px; background:#0A3D8F; color:#FFFFFF; border-top:4px solid #FFDF00; font-size:13px;">
+  <div class="av-wrap av-flex-between">
     <div><strong>Aapla Sarthi</strong> &bull; One Card, Multiple Benefits &mdash; Har Kadam Aapke Saath</div>
     <div>Authorised Vendor Administration (Team F)</div>
   </div>
 </footer>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
 </body>
 </html>
 <?php
