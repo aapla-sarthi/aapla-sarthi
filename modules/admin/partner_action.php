@@ -9,6 +9,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 csrf_check();
 
 try {
+    if (post('action') === 'delete') {
+        flash('success', delete_partner($pdo, (int) post('id')) . ' is deleted.');
+        redirect('partners.php');
+    }
     flash('success', apply_partner_action($pdo, $me['id'], (int) post('id'), post('action'), post('note')));
 } catch (RuntimeException $ex) {
     flash('error', $ex->getMessage());

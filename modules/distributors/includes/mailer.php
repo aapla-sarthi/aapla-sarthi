@@ -1,46 +1,40 @@
 <?php
 /**
- * Safe notification helper for Team E (§14, §18).
+ * Safe notification & logged email helper for Team E (§14, §18).
  *
- * Uses central config/mail.php when available, or local log/mail transport.
- * Never logs raw passwords or SMTP secrets.
+ * Supports:
+ *   - Central PHPMailer SMTP configuration (config/mail.php + includes/PHPMailer/src/)
+ *   - Central Admin-managed email templates (modules/admin/includes/email_templates_lib.php)
+ *   - Email delivery auditing to email_logs when available
+ *   - Local development log fallback without leaking tokens in non-dev environments
  */
 declare(strict_types=1);
 
-function dist_send_notification(string $toEmail, string $subject, string $body): bool
+/**
+ * Resolve the Admin recipient email from central env, website_settings, or local config.
+ */
+function dist_resolve_admin_email(?PDO $pdo = null, ?SchemaAdapter $schema = null): string
 {
-    $cfg = dist_config()['mail'];
-    $to  = trim($toEmail);
-    if ($to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
-        return false;
+    $envAdmin = function_exists('env_value')
+        ? trim((string) env_value('MAIL_ADMIN_ADDRESS', ''))
+        : trim((string) (getenv('MAIL_ADMIN_ADDRESS') ?: getenv('AAPLA_ADMIN_EMAIL') ?: ''));
+    if ($envAdmin !== '' && filter_var($envAdmin, FILTER_VALIDATE_EMAIL) !== false) {
+        return $envAdmin;
     }
 
-    // Load central mail_config() if Team G merged config/mail.php.
-    $centralMail = DIST_PROJECT_ROOT . '/config/mail.php';
-    if (is_file($centralMail) && filesize($centralMail) > 0 && !function_exists('mail_config')) {
-        require_once $centralMail;
-    }
-
-    $transport = strtolower((string) ($cfg['transport'] ?? 'log'));
-    if ($transport === 'mail') {
-        $from = (string) ($cfg['from_email'] ?: 'no-reply@aaplasarthi.in');
-        $headers = [
-            'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'From: ' . ($cfg['from_name'] ?? 'Aapla Sarthi') . ' <' . $from . '>',
-        ];
-        return @mail($to, $subject, $body, implode("\r\n", $headers));
-    }
-
-    // Safe development log transport (do not log activation URLs in production).
-    $redactedBody = dist_is_dev() ? $body : '[redacted in non-development mode]';
-    error_log(sprintf("[aapla-distributors mail:log] to=%s subject=%s\n%s", $to, $subject, $redactedBody));
-
-    if (dist_is_dev()) {
-        $logFile = DIST_ROOT . '/mail_dev.log';
-        $entry = sprintf("[%s] TO: %s | SUBJECT: %s\n%s\n%s\n", date('c'), $to, $subject, $redactedBody, str_repeat('-', 50));
-        @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
-    }
-
-    return true;
-}
+    if ($pdo !== null && $schema !== null && $schema->hasTable('website_settings')) {
+        try {
+            $stmt = $pdo->query(
+                "SELECT setting_value FROM website_settings
+                 WHERE setting_key IN ('admin_email', 'support_email')
+                 ORDER BY FIELD(setting_key, 'admin_email', 'support_email')
+                 LIMIT 2"
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $val) {
+                $candidate = trim((string) $val);
+                if ($candidate !== '' && filter_var($candidate, FILTER_VALIDATE_EMAIL) !== false) {
+                    return $candidate;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[aapla-distributors mail] website_settings lookup failed: ' . $e->getMessage());

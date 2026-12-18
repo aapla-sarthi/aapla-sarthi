@@ -11,6 +11,50 @@ declare(strict_types=1);
 require_once __DIR__ . '/card_pdf_helper.php';
 require_once __DIR__ . '/card_mailer.php';
 
+if (!function_exists('cards_resolve_configured_fees')) {
+    /**
+     * Resolve server-side Health & Gold card initial + renewal fees from website_settings
+     * (via Admin card_plans settings), falling back cleanly to default plan fees.
+     *
+     * @return array{health: float, gold: float, health_renewal: float, gold_renewal: float}
+     */
+    function cards_resolve_configured_fees(PDO $pdo): array
+    {
+        $fees = [
+            'health'         => 120.00,
+            'gold'           => 200.00,
+            'health_renewal' => 120.00,
+            'gold_renewal'   => 200.00,
+        ];
+
+        try {
+            $stmt = $pdo->query(
+                "SELECT setting_key, setting_value
+                 FROM website_settings
+                 WHERE setting_key IN ('health_card_amount', 'gold_card_amount', 'health_card_renewal_amount', 'gold_card_renewal_amount')"
+            );
+            $rows = $stmt ? $stmt->fetchAll(PDO::FETCH_KEY_PAIR) : [];
+            if (is_array($rows)) {
+                foreach (['health' => 'health_card_amount', 'gold' => 'gold_card_amount'] as $tier => $key) {
+                    if (isset($rows[$key]) && is_numeric($rows[$key]) && (float) $rows[$key] > 0) {
+                        $fees[$tier] = round((float) $rows[$key], 2);
+                        $fees[$tier . '_renewal'] = $fees[$tier];
+                    }
+                }
+                foreach (['health' => 'health_card_renewal_amount', 'gold' => 'gold_card_renewal_amount'] as $tier => $key) {
+                    if (isset($rows[$key]) && is_numeric($rows[$key]) && (float) $rows[$key] > 0) {
+                        $fees[$tier . '_renewal'] = round((float) $rows[$key], 2);
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Cards Fees] Using fallback card fees: ' . $e->getMessage());
+        }
+
+        return $fees;
+    }
+}
+
 if (!function_exists('triggerFreeAwarenessCardPdfAndEmail')) {
     /**
      * Generate the Free Health Awareness Card PDF, save its path to
@@ -84,7 +128,9 @@ if (!function_exists('triggerFreeAwarenessCardPdfAndEmail')) {
                     $subject,
                     $body,
                     PROJECT_ROOT . '/' . $pdfRelPath,
-                    'Health-Awareness-Card-' . $surveyCode . '.pdf'
+                    'Health-Awareness-Card-' . $surveyCode . '.pdf',
+                    'free_awareness_card',
+                    !empty($record['member_id']) ? (int) ($pdo->query('SELECT user_id FROM members WHERE id = ' . (int) $record['member_id'])->fetchColumn() ?: 0) : null
                 );
             }
 

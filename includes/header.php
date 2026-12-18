@@ -28,7 +28,49 @@ $headerCentralLogin = is_logged_in();
 $headerLegacyAdmin = !empty($_SESSION['admin']['id']);
 $headerLegacyDistributor = !empty($_SESSION['dist_user']['id']);
 $headerIsLoggedIn = $headerCentralLogin || $headerLegacyAdmin || $headerLegacyDistributor;
+
+/*
+ * Vendor referral link (Team F, 18 Dec – sir's requirement).
+ * A vendor shares modules/home/index.php?ref=ASV-XXXXXXXX from their dashboard.
+ * When someone opens that link, the vendor code is kept in the session, so the
+ * card registration can give the commission to that vendor.
+ * Only a valid vendor code format is accepted (same format Team F generates).
+ */
+if (isset($_GET['ref']) && is_string($_GET['ref']) && session_status() === PHP_SESSION_ACTIVE) {
+    $refCode = strtoupper(trim($_GET['ref']));
+    if (preg_match('/^ASV-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/', $refCode) === 1) {
+        $_SESSION['referral_vendor_code'] = $refCode;
+    }
+}
 $headerUserRole = $headerCentralLogin ? current_user_role() : null;
+
+// Enforce Admin-configured maintenance mode for non-admin public routes.
+$headerSiteSettings = [];
+try {
+    if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection')) {
+        $headerPdo = get_db_connection();
+        $headerSiteSettings = function_exists('website_settings_map') ? website_settings_map($headerPdo) : [];
+        $isMaintenanceOn = !empty($headerSiteSettings['maintenance_mode']) && $headerSiteSettings['maintenance_mode'] !== '0';
+        $scriptRel = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $isAdminRoute = str_contains($scriptRel, '/modules/admin/');
+        if ($isMaintenanceOn && $headerUserRole !== 'admin' && !$isAdminRoute && PHP_SAPI !== 'cli') {
+            http_response_code(503);
+            header('Retry-After: 300');
+            $maintMsg = trim((string) ($headerSiteSettings['maintenance_message'] ?? 'Aapla Sarthi website is under maintenance. Please check back soon.'));
+            $siteTitle = trim((string) ($headerSiteSettings['site_name'] ?? 'Aapla Sarthi'));
+            echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+               . '<title>Maintenance | ' . as_e($siteTitle) . '</title>'
+               . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#173A8A;color:#fff;padding:24px;}'
+               . '.box{max-width:560px;background:#fff;color:#173A8A;border-radius:16px;padding:32px;border-top:6px solid #FFDF00;box-shadow:0 16px 40px rgba(0,0,0,.22);}'
+               . 'h1{margin:0 0 12px;font-size:1.6rem;}p{margin:0 0 16px;line-height:1.6;color:#334155;}a{color:#173A8A;font-weight:700;}</style></head><body>'
+               . '<div class="box"><h1>Scheduled Maintenance</h1><p>' . nl2br(as_e($maintMsg)) . '</p>'
+               . '<a href="' . as_e($basePath) . 'modules/admin/login.php">Administrator Login</a></div></body></html>';
+            exit;
+        }
+    }
+} catch (Throwable $ignored) {
+    $headerSiteSettings = [];
+}
 
 // Keep the existing role-specific logout handlers wherever they exist.
 if ($headerUserRole === 'admin') {
@@ -37,8 +79,50 @@ if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/distributors/logout.php';
 } elseif ($headerLegacyAdmin) {
     $headerLogoutPath = $basePath . 'modules/distributors/admin/logout.php';
+} elseif ($headerUserRole === 'vendor' && is_file(__DIR__ . '/../modules/vendors/logout.php')) {
+    $headerLogoutPath = $basePath . 'modules/vendors/logout.php';
 } else {
     $headerLogoutPath = $basePath . 'modules/home/logout.php';
+}
+
+/*
+ * "My Dashboard" button for logged-in users, so they can get back to their
+ * dashboard after visiting Home or any other page. Each role goes to its own
+ * dashboard. A dashboard file that does not exist yet (e.g. ASP) gets no button.
+ */
+$headerDashboardFile = null;
+if ($headerUserRole === 'admin') {
+    $headerDashboardFile = 'modules/admin/index.php';
+} elseif ($headerUserRole === 'distributor' || $headerLegacyDistributor) {
+    $headerDashboardFile = 'modules/distributors/index.php';
+} elseif ($headerUserRole === 'vendor') {
+    $headerDashboardFile = 'modules/vendors/dashboard.php';
+} elseif ($headerUserRole === 'member') {
+    $headerDashboardFile = 'modules/cards/dashboard.php';
+} elseif ($headerUserRole === 'asp') {
+    $headerDashboardFile = 'modules/asp/dashboard.php';
+} elseif ($headerLegacyAdmin) {
+    $headerDashboardFile = 'modules/distributors/admin/approvals.php';
+}
+$headerDashboardPath = ($headerDashboardFile !== null && is_file(__DIR__ . '/../' . $headerDashboardFile))
+    ? $basePath . $headerDashboardFile
+    : null;
+$headerDashboardLabel = $headerUserRole === 'admin' ? t('admin_dashboard') : t('my_dashboard');
+
+$headerUnreadNotifications = 0;
+if ($headerCentralLogin && is_file(__DIR__ . '/../modules/notifications/index.php')) {
+    try {
+        if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection')) {
+            $headerUid = (int) current_user_id();
+            if ($headerUid > 0) {
+                $nStmt = get_db_connection()->prepare('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0');
+                $nStmt->execute([$headerUid]);
+                $headerUnreadNotifications = (int) $nStmt->fetchColumn();
+            }
+        }
+    } catch (Throwable $ignored) {
+        $headerUnreadNotifications = 0;
+    }
 }
 
 $pageTitle = isset($pageTitle) ? (string) $pageTitle : (isset($title) ? (string) $title : t('brand'));
@@ -58,33 +142,67 @@ $asLinks = [
     'gold_card'   => $basePath . 'modules/cards/index.php?card=gold',
     'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
     'providers'   => $basePath . 'modules/asp/index.php',
-    'asp_apply'   => $basePath . 'modules/asp/index.php#apply',
+    'asp_apply'   => $basePath . 'modules/asp/apply.php',
     'vendor_reg'  => $basePath . 'modules/vendors/register.php',
-    'dist_reg'    => $basePath . 'modules/distributors/index.php',
+    'dist_reg'    => $basePath . 'modules/distributors/register.php',
     'partner'     => $basePath . 'modules/home/index.php#partner',
     'help'        => $basePath . 'modules/home/index.php#help',
     'contact'     => $basePath . 'modules/home/index.php#contact',
     /*
-     * Request New Tie-up: opens an email to support with the request fields filled in.
-     * Switch this to the tie-up request form page once Team G adds the
-     * tie-up requests table and the form exists.
+     * Request New Tie-up: points to the public tie-up request form page.
      */
-    'tie_up'      => 'mailto:support.aaplasarthi@gmail.com?subject=' . rawurlencode('New Tie-up Request')
-                   . '&body=' . rawurlencode("Name:\nMobile number:\nArea / PIN code:\nBusiness category needed:\nBusiness name (optional):\nSuggestions:\n"),
-    'login'       => $basePath . 'modules/admin/login.php',
+    'tie_up'      => $basePath . 'modules/home/tie_up.php',
+    'login'             => $basePath . 'modules/admin/login.php',
+    'login_member'      => $basePath . 'modules/cards/login.php',
+    'login_vendor'      => $basePath . 'modules/vendors/login.php',
+    'login_distributor' => $basePath . 'modules/distributors/login.php',
+    'login_asp'         => $basePath . 'modules/asp/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
+    'support'     => $basePath . 'modules/home/support.php',
 ];
+
+/*
+ * Support dropdown (sir's 18 Dec requirement). Categories come from Team G's
+ * support_categories table, so Admin can add or switch off a category from
+ * modules/admin/support_categories.php without changing this file.
+ * Each item opens the Support form with that category already selected.
+ * If the database is not available, the button simply opens the Support form.
+ */
+$headerSupportCategories = [];
+try {
+    if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection')) {
+        $supStmt = get_db_connection()->prepare(
+            'SELECT id, name FROM support_categories WHERE is_active = 1 ORDER BY display_order ASC, name ASC, id ASC'
+        );
+        $supStmt->execute();
+        $headerSupportCategories = $supStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+} catch (Throwable $ignored) {
+    $headerSupportCategories = [];
+}
+
+if (!function_exists('as_support_category_label')) {
+    /** Category names are stored in English; show the Marathi/Hindi name when we have one. */
+    function as_support_category_label(string $name): string
+    {
+        $key = 'supcat_' . trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower($name)), '_');
+        $label = t($key);
+        return $label === $key ? $name : $label;
+    }
+}
 
 /*
  * Header Login dropdown (Shubham). Each role has its own login page.
  * A page that does not exist yet is shown greyed out as "coming soon",
  * and becomes a link automatically once that team adds the file.
+ * Service Provider: until Team C adds a provider login, it links to their
+ * "Apply as Service Provider" form (agreed with Tanmay, Team C, 17 Dec).
  */
 $loginOptions = [
     ['login_member',      'modules/cards/login.php'],
     ['login_vendor',      'modules/vendors/login.php'],
     ['login_distributor', 'modules/distributors/login.php'],
-    ['login_asp',         'modules/asp/login.php'],
+    ['login_asp',         'modules/asp/login.php', 'modules/asp/apply.php'],
     ['login_admin',       'modules/admin/login.php'],
 ];
 
@@ -106,6 +224,11 @@ $navItems = [
     <title><?php echo as_e(stripos($pageTitle, 'Aapla Sarthi') !== false ? $pageTitle : $pageTitle . ' | ' . t('brand')); ?></title>
     <meta name="description" content="<?php echo as_e(t('tagline_1') . ' – ' . t('tagline_2')); ?>">
     <meta name="theme-color" content="#173A8A">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="manifest" href="<?php echo as_e($basePath); ?>manifest.webmanifest">
+    <link rel="apple-touch-icon" href="<?php echo as_e($basePath); ?>assets/images/icons/icon-192.png">
     <link rel="icon" type="image/png" href="<?php echo as_e($basePath); ?>assets/images/favicon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -120,7 +243,7 @@ $navItems = [
         <!-- Left: Logo + brand -->
         <a href="<?php echo as_e($asLinks['home']); ?>" class="brand" aria-label="<?php echo as_e(t('brand')); ?> – <?php echo as_e(t('nav_home')); ?>">
             <img src="<?php echo as_e($basePath); ?>assets/images/aapla-sarthi-header-logo.webp"
-                 alt="Aapla Sarthi – We Believe in Humanity" class="brand-logo" width="376" height="105">
+                 alt="आपला सारथी (Aapla Sarthi) – We Believe in Humanity" class="brand-logo" width="760" height="236">
         </a>
 
         <!-- Mobile menu toggle -->
@@ -140,7 +263,7 @@ $navItems = [
                 <?php endforeach; ?>
             </nav>
 
-            <!-- Right: Marathi name, language switch, Login / Register -->
+            <!-- Right: Marathi name, language switch, Support, Login / Register -->
             <div class="header-right">
                 <span class="brand-marathi" lang="mr">आपला सारथी</span>
 
@@ -154,8 +277,37 @@ $navItems = [
                     <?php endforeach; ?>
                 </div>
 
+                <?php if ($headerSupportCategories): ?>
+                    <details class="login-dropdown support-dropdown">
+                        <summary class="btn btn-outline header-support-btn"><?php echo as_e(t('support')); ?> ▾</summary>
+                        <div class="login-dropdown-menu support-dropdown-menu">
+                            <span class="support-dropdown-title"><?php echo as_e(t('support_pick')); ?></span>
+                            <?php foreach ($headerSupportCategories as $supCat): ?>
+                                <a href="<?php echo as_e($asLinks['support'] . '?category=' . (int) $supCat['id']); ?>"><?php echo as_e(as_support_category_label((string) $supCat['name'])); ?></a>
+                            <?php endforeach; ?>
+                        </div>
+                    </details>
+                <?php else: ?>
+                    <a href="<?php echo as_e($asLinks['support']); ?>" class="btn btn-outline header-support-btn"><?php echo as_e(t('support')); ?></a>
+                <?php endif; ?>
+
                 <div class="auth-actions">
                     <?php if ($headerIsLoggedIn): ?>
+                        <?php if ($headerCentralLogin && is_file(__DIR__ . '/../modules/notifications/index.php')): ?>
+                            <a href="<?php echo as_e($basePath); ?>modules/notifications/index.php"
+                               class="btn btn-outline header-notif-btn"
+                               title="<?php echo as_e(t('notifications')); ?>"
+                               aria-label="<?php echo as_e(t('notifications')); ?><?php echo $headerUnreadNotifications > 0 ? ' (' . (int) $headerUnreadNotifications . ' unread)' : ''; ?>">
+                                <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 1 0-12 0v5l-2 2v1h16v-1l-2-2z"/></svg>
+                                <span class="notif-label"><?php echo as_e(t('notifications')); ?></span>
+                                <?php if ($headerUnreadNotifications > 0): ?>
+                                    <span class="notif-count"><?php echo (int) $headerUnreadNotifications; ?></span>
+                                <?php endif; ?>
+                            </a>
+                        <?php endif; ?>
+                        <?php if ($headerDashboardPath !== null): ?>
+                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn"><?php echo as_e($headerDashboardLabel); ?></a>
+                        <?php endif; ?>
                         <form method="post" action="<?php echo as_e($headerLogoutPath); ?>" class="header-logout-form">
                             <?php echo csrf_input(); ?>
                             <button type="submit" class="btn btn-outline"><?php echo as_e(t('logout')); ?></button>
@@ -164,15 +316,18 @@ $navItems = [
 <details class="login-dropdown">
                             <summary class="btn btn-outline"><?php echo as_e(t('login')); ?> ▾</summary>
                             <div class="login-dropdown-menu">
-                                <?php foreach ($loginOptions as [$labelKey, $file]): ?>
+                                <?php foreach ($loginOptions as $option): ?>
+                                    <?php [$labelKey, $file] = $option; $fallback = $option[2] ?? null; ?>
                                     <?php if (is_file(__DIR__ . '/../' . $file)): ?>
                                         <a href="<?php echo as_e($basePath . $file); ?>"><?php echo as_e(t($labelKey)); ?></a>
+                                    <?php elseif ($fallback && is_file(__DIR__ . '/../' . $fallback)): ?>
+                                        <a href="<?php echo as_e($basePath . $fallback); ?>"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_apply')); ?></a>
                                     <?php else: ?>
                                         <span class="login-unavailable"><?php echo as_e(t($labelKey)); ?> · <?php echo as_e(t('login_soon')); ?></span>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             </div>
-                        </details>                      
+                        </details>
                         <a href="<?php echo as_e($asLinks['register']); ?>" class="btn btn-accent"><?php echo as_e(t('register')); ?></a>
                     <?php endif; ?>
                 </div>
@@ -180,4 +335,24 @@ $navItems = [
         </div>
     </div>
 </header>
+<script>
+/* If the header does not fit on one line (many buttons when logged in, or a long
+   Marathi/Hindi menu), switch to the ☰ menu instead of running off the screen. */
+(function () {
+    var h = document.getElementById('siteHeader');
+    var inner = h && h.querySelector('.header-inner');
+    if (!inner) { return; }
+    var fit = function () {
+        h.classList.remove('header-compact');
+        if (window.innerWidth > 1340 && inner.scrollWidth > inner.clientWidth + 1) {
+            h.classList.add('header-compact');
+        }
+    };
+    fit();
+    var t;
+    window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(fit, 120); });
+    window.addEventListener('load', fit);
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+})();
+</script>
 <main class="site-main" id="main">

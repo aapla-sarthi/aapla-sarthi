@@ -11,11 +11,11 @@
  * - All public functions wrap sending in try/catch and return bool (never throw).
  * - All dynamic values in HTML emails are escaped with e() / htmlspecialchars().
  * - Every HTML email includes a plain-text alternative.
- * - Never emails plaintext passwords.
+ * - Sends temporary password only on vendor approval email with mandatory post-login change notice.
  *
  * Dependencies & Integration Notes:
  * - Uses config/mail.php (mail_config(), is_mail_configured()) and config/security.php (e()).
- * - Checks website_settings table (if present) for SMTP / admin notification email overrides.
+ * - Checks website_settings table (if present) for SMTP / support notification email overrides.
  * - Uses PHPMailer if available in the project; falls back to PHP mail() if PHPMailer is not installed.
  * - Logs send attempts to email_logs if that table exists in the database; otherwise logs via error_log().
  */
@@ -30,7 +30,7 @@ prevent_direct_file_access(__FILE__);
 
 if (!function_exists('vendor_mailer_load_settings')) {
     /**
-     * Load SMTP and admin notification settings from config/mail.php and website_settings.
+     * Load SMTP and support notification settings from config/mail.php and website_settings.
      *
      * @param PDO $pdo Active PDO connection.
      * @return array{
@@ -47,6 +47,10 @@ if (!function_exists('vendor_mailer_load_settings')) {
     function vendor_mailer_load_settings(PDO $pdo): array
     {
         $envMail = mail_config();
+        $supportEmail = trim((string) env_value('MAIL_SUPPORT_ADDRESS', 'support.aaplasarthi@gmail.com'));
+        if ($supportEmail === '') {
+            $supportEmail = 'support.aaplasarthi@gmail.com';
+        }
 
         $settings = [
             'host' => (string) ($envMail['host'] ?? ''),
@@ -54,19 +58,19 @@ if (!function_exists('vendor_mailer_load_settings')) {
             'username' => (string) ($envMail['username'] ?? ''),
             'password' => (string) ($envMail['password'] ?? ''),
             'encryption' => (string) ($envMail['encryption'] ?? 'tls'),
-            'from_address' => (string) ($envMail['from']['address'] ?? ''),
+            'from_address' => $supportEmail,
             'from_name' => (string) ($envMail['from']['name'] ?? 'Aapla Sarthi'),
-            'admin_email' => (string) env_value('MAIL_ADMIN_ADDRESS', ''),
+            'admin_email' => $supportEmail,
         ];
 
-        // Check website_settings for any admin-configured SMTP or notification email overrides.
+        // Check website_settings for any admin-configured SMTP or support email overrides.
         try {
             $stmt = $pdo->prepare(
                 'SELECT setting_key, setting_value
                  FROM website_settings
                  WHERE setting_key IN (
                    :k_host, :k_port, :k_user, :k_pass, :k_enc,
-                   :k_from_addr, :k_from_name, :k_admin, :k_notif
+                   :k_from_name, :k_support
                  )'
             );
             $stmt->execute([
@@ -75,10 +79,8 @@ if (!function_exists('vendor_mailer_load_settings')) {
                 ':k_user' => 'smtp_username',
                 ':k_pass' => 'smtp_password',
                 ':k_enc' => 'smtp_encryption',
-                ':k_from_addr' => 'mail_from_address',
                 ':k_from_name' => 'mail_from_name',
-                ':k_admin' => 'admin_email',
-                ':k_notif' => 'notification_email',
+                ':k_support' => 'support_email',
             ]);
 
             $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -101,25 +103,18 @@ if (!function_exists('vendor_mailer_load_settings')) {
                         $settings['encryption'] = $enc;
                     }
                 }
-                if (!empty($rows['mail_from_address'])) {
-                    $settings['from_address'] = trim((string) $rows['mail_from_address']);
-                }
                 if (!empty($rows['mail_from_name'])) {
                     $settings['from_name'] = trim((string) $rows['mail_from_name']);
                 }
-                if (!empty($rows['admin_email'])) {
-                    $settings['admin_email'] = trim((string) $rows['admin_email']);
-                } elseif (!empty($rows['notification_email'])) {
-                    $settings['admin_email'] = trim((string) $rows['notification_email']);
+                if (!empty($rows['support_email'])) {
+                    $dbSupport = trim((string) $rows['support_email']);
+                    $settings['from_address'] = $dbSupport;
+                    $settings['admin_email'] = $dbSupport;
                 }
             }
         } catch (Throwable $e) {
             // Do not fail mail loading if website_settings is unavailable.
             error_log('[Aapla Sarthi Vendor Mailer] Could not read website_settings: ' . $e->getMessage());
-        }
-
-        if ($settings['admin_email'] === '' && $settings['from_address'] !== '') {
-            $settings['admin_email'] = $settings['from_address'];
         }
 
         return $settings;
@@ -280,7 +275,7 @@ if (!function_exists('vendor_mailer_send')) {
 
                 $fromAddress = filter_var($cfg['from_address'], FILTER_VALIDATE_EMAIL)
                     ? $cfg['from_address']
-                    : 'no-reply@aaplasarthi.local';
+                    : 'support.aaplasarthi@gmail.com';
                 $mail->setFrom($fromAddress, $cfg['from_name']);
                 $mail->addAddress($recipient, $safeToName);
                 $mail->isHTML(true);
@@ -298,7 +293,7 @@ if (!function_exists('vendor_mailer_send')) {
             $boundary = '=_AaplaSarthi_' . bin2hex(random_bytes(12));
             $fromAddress = filter_var($cfg['from_address'], FILTER_VALIDATE_EMAIL)
                 ? $cfg['from_address']
-                : 'no-reply@aaplasarthi.local';
+                : 'support.aaplasarthi@gmail.com';
             $fromName = str_replace(["\r", "\n"], ' ', $cfg['from_name']);
 
             $headers = [
@@ -448,14 +443,13 @@ if (!function_exists('vendor_send_status_email')) {
     /**
      * Send a lifecycle status notification email to a vendor (called by Member 4 on approval/status changes).
      *
-     * Security note: This function NEVER sends a plaintext password. For 'approved', it sends
-     * the assigned Vendor ID and login link; account credentials/password setup are handled
-     * separately by Member 4's credential provisioning / password-setup flow.
+     * For 'approved', includes the temporary password when supplied in $extra['temp_password']
+     * and instructs the vendor to change their password after logging in.
      *
      * @param PDO    $pdo    Active PDO connection.
      * @param array  $vendor Vendor record fields (must include email if sending).
      * @param string $status One of: 'approved', 'rejected', 'suspended', 'activated'.
-     * @param array  $extra  Optional metadata: 'vendor_id' (or 'vendor_code'), 'login_url', 'reason'.
+     * @param array  $extra  Optional metadata: 'vendor_id' (or 'vendor_code'), 'login_url', 'reason', 'temp_password'.
      * @return bool True if sent, false if skipped, invalid status, or failed.
      */
     function vendor_send_status_email(PDO $pdo, array $vendor, string $status, array $extra = []): bool
@@ -477,6 +471,7 @@ if (!function_exists('vendor_send_status_email')) {
             $vendorId = (string) ($extra['vendor_id'] ?? $extra['vendor_code'] ?? $vendor['vendor_code'] ?? '');
             $loginUrl = (string) ($extra['login_url'] ?? 'login.php');
             $reason = trim((string) ($extra['reason'] ?? $vendor['rejection_reason'] ?? ''));
+            $tempPassword = (string) ($extra['temp_password'] ?? '');
 
             switch ($normalizedStatus) {
                 case 'approved':
@@ -484,21 +479,30 @@ if (!function_exists('vendor_send_status_email')) {
                     $vendorIdHtml = $vendorId !== '' ? '<p><strong>Vendor ID:</strong> ' . e($vendorId) . '</p>' : '';
                     $vendorIdText = $vendorId !== '' ? "Vendor ID: {$vendorId}\n" : '';
 
-                    // Never include a plaintext password here; Member 4 handles credential setup separately.
+                    if ($tempPassword !== '') {
+                        $passHtml = '<p><strong>Temporary Password:</strong> <code>' . e($tempPassword) . '</code></p>'
+                            . '<p><strong>Important:</strong> Please log in using this temporary password and <strong>change your password after logging in</strong> for your account security.</p>';
+                        $passText = "Temporary Password: {$tempPassword}\n"
+                            . "Important: Please log in using this temporary password and change your password after logging in for your account security.\n\n";
+                    } else {
+                        $passHtml = '<p>Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.</p>';
+                        $passText = "Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.\n\n";
+                    }
+
                     $htmlBody = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"></head><body>'
                         . '<p>Dear ' . e($contactPerson) . ',</p>'
                         . '<p>Congratulations! Your Authorised Vendor application for <strong>' . e($businessName) . '</strong> has been <strong>approved</strong>.</p>'
                         . $vendorIdHtml
+                        . $passHtml
                         . '<p><strong>Login Link:</strong> <a href="' . e($loginUrl) . '">' . e($loginUrl) . '</a></p>'
-                        . '<p>Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.</p>'
                         . '<p>Regards,<br>Aapla Sarthi Team</p>'
                         . '</body></html>';
 
                     $textBody = "Dear {$contactPerson},\n\n"
                         . "Congratulations! Your Authorised Vendor application for {$businessName} has been approved.\n\n"
                         . $vendorIdText
-                        . "Login Link: {$loginUrl}\n"
-                        . "Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.\n\n"
+                        . $passText
+                        . "Login Link: {$loginUrl}\n\n"
                         . "Regards,\nAapla Sarthi Team\n";
                     break;
 
@@ -566,6 +570,36 @@ if (!function_exists('vendor_send_status_email')) {
             return vendor_mailer_send($pdo, $email, $contactPerson, $subject, $htmlBody, $textBody);
         } catch (Throwable $e) {
             error_log('[Aapla Sarthi Vendor Mailer] Status email failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('send_vendor_approval_email')) {
+    function send_vendor_approval_email(array $payload, string $tempPassword): bool
+    {
+        if (!function_exists('get_db_connection')) {
+            return false;
+        }
+
+        $relativeLogin = function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php';
+        if (preg_match('#^https?://#i', $relativeLogin)) {
+            $fullLoginUrl = $relativeLogin;
+        } else {
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+            $fullLoginUrl = $scheme . '://' . $host . '/' . ltrim($relativeLogin, '/');
+        }
+
+        try {
+            $pdo = get_db_connection();
+            return vendor_send_status_email($pdo, $payload, 'approved', [
+                'vendor_code'   => (string) ($payload['vendor_code'] ?? ''),
+                'login_url'     => $fullLoginUrl,
+                'temp_password' => $tempPassword,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Vendor Mailer Approval Adapter] ' . $e->getMessage());
             return false;
         }
     }

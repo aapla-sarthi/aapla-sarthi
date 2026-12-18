@@ -131,6 +131,7 @@ $fmtDate = static function (?string $dt): string {
             </div>
             <div class="as-dash-actions">
                 <a href="index.php" class="btn btn-primary">Apply for New Card</a>
+                <a href="../discounts/index.php" class="btn btn-accent">Submit / View Discounts</a>
                 <form method="post" action="logout.php" style="margin:0;">
                     <?php echo csrf_input(); ?>
                     <button type="submit" class="btn btn-outline">Logout</button>

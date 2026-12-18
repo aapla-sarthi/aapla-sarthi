@@ -119,6 +119,7 @@ function record_vendor_registration_commission(
     ?int $calculatedByUserId = null
 ): array {
     $startedTx = false;
+    $commissionKey = null;
 
     try {
         if (!$pdo->inTransaction()) {
@@ -219,6 +220,17 @@ function record_vendor_registration_commission(
 
         // 3. Determine commissionable base (verified net amount) & active rule
         $netAmount = max(0.00, (float) $row['payment_amount'] - (float) $row['refunded_amount']);
+        if ($netAmount <= 0.0) {
+            if ($startedTx) {
+                $pdo->rollBack();
+            }
+            return [
+                'success'       => false,
+                'created'       => false,
+                'commission_id' => null,
+                'message'       => 'Net verified amount is zero (fully refunded); no commission accrues.',
+            ];
+        }
         $regDate = substr((string) $row['registration_date'], 0, 10);
         $rule = get_active_vendor_commission_rule($pdo, $regDate);
         $calc = calculate_vendor_commission_amount($netAmount, $rule['commission_percent']);
@@ -300,6 +312,28 @@ function record_vendor_registration_commission(
         if ($startedTx && $pdo->inTransaction()) {
             $pdo->rollBack();
         }
+
+        // A concurrent request may have inserted the same commission_key first
+        // (unique-key violation, SQLSTATE 23000): treat as idempotent success.
+        if ($e instanceof PDOException && (string) $e->getCode() === '23000' && $commissionKey !== null) {
+            try {
+                $again = $pdo->prepare('SELECT id, commission_amount, status, payment_status FROM commission_ledger WHERE commission_key = :k LIMIT 1');
+                $again->execute([':k' => $commissionKey]);
+                $dup = $again->fetch();
+                if ($dup) {
+                    return [
+                        'success'       => true,
+                        'created'       => false,
+                        'commission_id' => (int) $dup['id'],
+                        'message'       => 'Commission already recorded for this registration (idempotent).',
+                        'data'          => $dup,
+                    ];
+                }
+            } catch (Throwable $inner) {
+                error_log('[Team F Commission] duplicate lookup failed: ' . $inner->getMessage());
+            }
+        }
+
         error_log('[Team F Commission] record_vendor_registration_commission failed: ' . $e->getMessage());
         return [
             'success'       => false,
@@ -376,6 +410,14 @@ function update_vendor_commission_status(
                 'success' => false,
                 'message' => sprintf("Transition from '%s' to '%s' is not allowed.", $currentStatus, $target),
             ];
+        }
+
+        // A commission with money already paid out can only be reversed, never silently cancelled.
+        if ($target === 'cancelled' && $currentPaid > 0) {
+            if ($startedTx) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'message' => 'A commission with payouts already made cannot be cancelled; reverse it instead.'];
         }
 
         // Map logical status -> schema ENUMs

@@ -153,6 +153,10 @@ $centralAuth = DIST_PROJECT_ROOT . '/config/auth.php';
 if (is_file($centralDb) && is_file($centralAuth) && filesize($centralAuth) > 0) {
     require_once $centralAuth;
 }
+$notifLib = DIST_PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
+if (is_file($notifLib)) {
+    require_once $notifLib;
+}
 
 $isAdminArea = defined('DIST_ADMIN_AREA') && DIST_ADMIN_AREA === true;
 if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {

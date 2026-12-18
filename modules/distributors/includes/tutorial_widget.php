@@ -10,11 +10,65 @@
 declare(strict_types=1);
 
 /**
+ * Validate video URL against safe protocols (https/http or clean relative path).
+ */
+function dist_safe_video_url(string $rawUrl): string
+{
+    $url = trim($rawUrl);
+    if ($url === '' || str_starts_with($url, '//') || str_contains($url, '..')) {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $url) === 1) {
+        return filter_var($url, FILTER_VALIDATE_URL) !== false ? $url : '';
+    }
+    if (preg_match('#^[A-Za-z0-9/_\-.~]+$#', $url) === 1) {
+        return $url;
+    }
+    return '';
+}
+
+function dist_is_direct_video_file(string $url): bool
+{
+    return preg_match('~\.(?:mp4|webm|ogg|m4v)(?:[?#].*)?$~i', $url) === 1;
+}
+
+function dist_map_video_category(string $rawCategory): array
+{
+    $norm = strtolower(trim($rawCategory));
+    $map = [
+        'distributor tutorials'                => ['distributor', 'Distributor Tutorials'],
+        'vendor tutorials'                     => ['vendor', 'Vendor Tutorials'],
+        'member tutorials'                     => ['member', 'Member Tutorials'],
+        'authorised service provider tutorials'=> ['asp', 'Authorised Service Provider Tutorials'],
+        'discount & service entry tutorials'   => ['discounts', 'Discount & Service Entry Tutorials'],
+    ];
+    if (isset($map[$norm])) {
+        return $map[$norm];
+    }
+    if (str_contains($norm, 'distributor')) {
+        return ['distributor', 'Distributor Tutorials'];
+    }
+    if (str_contains($norm, 'vendor')) {
+        return ['vendor', 'Vendor Tutorials'];
+    }
+    if (str_contains($norm, 'member') || str_contains($norm, 'card')) {
+        return ['member', 'Member Tutorials'];
+    }
+    if (str_contains($norm, 'service provider') || str_contains($norm, 'asp')) {
+        return ['asp', 'Authorised Service Provider Tutorials'];
+    }
+    if (str_contains($norm, 'discount')) {
+        return ['discounts', 'Discount & Service Entry Tutorials'];
+    }
+    return ['other', 'Other Important Website Tutorials'];
+}
+
+/**
  * @return array<string, array<string, mixed>>
  */
-function dist_tutorial_catalog(): array
+function dist_tutorial_catalog(?PDO $pdo = null, ?SchemaAdapter $schema = null): array
 {
-    return [
+    $catalog = [
         'distributor_registration' => [
             'category' => 'distributor',
             'category_label' => 'Distributor Tutorials',
@@ -236,6 +290,73 @@ function dist_tutorial_catalog(): array
             ],
         ],
     ];
+
+    if ($pdo !== null && $schema !== null && $schema->hasTable('videos')) {
+        try {
+            $stmt = $pdo->query(
+                'SELECT id, title, description, video_url, category
+                 FROM videos
+                 WHERE is_active = 1
+                 ORDER BY display_order ASC, id DESC
+                 LIMIT 50'
+            );
+            foreach ($stmt->fetchAll() as $row) {
+                $safeUrl = dist_safe_video_url((string) ($row['video_url'] ?? ''));
+                if ($safeUrl === '' || str_contains($safeUrl, 'watch?v=example')) {
+                    continue;
+                }
+                [$catSlug, $catLabel] = dist_map_video_category((string) ($row['category'] ?? ''));
+                $title = trim((string) ($row['title'] ?? ''));
+                if ($title === '') {
+                    continue;
+                }
+                $desc = trim((string) ($row['description'] ?? ''));
+                $entry = ['title' => $title, 'desc' => $desc !== '' ? $desc : 'Admin-published tutorial video.', 'video_url' => $safeUrl];
+                $catalog['db_video_' . (int) $row['id']] = [
+                    'category'       => $catSlug,
+                    'category_label' => $catLabel,
+                    'duration'       => 'Admin Video',
+                    'langs'          => [
+                        'en' => $entry,
+                        'hi' => $entry,
+                        'mr' => $entry,
+                    ],
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[aapla-distributors videos] ' . $e->getMessage());
+        }
+    }
+
+    return $catalog;
+}
+
+/**
+ * Render the 16:9 player area cleanly for MP4/WebM videos, external YouTube/watch links, or localized placeholders.
+ */
+function dist_render_tutorial_player_box(array $activeLangData, string $langLabel, string $duration): void
+{
+    $videoUrl = trim((string) ($activeLangData['video_url'] ?? ''));
+    $title    = (string) ($activeLangData['title'] ?? '');
+    $desc     = (string) ($activeLangData['desc'] ?? '');
+    ?>
+    <div class="tutorial-player" data-tut-player>
+      <?php if ($videoUrl !== '' && dist_is_direct_video_file($videoUrl)): ?>
+        <video controls playsinline preload="metadata" src="<?= e($videoUrl) ?>"></video>
+      <?php else: ?>
+        <div class="tutorial-placeholder">
+          <span class="badge <?= $videoUrl !== '' ? 'badge-approved' : 'badge-pending' ?>" data-tut-lang-badge><?= e($langLabel) ?> Video</span>
+          <strong data-tut-player-title><?= e($title) ?></strong>
+          <small data-tut-player-desc><?= e($desc) ?></small>
+          <?php if ($videoUrl !== ''): ?>
+            <a class="btn btn-primary btn-sm" href="<?= e($videoUrl) ?>" target="_blank" rel="noopener noreferrer">Watch Video ↗</a>
+          <?php else: ?>
+            <small>Duration: <?= e($duration) ?> · Mobile-friendly 16:9 player</small>
+          <?php endif; ?>
+        </div>
+      <?php endif; ?>
+    </div>
+    <?php
 }
 
 /**
@@ -279,18 +400,7 @@ function dist_render_section_tutorial(string $subjectKey, string $defaultLang = 
           <?php endforeach; ?>
         </div>
 
-        <div class="tutorial-player" data-tut-player>
-          <?php if ($active['video_url'] !== ''): ?>
-            <video controls playsinline preload="metadata" src="<?= e((string) $active['video_url']) ?>"></video>
-          <?php else: ?>
-            <div class="tutorial-placeholder">
-              <span class="badge badge-pending" data-tut-lang-badge><?= e($langLabels[$defaultLang]) ?> Video</span>
-              <strong data-tut-player-title><?= e((string) $active['title']) ?></strong>
-              <small data-tut-player-desc><?= e((string) $active['desc']) ?></small>
-              <small>Duration: <?= e((string) $item['duration']) ?> · Mobile-friendly 16:9 player</small>
-            </div>
-          <?php endif; ?>
-        </div>
+        <?php dist_render_tutorial_player_box($active, $langLabels[$defaultLang], (string) $item['duration']); ?>
       </div>
     </details>
     <?php

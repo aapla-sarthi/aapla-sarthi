@@ -230,7 +230,17 @@ function asp_create_application(PDO $pdo, array $data): int
         $data['district'] !== '' ? $data['district'] : null,
         $data['pincode'],
     ]);
-    return (int) $pdo->lastInsertId();
+    $newId = (int) $pdo->lastInsertId();
+    if (function_exists('notifications_safe_notify_admins')) {
+        notifications_safe_notify_admins(
+            $pdo,
+            'New ASP Application',
+            sprintf('%s (%s) applied as Authorised Service Provider (#%d).', $data['business_name'], $data['pincode'], $newId),
+            'approval',
+            'asp_application:' . $newId
+        );
+    }
+    return $newId;
 }
 
 /**
@@ -305,12 +315,41 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
         $sets = [];
         $vals = [];
         $aspCode = $row['asp_code'];
+        $linkedUserId = !empty($row['user_id']) ? (int) $row['user_id'] : null;
+        $activationToken = null;
 
         if ($action === 'approve') {
             if (!$aspCode) {
                 $aspCode = asp_generate_unique_code($pdo, $providerId);
                 $sets[] = 'asp_code = ?';
                 $vals[] = $aspCode;
+            }
+            $email = strtolower(trim((string) ($row['email'] ?? '')));
+            if ($linkedUserId === null && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+                $uStmt = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1 FOR UPDATE');
+                $uStmt->execute([$email]);
+                $uId = $uStmt->fetchColumn();
+                if ($uId !== false) {
+                    $linkedUserId = (int) $uId;
+                } else {
+                    $pwHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
+                    $pdo->prepare("INSERT INTO users (email, mobile, password_hash, status) VALUES (?, ?, ?, 'pending')")
+                        ->execute([$email, $row['contact_number'] ?: null, $pwHash]);
+                    $linkedUserId = (int) $pdo->lastInsertId();
+                    if (function_exists('create_password_reset_token')) {
+                        $activationToken = create_password_reset_token($pdo, $linkedUserId, 48 * 3600, 'activation');
+                    }
+                }
+                $rStmt = $pdo->prepare("SELECT id FROM roles WHERE name = 'asp' LIMIT 1");
+                $rStmt->execute();
+                if ($aspRoleId = $rStmt->fetchColumn()) {
+                    $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)')
+                        ->execute([$linkedUserId, (int) $aspRoleId]);
+                }
+                $sets[] = 'user_id = ?';
+                $vals[] = $linkedUserId;
+            } elseif ($linkedUserId !== null) {
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ? AND status IN ('pending','inactive','blocked')")->execute([$linkedUserId]);
             }
             $sets[] = "approval_status = 'approved'";
             $sets[] = "activation_status = 'active'";
@@ -325,13 +364,22 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
             $sets[] = 'is_published = 0';
             $sets[] = 'rejection_reason = ?';
             $vals[] = $cleanNote;
+            if ($linkedUserId !== null) {
+                $pdo->prepare("UPDATE users SET status = 'rejected' WHERE id = ?")->execute([$linkedUserId]);
+            }
         } elseif ($action === 'reactivate') {
             $sets[] = "approval_status = 'approved'";
             $sets[] = "activation_status = 'active'";
             $sets[] = 'is_published = 1';
+            if ($linkedUserId !== null) {
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$linkedUserId]);
+            }
         } elseif ($action === 'suspend') {
             $sets[] = "activation_status = 'blocked'";
             $sets[] = 'is_published = 0';
+            if ($linkedUserId !== null) {
+                $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = ?")->execute([$linkedUserId]);
+            }
         }
 
         $vals[] = $providerId;
@@ -347,6 +395,31 @@ function asp_apply_review_action(PDO $pdo, int $adminId, int $providerId, string
         );
 
         $pdo->commit();
+
+        if ($linkedUserId !== null && function_exists('notifications_safe_notify')) {
+            $notifTitle = match ($action) {
+                'approve'    => 'ASP Application Approved',
+                'reject'     => 'ASP Application Rejected',
+                'suspend'    => 'ASP Account Suspended',
+                'reactivate' => 'ASP Account Reactivated',
+                default      => 'ASP Status Updated',
+            };
+            notifications_safe_notify(
+                $pdo,
+                $linkedUserId,
+                $notifTitle,
+                sprintf('%s is now %s.%s', $row['business_name'], $targetStatus, $aspCode ? " ASP Code: {$aspCode}." : ''),
+                'approval',
+                "asp_status:{$providerId}:{$action}:{$targetStatus}"
+            );
+        }
+        $aspMailer = __DIR__ . '/mailer.php';
+        if (is_file($aspMailer)) {
+            require_once $aspMailer;
+            if (function_exists('asp_notify_applicant_status_update')) {
+                asp_notify_applicant_status_update($pdo, $row, $targetStatus, $aspCode, $cleanNote !== '' ? $cleanNote : null, $linkedUserId, $activationToken);
+            }
+        }
 
         return [
             'business_name' => $row['business_name'],

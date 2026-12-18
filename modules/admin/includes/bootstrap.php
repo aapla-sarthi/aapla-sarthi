@@ -17,6 +17,9 @@ define('ADMIN_ROOT', dirname(__DIR__));          // modules/admin
 define('PROJECT_ROOT', dirname(__DIR__, 3));     // repo root
 
 require_once PROJECT_ROOT . '/config/auth.php';
+if (is_file(PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php')) {
+    require_once PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
+}
 require_once __DIR__ . '/layout_lib.php';
 
 // ---------------------------------------------------------------- errors
@@ -24,7 +27,21 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 set_exception_handler(function (Throwable $ex): void {
     error_log('[aapla-admin] ' . $ex);
-    http_response_code(500);
+    try {
+        if (function_exists('get_db_connection') && function_exists('log_system_event')) {
+            log_system_event(
+                get_db_connection(),
+                'uncaught_exception',
+                'admin',
+                get_class($ex) . ': ' . $ex->getMessage() . ' in ' . basename($ex->getFile()) . ':' . $ex->getLine()
+            );
+        }
+    } catch (Throwable $ignored) {
+        // Never fail inside exception handler.
+    }
+    if (!headers_sent()) {
+        http_response_code(500);
+    }
     echo '<!doctype html><meta charset="utf-8"><title>Error</title>'
        . '<p style="font-family:sans-serif;padding:2rem">Something went wrong. '
        . 'The error has been logged. Please go back and try again.</p>';

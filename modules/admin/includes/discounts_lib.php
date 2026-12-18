@@ -9,7 +9,7 @@
 /*
  * One row per purchase with both entries side by side (alias d):
  *   match_state:   matched | mismatch | waiting_member | waiting_asp
- *   overall_status: verified | rejected | pending
+ *   overall_status: verified (both entries) | rejected | pending
  *   bill / discount / payable: ASP entry if present, else the member's (never counted twice)
  */
 const DISCOUNT_PURCHASES_SQL = "(
@@ -22,7 +22,7 @@ const DISCOUNT_PURCHASES_SQL = "(
                 WHEN me.bill_amount = ae.bill_amount AND me.discount_amount = ae.discount_amount THEN 'matched'
                 ELSE 'mismatch' END AS match_state,
            CASE WHEN me.status = 'rejected' OR ae.status = 'rejected' THEN 'rejected'
-                WHEN COALESCE(me.status, 'verified') = 'verified' AND COALESCE(ae.status, 'verified') = 'verified' THEN 'verified'
+                WHEN me.status = 'verified' AND ae.status = 'verified' THEN 'verified'
                 ELSE 'pending' END AS overall_status,
            COALESCE(ae.bill_amount, me.bill_amount) AS bill,
            COALESCE(ae.discount_amount, me.discount_amount) AS discount,

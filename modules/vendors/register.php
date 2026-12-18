@@ -55,16 +55,19 @@ $pageTitle = 'Authorised Vendor Registration | Aapla Sarthi';
 
 // Include shared site header (built by Team A)
 $headerFile = __DIR__ . '/../../includes/header.php';
-if (file_exists($headerFile)) {
+$hasCentralHeader = file_exists($headerFile);
+
+if ($hasCentralHeader) {
     require_once $headerFile;
 } else {
-    // Fallback minimal header only for standalone local preview before Team A merges header.php
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
        . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
        . '<title>' . e($pageTitle) . '</title>'
-       . '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">'
-       . '</head><body class="bg-light">';
+       . '</head><body>';
 }
+
+$adSliderFile = __DIR__ . '/../../includes/ad_slider.php';
+$hasAdSlider  = file_exists($adSliderFile);
 ?>
 
 <style>
@@ -72,311 +75,479 @@ if (file_exists($headerFile)) {
         --as-royal-blue: #173A8A;
         --as-bright-yellow: #FFDF00;
         --as-white: #FFFFFF;
+        --as-border: #cbd5e1;
+        --as-muted: #475569;
+        --as-danger: #dc3545;
     }
 
-    .vendor-reg-header {
+    /* Fix spacing inside Team A's header if Bootstrap or parent styles squeeze items */
+    header nav a,
+    header a {
+        white-space: nowrap;
+    }
+
+    .vr-page {
+        box-sizing: border-box;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: <?= $hasCentralHeader ? '88px' : '28px' ?> 16px 48px;
+        font-family: inherit;
+    }
+
+    .vr-page *,
+    .vr-page *::before,
+    .vr-page *::after {
+        box-sizing: border-box;
+    }
+
+    .vr-ad-box {
+        margin-bottom: 24px;
+    }
+
+    .vr-card {
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+    }
+
+    .vr-card-header {
         background-color: var(--as-royal-blue);
         color: var(--as-white);
+        padding: 24px 28px;
         border-bottom: 4px solid var(--as-bright-yellow);
     }
 
-    .btn-as-primary {
-        background-color: var(--as-royal-blue);
-        border-color: var(--as-royal-blue);
+    .vr-card-header h1 {
+        margin: 0 0 6px;
+        font-size: 1.65rem;
+        font-weight: 700;
         color: var(--as-white);
-        font-weight: 600;
     }
 
-    .btn-as-primary:hover,
-    .btn-as-primary:focus {
+    .vr-card-header p {
+        margin: 0;
+        font-size: 0.92rem;
+        opacity: 0.9;
+    }
+
+    .vr-card-body {
+        padding: 28px;
+    }
+
+    .vr-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 20px;
+    }
+
+    .vr-field {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .vr-field-full {
+        grid-column: 1 / -1;
+    }
+
+    .vr-label {
+        font-size: 0.92rem;
+        font-weight: 600;
+        color: #1e293b;
+        margin-bottom: 6px;
+    }
+
+    .vr-muted {
+        color: var(--as-muted);
+        font-weight: 400;
+        font-size: 0.85rem;
+    }
+
+    .vr-req {
+        color: var(--as-danger);
+    }
+
+    .vr-control {
+        width: 100%;
+        padding: 10px 12px;
+        font-size: 0.95rem;
+        line-height: 1.45;
+        color: #0f172a;
+        background-color: #ffffff;
+        border: 1px solid var(--as-border);
+        border-radius: 8px;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .vr-control:focus {
+        outline: none;
+        border-color: var(--as-royal-blue);
+        box-shadow: 0 0 0 3px rgba(23, 58, 138, 0.14);
+    }
+
+    .vr-control.is-invalid,
+    .vr-was-validated .vr-control:invalid {
+        border-color: var(--as-danger);
+    }
+
+    .vr-error {
+        display: none;
+        margin-top: 5px;
+        font-size: 0.83rem;
+        color: var(--as-danger);
+    }
+
+    .vr-control.is-invalid ~ .vr-error,
+    .vr-was-validated .vr-control:invalid ~ .vr-error {
+        display: block;
+    }
+
+    .vr-check {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        font-size: 0.88rem;
+        color: #334155;
+        line-height: 1.45;
+    }
+
+    .vr-check input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+        flex-shrink: 0;
+        accent-color: var(--as-royal-blue);
+    }
+
+    .vr-check .vr-error {
+        margin-top: 6px;
+    }
+
+    .vr-check-wrap.is-invalid .vr-error,
+    .vr-was-validated .vr-check-wrap:has(input:invalid) .vr-error {
+        display: block;
+    }
+
+    .vr-actions {
+        margin-top: 24px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .vr-login-link {
+        font-size: 0.9rem;
+        color: var(--as-royal-blue);
+        font-weight: 500;
+        text-decoration: none;
+    }
+
+    .vr-login-link:hover {
+        text-decoration: underline;
+    }
+
+    .vr-btn {
+        background-color: var(--as-royal-blue);
+        color: var(--as-white);
+        border: none;
+        border-radius: 8px;
+        padding: 12px 26px;
+        font-size: 0.98rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .vr-btn:hover {
         background-color: #102a66;
-        border-color: #102a66;
         color: var(--as-bright-yellow);
     }
 
-    .ad-slider-slot {
-        background-color: #f8f9fa;
-        border: 2px dashed #c7d2e5;
-        border-radius: 0.5rem;
-        min-height: 110px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+    .vr-alert {
+        padding: 14px 16px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+        font-size: 0.92rem;
     }
 
-    .required-star {
-        color: #dc3545;
+    .vr-alert-success {
+        background-color: #dcfce7;
+        color: #166534;
+        border: 1px solid #86efac;
+    }
+
+    .vr-alert-danger {
+        background-color: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fca5a5;
+    }
+
+    .vr-alert ul {
+        margin: 8px 0 0;
+        padding-left: 20px;
+    }
+
+    @media (max-width: 720px) {
+        .vr-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .vr-card-body,
+        .vr-card-header {
+            padding: 20px;
+        }
+
+        .vr-actions {
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .vr-btn {
+            width: 100%;
+            text-align: center;
+        }
     }
 </style>
 
-<main class="container py-4 py-md-5">
+<main class="vr-page">
 
-    <!-- Dedicated, Non-Intrusive Central Advertisement Slider Container (Top Placement) -->
-    <section
-        id="central-ad-slider-container"
-        class="mb-4"
-        aria-label="Featured Advertisements"
-    >
-        <div class="ad-slider-slot p-3 text-center text-muted">
-            <?php
-            // Team A's Central Advertisement Slider can be included here once merged
-            $adSliderFile = __DIR__ . '/../../includes/ad_slider.php';
-            if (file_exists($adSliderFile)) {
-                include $adSliderFile;
-            } else {
-                echo '<div><small class="text-uppercase fw-semibold d-block">Advertisement</small>'
-                   . '<span>Central Advertisement Slider Slot (Non-Intrusive)</span></div>';
-            }
-            ?>
+    <?php
+    if ($hasAdSlider) {
+        require_once $adSliderFile;
+        $adSliderHtml = '';
+        if (function_exists('as_render_ad_slider')) {
+            ob_start();
+            as_render_ad_slider('vendor_registration');
+            $adSliderHtml = trim((string) ob_get_clean());
+        }
+        if ($adSliderHtml !== '') {
+            echo '<section id="central-ad-slider-container" class="vr-ad-box" aria-label="Featured Advertisements">'
+                . $adSliderHtml
+                . '</section>';
+        }
+    }
+    ?>
+
+    <div class="vr-card">
+        <div class="vr-card-header">
+            <h1>Authorised Vendor Registration</h1>
+            <p>Register as an Aapla Sarthi Authorised Vendor. Applications are reviewed by the Admin team before credentials are issued.</p>
         </div>
-    </section>
 
-    <div class="row justify-content-center">
-        <div class="col-12 col-lg-9 col-xl-8">
-            <div class="card shadow-sm border-0 rounded-3 overflow-hidden">
+        <div class="vr-card-body">
+            <div id="flash-alert-container" aria-live="polite">
+                <?php if (!empty($flashSuccess)): ?>
+                    <div class="vr-alert vr-alert-success" role="alert">
+                        <strong>Success:</strong> <?= e((string) $flashSuccess) ?>
+                    </div>
+                <?php endif; ?>
 
-                <!-- Card Header -->
-                <div class="card-header vendor-reg-header p-4">
-                    <h1 class="h3 mb-1">Authorised Vendor Registration</h1>
-                    <p class="mb-0 small opacity-75">
-                        Register as an Aapla Sarthi Authorised Vendor. Applications are reviewed by the Admin team before credentials are issued.
-                    </p>
-                </div>
+                <?php if (!empty($flashError)): ?>
+                    <div class="vr-alert vr-alert-danger" role="alert">
+                        <strong>Error:</strong> <?= e((string) $flashError) ?>
+                    </div>
+                <?php endif; ?>
 
-                <div class="card-body p-4 p-md-5 bg-white">
+                <?php if (!empty($fieldErrors) && is_array($fieldErrors)): ?>
+                    <div class="vr-alert vr-alert-danger" role="alert">
+                        <strong>Please fix the following errors:</strong>
+                        <ul>
+                            <?php foreach ($fieldErrors as $err): ?>
+                                <li><?= e((string) $err) ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endif; ?>
+            </div>
 
-                    <!-- Dedicated Session Flash Alert Containers -->
-                    <div id="flash-alert-container" aria-live="polite">
-                        <?php if (!empty($flashSuccess)): ?>
-                            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                                <strong>Success:</strong> <?= e((string) $flashSuccess) ?>
-                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                            </div>
-                        <?php endif; ?>
+            <form
+                id="vendorRegistrationForm"
+                action="process_registration.php"
+                method="POST"
+                novalidate
+            >
+                <?= function_exists('csrf_input') ? csrf_input() : '<input type="hidden" name="csrf_token" value="' . e($csrfToken) . '">' ?>
 
-                        <?php if (!empty($flashError)): ?>
-                            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                                <strong>Error:</strong> <?= e((string) $flashError) ?>
-                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                            </div>
-                        <?php endif; ?>
-
-                        <?php if (!empty($fieldErrors) && is_array($fieldErrors)): ?>
-                            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                                <strong>Please fix the following errors:</strong>
-                                <ul class="mb-0 mt-2">
-                                    <?php foreach ($fieldErrors as $err): ?>
-                                        <li><?= e((string) $err) ?></li>
-                                    <?php endforeach; ?>
-                                </ul>
-                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                            </div>
-                        <?php endif; ?>
+                <div class="vr-grid">
+                    <div class="vr-field">
+                        <label for="business_name" class="vr-label">
+                            Business Name <span class="vr-req">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            class="vr-control <?= isset($fieldErrors['business_name']) ? 'is-invalid' : '' ?>"
+                            id="business_name"
+                            name="business_name"
+                            value="<?= e((string) ($oldInput['business_name'] ?? '')) ?>"
+                            placeholder="e.g., Shree Ganesh Enterprises"
+                            maxlength="150"
+                            required
+                        >
+                        <div class="vr-error">Please enter your business name.</div>
                     </div>
 
-                    <!-- Vendor Registration Form (Submits to Member 3's process_registration.php) -->
-                    <form
-                        id="vendorRegistrationForm"
-                        action="process_registration.php"
-                        method="POST"
-                        novalidate
-                    >
-                        <!-- Hidden CSRF Token -->
-                        <?= function_exists('csrf_input') ? csrf_input() : '<input type="hidden" name="csrf_token" value="' . e($csrfToken) . '">' ?>
+                    <div class="vr-field">
+                        <label for="business_category" class="vr-label">
+                            Business Category / Subject <span class="vr-req">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            class="vr-control <?= isset($fieldErrors['business_category']) ? 'is-invalid' : '' ?>"
+                            id="business_category"
+                            name="business_category"
+                            value="<?= e((string) ($oldInput['business_category'] ?? '')) ?>"
+                            placeholder="e.g., Retail, Pharmacy, Cyber Cafe, Insurance"
+                            maxlength="120"
+                            required
+                        >
+                        <div class="vr-error">Please enter your business category or subject.</div>
+                    </div>
 
-                        <div class="row g-3">
+                    <div class="vr-field">
+                        <label for="contact_person_name" class="vr-label">
+                            Contact Person Name <span class="vr-req">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            class="vr-control <?= isset($fieldErrors['contact_person_name']) ? 'is-invalid' : '' ?>"
+                            id="contact_person_name"
+                            name="contact_person_name"
+                            value="<?= e((string) ($oldInput['contact_person_name'] ?? '')) ?>"
+                            placeholder="Full name of owner / contact person"
+                            maxlength="120"
+                            required
+                        >
+                        <div class="vr-error">Please enter the contact person's name.</div>
+                    </div>
 
-                            <!-- Field 1: Business Name -->
-                            <div class="col-12 col-md-6">
-                                <label for="business_name" class="form-label fw-semibold">
-                                    Business Name <span class="required-star">*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    class="form-control <?= isset($fieldErrors['business_name']) ? 'is-invalid' : '' ?>"
-                                    id="business_name"
-                                    name="business_name"
-                                    value="<?= e((string) ($oldInput['business_name'] ?? '')) ?>"
-                                    placeholder="e.g., Shree Ganesh Enterprises"
-                                    maxlength="150"
-                                    required
-                                >
-                                <div class="invalid-feedback">Please enter your business name.</div>
-                            </div>
+                    <div class="vr-field">
+                        <label for="contact_number" class="vr-label">
+                            Contact Number <span class="vr-req">*</span>
+                        </label>
+                        <input
+                            type="tel"
+                            class="vr-control <?= isset($fieldErrors['contact_number']) ? 'is-invalid' : '' ?>"
+                            id="contact_number"
+                            name="contact_number"
+                            value="<?= e((string) ($oldInput['contact_number'] ?? '')) ?>"
+                            placeholder="10-digit mobile number"
+                            inputmode="numeric"
+                            pattern="[0-9]{10}"
+                            maxlength="10"
+                            required
+                        >
+                        <div class="vr-error">Please enter a valid 10-digit contact number.</div>
+                    </div>
 
-                            <!-- Field 2: Business Category/Subject -->
-                            <div class="col-12 col-md-6">
-                                <label for="business_category" class="form-label fw-semibold">
-                                    Business Category / Subject <span class="required-star">*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    class="form-control <?= isset($fieldErrors['business_category']) ? 'is-invalid' : '' ?>"
-                                    id="business_category"
-                                    name="business_category"
-                                    value="<?= e((string) ($oldInput['business_category'] ?? '')) ?>"
-                                    placeholder="e.g., Retail, Pharmacy, Cyber Cafe, Insurance"
-                                    maxlength="120"
-                                    required
-                                >
-                                <div class="invalid-feedback">Please enter your business category or subject.</div>
-                            </div>
+                    <div class="vr-field">
+                        <label for="alternate_contact_number" class="vr-label">
+                            Alternate Contact Number <span class="vr-muted">(Optional)</span>
+                        </label>
+                        <input
+                            type="tel"
+                            class="vr-control <?= isset($fieldErrors['alternate_contact_number']) ? 'is-invalid' : '' ?>"
+                            id="alternate_contact_number"
+                            name="alternate_contact_number"
+                            value="<?= e((string) ($oldInput['alternate_contact_number'] ?? '')) ?>"
+                            placeholder="10-digit alternate number"
+                            inputmode="numeric"
+                            pattern="[0-9]{10}"
+                            maxlength="10"
+                        >
+                        <div class="vr-error">If provided, alternate number must be 10 digits.</div>
+                    </div>
 
-                            <!-- Field 3: Contact Person Name -->
-                            <div class="col-12 col-md-6">
-                                <label for="contact_person_name" class="form-label fw-semibold">
-                                    Contact Person Name <span class="required-star">*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    class="form-control <?= isset($fieldErrors['contact_person_name']) ? 'is-invalid' : '' ?>"
-                                    id="contact_person_name"
-                                    name="contact_person_name"
-                                    value="<?= e((string) ($oldInput['contact_person_name'] ?? '')) ?>"
-                                    placeholder="Full name of owner / contact person"
-                                    maxlength="120"
-                                    required
-                                >
-                                <div class="invalid-feedback">Please enter the contact person's name.</div>
-                            </div>
+                    <div class="vr-field">
+                        <label for="email" class="vr-label">
+                            Email Address <span class="vr-req">*</span>
+                        </label>
+                        <input
+                            type="email"
+                            class="vr-control <?= isset($fieldErrors['email']) ? 'is-invalid' : '' ?>"
+                            id="email"
+                            name="email"
+                            value="<?= e((string) ($oldInput['email'] ?? '')) ?>"
+                            placeholder="vendor@example.com"
+                            maxlength="150"
+                            required
+                        >
+                        <div class="vr-error">Please enter a valid email address.</div>
+                    </div>
 
-                            <!-- Field 4: Contact Number -->
-                            <div class="col-12 col-md-6">
-                                <label for="contact_number" class="form-label fw-semibold">
-                                    Contact Number <span class="required-star">*</span>
-                                </label>
-                                <input
-                                    type="tel"
-                                    class="form-control <?= isset($fieldErrors['contact_number']) ? 'is-invalid' : '' ?>"
-                                    id="contact_number"
-                                    name="contact_number"
-                                    value="<?= e((string) ($oldInput['contact_number'] ?? '')) ?>"
-                                    placeholder="10-digit mobile number"
-                                    inputmode="numeric"
-                                    pattern="[0-9]{10}"
-                                    maxlength="10"
-                                    required
-                                >
-                                <div class="invalid-feedback">Please enter a valid 10-digit contact number.</div>
-                            </div>
+                    <div class="vr-field vr-field-full">
+                        <label for="business_address" class="vr-label">
+                            Complete Business Address <span class="vr-req">*</span>
+                        </label>
+                        <textarea
+                            class="vr-control <?= isset($fieldErrors['business_address']) ? 'is-invalid' : '' ?>"
+                            id="business_address"
+                            name="business_address"
+                            rows="3"
+                            placeholder="Shop/Office No., Building, Street, Landmark, City, District, State"
+                            maxlength="500"
+                            required
+                        ><?= e((string) ($oldInput['business_address'] ?? '')) ?></textarea>
+                        <div class="vr-error">Please enter your complete business address.</div>
+                    </div>
 
-                            <!-- Field 5: Alternate Contact Number (Optional) -->
-                            <div class="col-12 col-md-6">
-                                <label for="alternate_contact_number" class="form-label fw-semibold">
-                                    Alternate Contact Number <span class="text-muted fw-normal">(Optional)</span>
-                                </label>
-                                <input
-                                    type="tel"
-                                    class="form-control <?= isset($fieldErrors['alternate_contact_number']) ? 'is-invalid' : '' ?>"
-                                    id="alternate_contact_number"
-                                    name="alternate_contact_number"
-                                    value="<?= e((string) ($oldInput['alternate_contact_number'] ?? '')) ?>"
-                                    placeholder="10-digit alternate number"
-                                    inputmode="numeric"
-                                    pattern="[0-9]{10}"
-                                    maxlength="10"
-                                >
-                                <div class="invalid-feedback">If provided, alternate number must be 10 digits.</div>
-                            </div>
+                    <div class="vr-field">
+                        <label for="pincode" class="vr-label">
+                            Pincode <span class="vr-req">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            class="vr-control <?= isset($fieldErrors['pincode']) ? 'is-invalid' : '' ?>"
+                            id="pincode"
+                            name="pincode"
+                            value="<?= e((string) ($oldInput['pincode'] ?? '')) ?>"
+                            placeholder="6-digit Indian PIN code"
+                            inputmode="numeric"
+                            pattern="[0-9]{6}"
+                            maxlength="6"
+                            required
+                        >
+                        <div class="vr-error">Please enter a valid 6-digit Indian PIN code.</div>
+                    </div>
 
-                            <!-- Field 6: Email Address (Optional) -->
-                            <div class="col-12 col-md-6">
-                                <label for="email" class="form-label fw-semibold">
-                                    Email Address <span class="text-muted fw-normal">(Optional)</span>
-                                </label>
-                                <input
-                                    type="email"
-                                    class="form-control <?= isset($fieldErrors['email']) ? 'is-invalid' : '' ?>"
-                                    id="email"
-                                    name="email"
-                                    value="<?= e((string) ($oldInput['email'] ?? '')) ?>"
-                                    placeholder="vendor@example.com"
-                                    maxlength="150"
-                                >
-                                <div class="invalid-feedback">Please enter a valid email address.</div>
-                            </div>
-
-                            <!-- Field 7: Complete Business Address -->
-                            <div class="col-12">
-                                <label for="business_address" class="form-label fw-semibold">
-                                    Complete Business Address <span class="required-star">*</span>
-                                </label>
-                                <textarea
-                                    class="form-control <?= isset($fieldErrors['business_address']) ? 'is-invalid' : '' ?>"
-                                    id="business_address"
-                                    name="business_address"
-                                    rows="3"
-                                    placeholder="Shop/Office No., Building, Street, Landmark, City, District, State"
-                                    maxlength="500"
-                                    required
-                                ><?= e((string) ($oldInput['business_address'] ?? '')) ?></textarea>
-                                <div class="invalid-feedback">Please enter your complete business address.</div>
-                            </div>
-
-                            <!-- Field 8: Pincode -->
-                            <div class="col-12 col-md-6">
-                                <label for="pincode" class="form-label fw-semibold">
-                                    Pincode <span class="required-star">*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    class="form-control <?= isset($fieldErrors['pincode']) ? 'is-invalid' : '' ?>"
-                                    id="pincode"
-                                    name="pincode"
-                                    value="<?= e((string) ($oldInput['pincode'] ?? '')) ?>"
-                                    placeholder="6-digit Indian PIN code"
-                                    inputmode="numeric"
-                                    pattern="[0-9]{6}"
-                                    maxlength="6"
-                                    required
-                                >
-                                <div class="invalid-feedback">Please enter a valid 6-digit Indian PIN code.</div>
-                            </div>
-
-                            <!-- Mandatory Terms & Consent Checkbox -->
-                            <div class="col-12 mt-3">
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input <?= isset($fieldErrors['terms_accepted']) ? 'is-invalid' : '' ?>"
-                                        type="checkbox"
-                                        value="1"
-                                        id="terms_accepted"
-                                        name="terms_accepted"
-                                        <?= !empty($oldInput['terms_accepted']) ? 'checked' : '' ?>
-                                        required
-                                    >
-                                    <label class="form-check-label small" for="terms_accepted">
-                                        I confirm that the business details provided above are accurate and I agree to the
-                                        <strong>Aapla Sarthi Authorised Vendor Terms &amp; Conditions</strong> and consent to verification by the Admin team.
-                                        <span class="required-star">*</span>
-                                    </label>
-                                    <div class="invalid-feedback">
-                                        You must agree to the Terms &amp; Consent before submitting your registration.
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Submit Button -->
-                            <div class="col-12 mt-4 d-grid d-md-flex justify-content-md-between align-items-center gap-2">
-                                <a href="login.php" class="text-decoration-none small">
-                                    Already an approved vendor? Login here
-                                </a>
-                                <button type="submit" class="btn btn-as-primary btn-lg px-5">
-                                    Submit Vendor Application
-                                </button>
-                            </div>
-
+                    <div class="vr-field vr-field-full vr-check-wrap <?= isset($fieldErrors['terms_accepted']) ? 'is-invalid' : '' ?>">
+                        <label class="vr-check" for="terms_accepted">
+                            <input
+                                type="checkbox"
+                                value="1"
+                                id="terms_accepted"
+                                name="terms_accepted"
+                                <?= !empty($oldInput['terms_accepted']) ? 'checked' : '' ?>
+                                required
+                            >
+                            <span>
+                                I confirm that the business details provided above are accurate and I agree to the
+                                <strong>Aapla Sarthi Authorised Vendor Terms &amp; Conditions</strong> and consent to verification by the Admin team.
+                                <span class="vr-req">*</span>
+                            </span>
+                        </label>
+                        <div class="vr-error">
+                            You must agree to the Terms &amp; Consent before submitting your registration.
                         </div>
-                    </form>
-
+                    </div>
                 </div>
-            </div>
+
+                <div class="vr-actions">
+                    <a href="login.php" class="vr-login-link">
+                        Already an approved vendor? Login here
+                    </a>
+                    <button type="submit" class="vr-btn">
+                        Submit Vendor Application
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </main>
 
 <script>
-// Bootstrap client-side validation + numeric-only guard for phone & pincode
 (function () {
     'use strict';
 
@@ -398,17 +569,16 @@ if (file_exists($headerFile)) {
                 event.preventDefault();
                 event.stopPropagation();
             }
-            form.classList.add('was-validated');
+            form.classList.add('vr-was-validated');
         }, false);
     }
 })();
 </script>
 
 <?php
-// Include shared site footer (built by Team A)
 $footerFile = __DIR__ . '/../../includes/footer.php';
 if (file_exists($footerFile)) {
     require_once $footerFile;
 } else {
-    echo '<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script></body></html>';
+    echo '</body></html>';
 }
