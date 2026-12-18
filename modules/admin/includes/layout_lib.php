@@ -12,14 +12,14 @@ function shared_header(string $pageTitle): void
     header('X-Robots-Tag: noindex, nofollow');   // admin pages stay out of search engines
     $basePath = '../../';
     $activeNav = '';
-    // The admin styles go in <head>, so the page is drawn once, already styled
-    // (loaded after the header, the site header showed alone for a moment first).
-    ob_start();
+    // The whole admin page is held back and sent in one go, with the admin styles in <head>,
+    // so the browser draws it once. Sent in pieces, the site header showed alone for a moment.
+    ob_start(static function (string $html): string {
+        $css = '<link rel="stylesheet" href="assets/admin.css">' . "\n";
+        $at = stripos($html, '</head>');
+        return $at === false ? $html : substr_replace($html, $css, $at, 0);
+    });
     require PROJECT_ROOT . '/includes/header.php';
-    $html = (string) ob_get_clean();
-    $css = '<link rel="stylesheet" href="assets/admin.css">' . "\n";
-    $at = stripos($html, '</head>');
-    echo $at === false ? $html . $css : substr_replace($html, $css, $at, 0);
     shared_links($asLinks ?? []);
 }
 
