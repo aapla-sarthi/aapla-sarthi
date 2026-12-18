@@ -6,6 +6,8 @@
 (function () {
     'use strict';
 
+    var labels = JSON.parse(document.currentScript.dataset.labels || '{}');
+
     // 1. Show / Hide Password Toggles (login.php, register.php)
     document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
         var targetId = btn.getAttribute('data-toggle-password');
@@ -16,7 +18,7 @@
         btn.addEventListener('click', function () {
             var isHidden = input.type === 'password';
             input.type = isHidden ? 'text' : 'password';
-            btn.textContent = isHidden ? 'Hide' : 'Show';
+            btn.textContent = isHidden ? (labels.hide || 'Hide') : (labels.show || 'Show');
             btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
         });
     });
@@ -82,7 +84,7 @@
             feeTotal.textContent = '₹' + planPrice;
         }
         if (submitBtnLabel) {
-            submitBtnLabel.textContent = 'Proceed to Payment (₹' + planPrice + ')';
+            submitBtnLabel.textContent = (labels.pay || 'Proceed to Payment (₹') + planPrice + ')';
         }
     }
 
@@ -112,8 +114,10 @@
         photoInput.addEventListener('change', function () {
             var file = photoInput.files && photoInput.files[0] ? photoInput.files[0] : null;
             if (!file) {
-                photoPreviewBox.innerHTML = '<span>No Photo</span>';
-                if (photoFileInfo) { photoFileInfo.textContent = 'Accepted: JPEG, PNG, or WebP up to 2 MB.'; }
+                var emptyPhoto = document.createElement('span');
+                emptyPhoto.textContent = labels.noPhoto || 'No Photo';
+                photoPreviewBox.replaceChildren(emptyPhoto);
+                if (photoFileInfo) { photoFileInfo.textContent = (labels.accepted || 'Accepted: JPEG, PNG, or WebP up to 2 MB.'); }
                 if (photoSizeWarn) { photoSizeWarn.classList.add('as-hidden'); }
                 return;
             }
@@ -149,9 +153,9 @@
                 return;
             }
             navigator.clipboard.writeText(code).then(function () {
-                copySurveyBtn.textContent = 'Copied!';
+                copySurveyBtn.textContent = (labels.copied || 'Copied!');
                 setTimeout(function () {
-                    copySurveyBtn.textContent = 'Copy Code';
+                    copySurveyBtn.textContent = (labels.copy || 'Copy Code');
                 }, 2000);
             }).catch(function () {});
         });

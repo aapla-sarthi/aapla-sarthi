@@ -210,7 +210,8 @@ if ($card !== null) {
 }
 
 $basePath  = '../../';
-$pageTitle = 'Verify Member Card | Aapla Suvidha';
+require_once __DIR__ . '/includes/card_language.php';
+$pageTitle = cards_text('Verify Member Card') . ' | ' . cards_text('Aapla Suvidha');
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
@@ -219,9 +220,9 @@ require_once __DIR__ . '/../../includes/header.php';
 <section class="as-cards-page">
     <div class="container as-verify-wrap">
         <div class="as-page-intro">
-            <span class="as-badge as-badge-blue">Partner &amp; Public Verification</span>
-            <h1>Verify Aapla Suvidha Membership</h1>
-            <p>Scan a member QR code or verify manually using Unique Membership ID or Registered Mobile Number.</p>
+            <span class="as-badge as-badge-blue"><?= cards_label('Partner & Public Verification') ?></span>
+            <h1><?= cards_label('Verify Aapla Suvidha Membership') ?></h1>
+            <p><?= cards_label('Scan a member QR code or verify manually using Unique Membership ID or Registered Mobile Number.') ?></p>
         </div>
 
         <!-- Lookup Form (Without QR Code) -->
@@ -229,7 +230,7 @@ require_once __DIR__ . '/../../includes/header.php';
             <form method="post" action="verify.php" class="as-verify-search-form" novalidate>
                 <?php echo csrf_input(); ?>
                 <div class="as-field" style="flex:1;margin:0;">
-                    <label class="as-label" for="verifyLookupInput">Unique Membership ID or Registered Mobile Number</label>
+                    <label class="as-label" for="verifyLookupInput"><?= cards_label('Unique Membership ID or Registered Mobile Number') ?></label>
                     <input
                         id="verifyLookupInput"
                         name="lookup"
@@ -237,16 +238,15 @@ require_once __DIR__ . '/../../includes/header.php';
                         class="as-input"
                         maxlength="80"
                         required
-                        placeholder="e.g. H-2026-ABCD1234, AS-PUN-2026-00001, or 9876543210"
+                        placeholder="<?= cards_label('e.g. H-2026-ABCD1234, AS-PUN-2026-00001, or 9876543210') ?>"
                         value="<?php echo e($lookupRaw); ?>"
                     >
                 </div>
-                <button type="submit" class="btn btn-primary as-verify-submit">Verify Member</button>
+                <button type="submit" class="btn btn-primary as-verify-submit"><?= cards_label('Verify Member') ?></button>
             </form>
 
             <div class="as-verify-security-banner" role="alert">
-                <strong>Security Notice:</strong> Registered mobile number alone is NOT sufficient proof of identity.
-                Always verify the <strong>Unique Membership ID</strong> and <strong>Member Photograph</strong> before approving any discount.
+                <strong><?= cards_label('Security Notice:') ?></strong> <?= cards_label('Registered mobile number alone is NOT sufficient proof of identity. Always verify the') ?> <strong><?= cards_label('Unique Membership ID') ?></strong> <?= cards_label('and') ?> <strong><?= cards_label('Member Photograph') ?></strong> <?= cards_label('before approving any discount.') ?>
             </div>
         </div>
 
@@ -254,8 +254,8 @@ require_once __DIR__ . '/../../includes/header.php';
             <div class="as-alert as-alert-error" role="alert">
                 <span class="as-alert-icon" aria-hidden="true">!</span>
                 <div class="as-alert-body">
-                    <strong><?php echo e($errorState['title']); ?></strong>
-                    <div><?php echo e($errorState['message']); ?></div>
+                    <strong><?php echo cards_label($errorState['title']); ?></strong>
+                    <div><?php echo cards_label($errorState['message']); ?></div>
                 </div>
             </div>
         <?php endif; ?>
@@ -272,16 +272,16 @@ require_once __DIR__ . '/../../includes/header.php';
             <div class="as-verify-result-card">
                 <div class="as-verify-result-head">
                     <div>
-                        <span class="as-verify-brand">AAPLA SARTHI &bull; MEMBERSHIP VERIFICATION</span>
-                        <h2><?php echo e($cardTypeLabel); ?></h2>
+                        <span class="as-verify-brand"><?= cards_label('AAPLA SARTHI • MEMBERSHIP VERIFICATION') ?></span>
+                        <h2><?php echo cards_label($cardTypeLabel); ?></h2>
                     </div>
                     <span class="as-badge <?php echo $statusBadgeClass; ?> as-verify-status-pill">
-                        <?php echo e($statusLabel); ?>
+                        <?php echo cards_label($statusLabel); ?>
                     </span>
                 </div>
 
                 <div class="as-verify-status-note as-verify-status-note--<?php echo e($statusKey); ?>">
-                    <?php echo e($statusDesc); ?>
+                    <?php echo cards_label($statusDesc); ?>
                 </div>
 
                 <div class="as-verify-profile">
@@ -297,59 +297,58 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-verify-meta">
                         <div class="as-verify-meta-item">
-                            <span>Member Name</span>
+                            <span><?= cards_label('Member Name') ?></span>
                             <strong><?php echo e((string) ($card['full_name'] ?? 'N/A')); ?></strong>
                         </div>
                         <div class="as-verify-meta-item">
-                            <span>Unique Membership ID</span>
+                            <span><?= cards_label('Unique Membership ID') ?></span>
                             <strong><?php echo e((string) ($card['card_number'] ?? 'N/A')); ?></strong>
-                            <small>Member Code: <?php echo e((string) ($card['member_code'] ?? 'N/A')); ?></small>
+                            <small><?= cards_label('Member Code:') ?> <?php echo e((string) ($card['member_code'] ?? 'N/A')); ?></small>
                         </div>
                         <div class="as-verify-meta-item">
-                            <span>Card Type</span>
-                            <strong><?php echo e($cardTypeLabel); ?></strong>
+                            <span><?= cards_label('Card Type') ?></span>
+                            <strong><?php echo cards_label($cardTypeLabel); ?></strong>
                         </div>
                         <div class="as-verify-meta-item">
-                            <span>Selected Package</span>
-                            <strong><?php echo e($packageName); ?></strong>
+                            <span><?= cards_label('Selected Package') ?></span>
+                            <strong><?php echo cards_label($packageName); ?></strong>
                         </div>
                         <div class="as-verify-meta-item">
-                            <span>Issue / Activation Date</span>
+                            <span><?= cards_label('Issue / Activation Date') ?></span>
                             <strong><?php echo e($issueDisplay); ?></strong>
                         </div>
                         <div class="as-verify-meta-item">
-                            <span>Validity / Expiry Date</span>
+                            <span><?= cards_label('Validity / Expiry Date') ?></span>
                             <strong><?php echo e($expiryDisplay); ?></strong>
                         </div>
                     </div>
                 </div>
 
                 <div class="as-verify-cats">
-                    <h3>Eligible Discount Categories (<?php echo e($packageName); ?>)</h3>
+                    <h3><?= cards_label('Eligible Discount Categories (') ?><?php echo cards_label($packageName); ?>)</h3>
                     <div class="as-verify-cat-pills">
                         <?php foreach ($categories as $cat): ?>
-                            <span class="as-badge as-badge-blue"><?php echo e((string) $cat); ?></span>
+                            <span class="as-badge as-badge-blue"><?php echo cards_label((string) $cat); ?></span>
                         <?php endforeach; ?>
                     </div>
                 </div>
 
                 <div class="as-verify-checklist">
-                    <h3>Partner Discount Approval Checklist</h3>
+                    <h3><?= cards_label('Partner Discount Approval Checklist') ?></h3>
                     <ol>
-                        <li>Membership status is <strong>Active</strong> (not Expired, Suspended, or Pending).</li>
-                        <li>Selected package (<strong><?php echo e($packageName); ?></strong>) includes your business category.</li>
-                        <li>Your business is an authorised and active Aapla Sarthi partner.</li>
-                        <li>The discount offer is approved and applicable to the billed service/item.</li>
+                        <li><?= cards_label('Membership status is') ?> <strong><?= cards_label('Active') ?></strong> <?= cards_label('(not Expired, Suspended, or Pending).') ?></li>
+                        <li><?= cards_label('Selected package (') ?><strong><?php echo cards_label($packageName); ?></strong><?= cards_label(') includes your business category.') ?></li>
+                        <li><?= cards_label('Your business is an authorised and active Aapla Sarthi partner.') ?></li>
+                        <li><?= cards_label('The discount offer is approved and applicable to the billed service/item.') ?></li>
                     </ol>
                 </div>
 
-                <div class="as-verify-not-ins">NOT AN INSURANCE CARD &bull; VALID AT STICKER PARTNER OUTLETS ONLY</div>
+                <div class="as-verify-not-ins"><?= cards_label('NOT AN INSURANCE CARD • VALID AT STICKER PARTNER OUTLETS ONLY') ?></div>
             </div>
         <?php endif; ?>
 
         <div class="as-verify-offline-note" role="note">
-            <strong>Offline Fallback Note:</strong> During internet or power outages, partners should verify
-            the member using the printed card and the latest printed <strong>Offline Member Register</strong>.
+            <strong><?= cards_label('Offline Fallback Note:') ?></strong> <?= cards_label('During internet or power outages, partners should verify the member using the printed card and the latest printed') ?> <strong><?= cards_label('Offline Member Register') ?></strong>.
         </div>
     </div>
 </section>

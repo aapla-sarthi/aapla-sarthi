@@ -46,7 +46,8 @@ try {
 }
 $basePath = '../../';
 $activeNav = 'cards';
-$pageTitle = $renew ? 'Renew card' : 'Complete payment';
+require_once __DIR__ . '/card_language.php';
+$pageTitle = cards_text($renew ? 'Renew card' : 'Complete payment');
 require __DIR__.'/../../../includes/header.php';
 ?>
 <style>
@@ -62,27 +63,27 @@ require __DIR__.'/../../../includes/header.php';
 <main class="card-summary">
     <h1 style="color:#173a8a"><?= e($pageTitle) ?></h1>
     <?php if ($error): ?>
-        <p role="alert"><?= e($error) ?></p>
+        <p role="alert"><?= cards_label($error) ?></p>
         <?php if ($post): ?><a href="<?= e($renew ? 'renew.php?card_id='.$id :
-            'payment.php?registration_id='.$reg.'&card_id='.$id) ?>">Review order</a><?php endif; ?>
+            'payment.php?registration_id='.$reg.'&card_id='.$id) ?>"><?= cards_label('Review order') ?></a><?php endif; ?>
     <?php else: ?>
-        <h2>Order summary</h2>
+        <h2><?= cards_label('Order summary') ?></h2>
         <dl>
-            <dt>Selected Plan</dt><dd><?= e((string) ($card['plan_name'] ?? ucfirst($card['card_type']) . ' Card')) ?></dd>
-            <dt>Card Number</dt><dd><?= e($card['card_number']) ?></dd>
-            <dt>Eligible Categories</dt><dd><?= e(implode(', ', (array) ($card['plan_categories'] ?? ['Authorised Partners']))) ?></dd>
-            <dt>Validity</dt><dd><?= (int) ($card['validity_days'] ?? 365) ?> Days (Unlimited Usage)</dd>
+            <dt><?= cards_label('Selected Plan') ?></dt><dd><?= cards_label((string) ($card['plan_name'] ?? ucfirst($card['card_type']) . ' Card')) ?></dd>
+            <dt><?= cards_label('Card Number') ?></dt><dd><?= e($card['card_number']) ?></dd>
+            <dt><?= cards_label('Eligible Categories') ?></dt><dd><?= e(implode(', ', array_map('cards_text', (array) ($card['plan_categories'] ?? ['Authorised Partners'])))) ?></dd>
+            <dt><?= cards_label('Validity') ?></dt><dd><?= (int) ($card['validity_days'] ?? 365) ?> <?= cards_label('Days (Unlimited Usage)') ?></dd>
             <?php if ($renew): ?>
-                <dt>Current Expiry</dt><dd><?= e(date('d M Y', strtotime($card['expiry_date']))) ?></dd>
+                <dt><?= cards_label('Current Expiry') ?></dt><dd><?= e(date('d M Y', strtotime($card['expiry_date']))) ?></dd>
             <?php endif; ?>
-            <dt>Final Payable Amount</dt><dd>₹<?= e($card['amount']) ?></dd>
+            <dt><?= cards_label('Final Payable Amount') ?></dt><dd>₹<?= e($card['amount']) ?></dd>
         </dl>
-        <p><?= $renew ? 'Your next 365-day validity starts the day after current expiry, or today if already expired.' :
-            'Your Aapla Suvidha membership activates immediately for 365 days upon server-side payment verification. Not an insurance card.' ?></p>
+        <p><?= cards_label($renew ? 'Your next 365-day validity starts the day after current expiry, or today if already expired.' :
+            'Your Aapla Suvidha membership activates immediately for 365 days upon server-side payment verification. Not an insurance card.') ?></p>
         <?php if (!$order): ?>
-            <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Preparing checkout…'">
+            <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='<?= cards_label('Preparing checkout…') ?>'">
                 <?= csrf_input() ?>
-                <button class="btn btn-primary">Continue to payment · ₹<?= e($card['amount']) ?></button>
+                <button class="btn btn-primary"><?= cards_label('Continue to payment · ₹') ?><?= e($card['amount']) ?></button>
             </form>
         <?php else: ?>
             <form method="POST" action="verify_payment.php" id="verification">
@@ -90,9 +91,9 @@ require __DIR__.'/../../../includes/header.php';
                 <?php foreach (['razorpay_payment_id','razorpay_order_id','razorpay_signature'] as $field): ?>
                     <input type="hidden" name="<?= e($field) ?>">
                 <?php endforeach; ?>
-                <button class="btn btn-primary" type="button" id="pay" disabled>Pay Now · ₹<?= e($card['amount']) ?></button>
+                <button class="btn btn-primary" type="button" id="pay" disabled><?= cards_label('Pay Now · ₹') ?><?= e($card['amount']) ?></button>
             </form>
-            <p id="notice" role="status">If checkout fails to load, refresh this page.</p>
+            <p id="notice" role="status"><?= cards_label('If checkout fails to load, refresh this page.') ?></p>
             <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
             <script>
             (() => {
@@ -100,9 +101,9 @@ require __DIR__.'/../../../includes/header.php';
                 const pay = document.getElementById('pay');
                 const notice = document.getElementById('notice');
                 if (!window.Razorpay) {
-                    notice.textContent = 'Could not load Razorpay. Check your connection and reload checkout.';
+                    notice.textContent = <?= json_encode(cards_text('Could not load Razorpay. Check your connection and reload checkout.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                     pay.disabled = false;
-                    pay.textContent = 'Reload checkout';
+                    pay.textContent = <?= json_encode(cards_text('Reload checkout'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                     pay.onclick = () => location.replace(location.href);
                     return;
                 }
@@ -111,7 +112,7 @@ require __DIR__.'/../../../includes/header.php';
                     theme: {color: '#173A8A'},
                     modal: {ondismiss() {
                         if (verifying) return;
-                        notice.textContent = 'Checkout closed. If debited, wait for confirmation before retrying.';
+                        notice.textContent = <?= json_encode(cards_text('Checkout closed. If debited, wait for confirmation before retrying.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                         pay.disabled = false;
                     }},
                     ...<?= json_encode(['key'=>$checkoutKey,'order_id'=>$order,'amount'=>$card['paise'],
@@ -119,7 +120,7 @@ require __DIR__.'/../../../includes/header.php';
                     handler(result) {
                         if (verifying) return;
                         verifying = true;
-                        notice.textContent = 'Verifying payment…';
+                        notice.textContent = <?= json_encode(cards_text('Verifying payment…'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                         for (const field of form.querySelectorAll('input[name^="razorpay_"]')) {
                             field.value = result[field.name];
                         }
@@ -130,33 +131,33 @@ require __DIR__.'/../../../includes/header.php';
                 try {
                     checkout = new window.Razorpay(options);
                 } catch {
-                    notice.textContent = 'Could not start Razorpay. Please reload checkout.';
+                    notice.textContent = <?= json_encode(cards_text('Could not start Razorpay. Please reload checkout.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                     pay.disabled = false;
-                    pay.textContent = 'Reload checkout';
+                    pay.textContent = <?= json_encode(cards_text('Reload checkout'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                     pay.onclick = () => location.replace(location.href);
                     return;
                 }
                 checkout.on('payment.failed', () => {
-                    notice.textContent = 'Payment failed. Retry only if no money was debited.';
+                    notice.textContent = <?= json_encode(cards_text('Payment failed. Retry only if no money was debited.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                 });
                 notice.textContent = '';
                 pay.disabled = false;
                 pay.onclick = () => {
                     if (pay.disabled || verifying) return;
                     pay.disabled = true;
-                    notice.textContent = 'Opening secure checkout…';
+                    notice.textContent = <?= json_encode(cards_text('Opening secure checkout…'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                     try {
                         checkout.open();
                         // A blocked automatic open can return silently.
                         setTimeout(() => {
                             if (!verifying && pay.disabled) {
-                                notice.textContent = 'If checkout did not open, select Pay Now.';
+                                notice.textContent = <?= json_encode(cards_text('If checkout did not open, select Pay Now.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                                 pay.disabled = false;
                             }
                         }, 4000);
                     }
                     catch {
-                        notice.textContent = 'Unable to open checkout. Please retry.';
+                        notice.textContent = <?= json_encode(cards_text('Unable to open checkout. Please retry.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                         pay.disabled = false;
                     }
                 };
