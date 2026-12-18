@@ -2403,3 +2403,132 @@
     font-size: 12px;
     border-radius: 6px;
 }
+
+/* ==========================================================================
+   Free Diagnostic Card (₹0) – Emerald Green & Teal Theme
+   ========================================================================== */
+.badge-diagnostic,
+.as-badge-diagnostic {
+    background: #ECFDF5;
+    color: #065F46;
+    border: 1px solid #6EE7B7;
+}
+
+.card-diagnostic,
+.as-tier-card--diagnostic {
+    background: linear-gradient(175deg, #ECFDF5 0%, #FFFFFF 48%);
+    border-color: #34D399;
+    border-top: 6px solid #059669;
+}
+
+.as-tier-card--diagnostic .as-tier-title {
+    color: #065F46;
+}
+
+.as-tier-card--diagnostic .btn-diagnostic {
+    background: linear-gradient(135deg, #059669 0%, #0D9488 100%);
+    color: #FFFFFF;
+    border-color: transparent;
+}
+
+.as-tier-card--diagnostic .btn-diagnostic:hover {
+    background: linear-gradient(135deg, #047857 0%, #0F766E 100%);
+}
+
+.as-diagnostic-note {
+    background: #F0FDFA;
+    border: 1px dashed #0D9488;
+    color: #115E59;
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    margin-bottom: 14px;
+}
+
+.as-tier-option.is-diagnostic {
+    border-color: #A7F3D0;
+    background: #F0FDF9;
+}
+
+.as-tier-selector--5 .as-tier-option.is-diagnostic {
+    grid-column: 1 / -1;
+}
+
+.as-tier-group-heading {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding-top: 12px;
+    border-top: 1px dashed #A7F3D0;
+}
+
+.as-tier-group-heading h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: #065F46;
+}
+
+.as-basic-facility-section {
+    margin-top: 28px;
+}
+
+.as-basic-facility-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.as-basic-facility-header h3 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    color: #065F46;
+}
+
+.as-tier-option.is-diagnostic:hover {
+    border-color: #059669;
+}
+
+.as-tier-option.is-diagnostic.is-selected {
+    border-color: #059669;
+    background: #ECFDF5;
+    box-shadow: 0 6px 18px rgba(5, 150, 105, 0.16);
+}
+
+.as-tier-option.is-diagnostic .as-tier-option-name {
+    color: #065F46;
+}
+
+.as-tier-option.is-diagnostic .as-tier-option-price {
+    color: #0D9488;
+}
+
+.as-fee-summary.is-diagnostic {
+    background: linear-gradient(135deg, #ECFDF5 0%, #F0FDFA 100%);
+    border-color: #34D399;
+}
+
+.as-fee-summary.is-diagnostic .as-fee-summary-total {
+    color: #065F46;
+}
+
+.as-card-item--diagnostic {
+    border-color: #34D399;
+}
+
+.as-virtual-card--diagnostic {
+    background: linear-gradient(135deg, #064E3B 0%, #059669 55%, #0D9488 100%);
+    border: 1px solid rgba(167, 243, 208, 0.45);
+}
+
+.as-virtual-card--diagnostic .as-vc-brand {
+    color: #A7F3D0;
+}
+

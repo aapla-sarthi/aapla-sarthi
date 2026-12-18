@@ -232,7 +232,7 @@ CREATE TABLE IF NOT EXISTS member_registrations (
   vendor_id BIGINT UNSIGNED NULL,
   distributor_id BIGINT UNSIGNED NULL,
   registration_type ENUM('self','vendor','health_awareness') NOT NULL,
-  card_type ENUM('none','health','gold') NOT NULL,
+  card_type ENUM('none','health','gold','diagnostic') NOT NULL,
   status ENUM('pending','successful','failed','cancelled','refunded') NOT NULL DEFAULT 'pending',
   amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   registration_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -255,7 +255,7 @@ CREATE TABLE IF NOT EXISTS member_cards (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   registration_id BIGINT UNSIGNED NOT NULL UNIQUE,
   member_id BIGINT UNSIGNED NOT NULL,
-  card_type ENUM('health','gold') NOT NULL,
+  card_type ENUM('health','gold','diagnostic') NOT NULL,
   card_number VARCHAR(40) NOT NULL UNIQUE,
   verification_token VARCHAR(128) NOT NULL UNIQUE,
   qr_code_path VARCHAR(500) NULL,
@@ -276,6 +276,8 @@ CREATE TABLE IF NOT EXISTS member_cards (
     (card_type = 'health' AND card_number LIKE 'H%')
     OR
     (card_type = 'gold' AND card_number LIKE 'G%')
+    OR
+    (card_type = 'diagnostic' AND card_number LIKE 'D%')
   ),
   CONSTRAINT fk_member_cards_registration FOREIGN KEY (registration_id) REFERENCES member_registrations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_member_cards_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE
