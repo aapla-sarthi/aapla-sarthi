@@ -18,6 +18,18 @@ $old               = cards_take_old_input();
 $diagnosticSuccess = $_SESSION['cards_diagnostic_success'] ?? null;
 unset($_SESSION['cards_diagnostic_success']);
 
+$refFromQuery = strtoupper(trim((string) ($_GET['ref'] ?? '')));
+if ($refFromQuery !== '') {
+    $_SESSION['referral_vendor_code'] = $refFromQuery;
+}
+$prefilledVendorCode = strtoupper(trim((string) ($_GET['ref'] ?? $_SESSION['referral_vendor_code'] ?? '')));
+$vendorCodeValue     = strtoupper(trim((string) ($old['vendor_code'] ?? '')));
+if ($vendorCodeValue === '' && $prefilledVendorCode !== '') {
+    $vendorCodeValue = $prefilledVendorCode;
+}
+$regModeOld      = strtolower(trim((string) ($old['registration_mode'] ?? '')));
+$isVendorRegMode = ($vendorCodeValue !== '') || ($regModeOld === 'vendor');
+
 $pdo = null;
 try {
     $pdo = get_db_connection();
@@ -267,6 +279,9 @@ require_once __DIR__ . '/../../includes/header.php';
                             <div id="feeTotalLabel" style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;"><?php echo cards_label($isDiagnosticSelected ? 'Card Registration Fee (Free)' : 'Final Payable Amount'); ?></div>
                             <div class="as-fee-summary-total" id="feeTotal"><?php echo $isDiagnosticSelected ? cards_label('₹0 (Free)') : ('&#8377;' . e($activePrice)); ?></div>
                         </div>
+                        <p style="flex-basis:100%;font-size:12px;line-height:1.45;color:#5A6478;margin:4px 0 2px;">
+                            <?= cards_label('discount_tieup_disclaimer') ?>
+                        </p>
                     </div>
                 </div>
 
@@ -322,10 +337,27 @@ require_once __DIR__ . '/../../includes/header.php';
                                    value="<?php echo e((string) ($old['email'] ?? $loggedInEmail)); ?>">
                         </div>
                         <div class="as-field" style="margin-bottom:0;">
-                            <label class="as-label" for="vendor_code"><?= cards_label('Authorised Vendor Code (Optional)') ?></label>
+                            <label class="as-label"><?= cards_label('Registration Mode') ?></label>
+                            <div class="as-pills" role="radiogroup" aria-label="<?= cards_label('Registration Mode') ?>">
+                                <label class="as-pill">
+                                    <input type="radio" name="registration_mode" value="self" <?php echo !$isVendorRegMode ? 'checked' : ''; ?>>
+                                    <?= cards_label('Self Registration (No Vendor Code)') ?>
+                                </label>
+                                <label class="as-pill">
+                                    <input type="radio" name="registration_mode" value="vendor" <?php echo $isVendorRegMode ? 'checked' : ''; ?>>
+                                    <?= cards_label('Registration through an Authorised Vendor Code') ?>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="vendorCodeWrap" class="as-subbox <?php echo $isVendorRegMode ? '' : 'as-hidden'; ?>" style="margin-top:14px;margin-bottom:0;">
+                        <div class="as-field" style="margin-bottom:0;">
+                            <label class="as-label" for="vendor_code"><?= cards_label('Authorised Vendor Code') ?></label>
                             <input class="as-input" id="vendor_code" name="vendor_code" type="text" maxlength="30"
                                    placeholder="<?= cards_label('e.g. VEN0001') ?>" style="text-transform:uppercase;"
-                                   value="<?php echo e((string) ($old['vendor_code'] ?? '')); ?>">
+                                   value="<?php echo e($vendorCodeValue); ?>">
+                            <p class="as-hint" style="margin:6px 0 0;"><?= cards_label('Enter the Authorised Vendor Code to link your registration to the referring vendor.') ?></p>
                         </div>
                     </div>
                 </div>
@@ -500,6 +532,38 @@ document.addEventListener('DOMContentLoaded', function () {
         r.addEventListener('change', syncDiagnosticSummary);
     });
     syncDiagnosticSummary();
+
+    var modeRadios = document.querySelectorAll('input[name="registration_mode"]');
+    var vendorWrap = document.getElementById('vendorCodeWrap');
+    var vendorInput = document.getElementById('vendor_code');
+
+    function syncVendorMode(clearIfSelf) {
+        var selectedMode = document.querySelector('input[name="registration_mode"]:checked');
+        var hasCode = Boolean(vendorInput && vendorInput.value.trim() !== '');
+        if (clearIfSelf && selectedMode && selectedMode.value === 'self') {
+            if (vendorInput) {
+                vendorInput.value = '';
+            }
+            hasCode = false;
+        } else if (hasCode && (!selectedMode || selectedMode.value !== 'vendor')) {
+            var vendorRadio = document.querySelector('input[name="registration_mode"][value="vendor"]');
+            if (vendorRadio) {
+                vendorRadio.checked = true;
+                selectedMode = vendorRadio;
+            }
+        }
+        var isVendorMode = Boolean(selectedMode && selectedMode.value === 'vendor') || hasCode;
+        if (vendorWrap) {
+            vendorWrap.classList.toggle('as-hidden', !isVendorMode);
+        }
+    }
+
+    modeRadios.forEach(function (r) {
+        r.addEventListener('change', function () {
+            syncVendorMode(true);
+        });
+    });
+    syncVendorMode(false);
 });
 </script>
 <?php

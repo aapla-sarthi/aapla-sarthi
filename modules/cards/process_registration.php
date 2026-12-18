@@ -54,8 +54,12 @@ $dob             = $cleanText($_POST['date_of_birth'] ?? '');
 $gender          = strtolower($cleanText($_POST['gender'] ?? ''));
 $mobile          = preg_replace('/\D+/', '', $cleanText($_POST['mobile'] ?? '')) ?? '';
 $alternateMobile = preg_replace('/\D+/', '', $cleanText($_POST['alternate_mobile'] ?? '')) ?? '';
-$email           = $cleanText($_POST['email'] ?? '');
-$vendorCode      = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
+$email            = $cleanText($_POST['email'] ?? '');
+$registrationMode = strtolower($cleanText($_POST['registration_mode'] ?? ''));
+$vendorCode       = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
+if ($registrationMode === 'self') {
+    $vendorCode = '';
+}
 $address         = $cleanText($_POST['address'] ?? '');
 $landmark        = $cleanText($_POST['landmark'] ?? '');
 $district        = $cleanText($_POST['district'] ?? '');
@@ -75,8 +79,9 @@ $oldInput = [
     'gender'           => $gender,
     'mobile'           => $mobile,
     'alternate_mobile' => $alternateMobile,
-    'email'            => $email,
-    'vendor_code'      => $vendorCode,
+    'email'             => $email,
+    'registration_mode' => $registrationMode,
+    'vendor_code'       => $vendorCode,
     'address'          => $address,
     'landmark'         => $landmark,
     'district'         => $district,
@@ -142,6 +147,10 @@ if (!$isLoggedInMember) {
     }
 }
 
+if ($registrationMode === 'vendor' && $vendorCode === '') {
+    $errors[] = 'Please enter a valid Authorised Vendor Code or select Self Registration.';
+}
+
 if (!$termsAccepted) {
     $errors[] = 'You must accept the Terms & Conditions to continue.';
 }
@@ -204,7 +213,7 @@ if ($vendorCode !== '') {
     $vStmt = $pdo->prepare(
         'SELECT id, distributor_id, approval_status, activation_status
          FROM vendors
-         WHERE vendor_code = :vendor_code
+         WHERE UPPER(vendor_code) = :vendor_code
          LIMIT 1'
     );
     $vStmt->execute([':vendor_code' => $vendorCode]);
@@ -265,6 +274,8 @@ try {
     $pdo->beginTransaction();
 
     // 1. Resolve or create user account + 'member' role.
+    unset($_SESSION['referral_vendor_code']);
+
     if ($isLoggedInMember) {
         $userId = (int) current_user_id();
     } else {
@@ -318,6 +329,10 @@ try {
 
     if ($existingMemberId !== false) {
         $memberId = (int) $existingMemberId;
+        if ($vendorId !== null) {
+            $pdo->prepare('UPDATE members SET vendor_id = :vid WHERE id = :mid AND vendor_id IS NULL')
+                ->execute([':vid' => $vendorId, ':mid' => $memberId]);
+        }
 
         $dupCardStmt = $pdo->prepare(
             'SELECT id FROM member_cards WHERE member_id = :member_id AND card_type = :card_type LIMIT 1'
@@ -530,6 +545,8 @@ if ($isDiagnostic) {
         ? date('d M Y', strtotime((string) $diagRow['expiry_date']))
         : date('d M Y', strtotime('+30 days +6 months'));
     $memberCodeDisplay = (string) ($diagRow['member_code'] ?? '');
+
+    unset($_SESSION['referral_vendor_code']);
 
     if ($isLoggedInMember) {
         cards_set_flash(

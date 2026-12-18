@@ -7,6 +7,16 @@ require_once dirname(__DIR__, 3) . '/includes/i18n.php';
 function cards_text(string $text): string
 {
     $language = as_lang();
+    static $keyedTranslations = [
+        'discount_tieup_disclaimer' => [
+            'en' => 'Discounts will be provided as and when tie-ups are established, in accordance with the Terms & Conditions mutually agreed upon by the Service Provider and Aapla Sarthi.',
+            'mr' => 'सेवा प्रदाता आणि आपला सारथी यांच्यात परस्पर संमतीने ठरवलेल्या अटी व शर्तींनुसार, टाय-अप (सहकार्य करार) प्रस्थापित होतील त्याप्रमाणे सवलती दिल्या जातील.',
+            'hi' => 'सेवा प्रदाता और आपला सारथी के बीच आपसी सहमति से तय किए गए नियमों और शर्तों के अनुसार, जैसे-जैसे टाई-अप (सहयोग अनुबंध) स्थापित होंगे, वैसे-वैसे छूट प्रदान की जाएगी।',
+        ],
+    ];
+    if (isset($keyedTranslations[$text])) {
+        return $keyedTranslations[$text][$language] ?? $keyedTranslations[$text]['en'];
+    }
     if ($language === 'en') {
         return $text;
     }
@@ -136,6 +146,12 @@ function cards_text(string $text): string
         'Alternate Mobile Number' => ['पर्यायी मोबाईल क्रमांक', 'वैकल्पिक मोबाइल नंबर'],
         'Email Address' => ['ईमेल पत्ता', 'ईमेल पता'],
         'Authorised Vendor Code (Optional)' => ['अधिकृत विक्रेत्याचा कोड (ऐच्छिक)', 'अधिकृत विक्रेता का कोड (वैकल्पिक)'],
+        'Registration Mode' => ['नोंदणीचा प्रकार', 'पंजीकरण का प्रकार'],
+        'Self Registration (No Vendor Code)' => ['स्वतःची नोंदणी (विक्रेता कोडशिवाय)', 'स्वयं पंजीकरण (बिना विक्रेता कोड)'],
+        'Registration through an Authorised Vendor Code' => ['अधिकृत विक्रेता कोडद्वारे नोंदणी', 'अधिकृत विक्रेता कोड के माध्यम से पंजीकरण'],
+        'Authorised Vendor Code' => ['अधिकृत विक्रेता कोड', 'अधिकृत विक्रेता कोड'],
+        'Enter the Authorised Vendor Code to link your registration to the referring vendor.' => ['संदर्भ देणाऱ्या विक्रेत्याशी नोंदणी जोडण्यासाठी अधिकृत विक्रेता कोड टाका.', 'संदर्भ देने वाले विक्रेता से पंजीकरण जोड़ने के लिए अधिकृत विक्रेता कोड दर्ज करें।'],
+        'Discounts will be provided as and when tie-ups are established, in accordance with the Terms & Conditions mutually agreed upon by the Service Provider and Aapla Sarthi.' => ['सेवा प्रदाता आणि आपला सारथी यांच्यात परस्पर संमतीने ठरवलेल्या अटी व शर्तींनुसार, टाय-अप (सहकार्य करार) प्रस्थापित होतील त्याप्रमाणे सवलती दिल्या जातील.', 'सेवा प्रदाता और आपला सारथी के बीच आपसी सहमति से तय किए गए नियमों और शर्तों के अनुसार, जैसे-जैसे टाई-अप (सहयोग अनुबंध) स्थापित होंगे, वैसे-वैसे छूट प्रदान की जाएगी।'],
         'Address & ID Photograph' => ['पत्ता व ओळखपत्रासाठी छायाचित्र', 'पता और पहचान पत्र के लिए फोटो'],
         'Full Address' => ['पूर्ण पत्ता', 'पूरा पता'],
         'Landmark' => ['जवळची खूण', 'पास का प्रमुख स्थान'],
@@ -540,6 +556,7 @@ function cards_text(string $text): string
         'Photograph must be a JPEG, PNG, or WebP image.' => ['फोटो JPEG, PNG किंवा WebP स्वरूपात असावा.', 'फ़ोटो JPEG, PNG या WebP प्रारूप में होनी चाहिए।'],
         'Please fix the highlighted errors and try again.' => ['दर्शविलेल्या चुका दुरुस्त करून पुन्हा प्रयत्न करा.', 'दिखाई गई त्रुटियाँ सुधारकर फिर प्रयास करें।'],
         'The entered Vendor Code is invalid or not currently active.' => ['विक्रेता कोड अवैध किंवा निष्क्रिय आहे.', 'विक्रेता कोड अमान्य या निष्क्रिय है।'],
+        'Please enter a valid Authorised Vendor Code or select Self Registration.' => ['कृपया वैध अधिकृत विक्रेता कोड टाका किंवा स्वतःची नोंदणी निवडा.', 'कृपया एक वैध अधिकृत विक्रेता कोड दर्ज करें या स्वयं पंजीकरण चुनें।'],
         'Unable to save your photograph right now. Please try again.' => ['फोटो जतन करता आला नाही. पुन्हा प्रयत्न करा.', 'फ़ोटो सहेजी नहीं जा सकी। फिर प्रयास करें।'],
         'Failed to store uploaded photograph. Please try again.' => ['अपलोड केलेला फोटो जतन झाला नाही. पुन्हा प्रयत्न करा.', 'अपलोड की गई फ़ोटो सहेजी नहीं जा सकी। फिर प्रयास करें।'],
         'An account with this email or mobile already exists. Please log in first to apply.' => ['या ईमेल किंवा मोबाईल क्रमांकाचे खाते आधीच आहे. अर्ज करण्यासाठी लॉग इन करा.', 'इस ईमेल या मोबाइल नंबर से खाता पहले से है। आवेदन के लिए लॉग इन करें।'],

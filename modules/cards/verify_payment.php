@@ -45,7 +45,22 @@ try {
     $settlement = cards_settle($db, $remote, $order, $transaction);
     $alreadyProcessed = ($settlement['status'] ?? '') === 'already_processed';
 
-    unset($_SESSION['cards_checkout'], $_SESSION['cards_checkout_plan'], $_SESSION['cards_selected_plan']);
+    $registrationId = (int) ($settlement['registration_id'] ?? 0);
+    $paymentId      = (int) ($settlement['payment_id'] ?? 0);
+    if ($registrationId > 0 && empty($settlement['renew']) && is_file(__DIR__ . '/../vendors/commission_helper.php')) {
+        require_once __DIR__ . '/../vendors/commission_helper.php';
+        $commResult = record_vendor_registration_commission($db, $registrationId);
+        if (!empty($commResult['success']) && $paymentId > 0) {
+            // Avoid double-counting when cards_register_paid already inserted a payment-sourced vendor row.
+            $delDup = $db->prepare(
+                "DELETE FROM commission_ledger
+                 WHERE recipient_type = 'vendor' AND source_type = 'payment' AND source_payment_id = ?"
+            );
+            $delDup->execute([$paymentId]);
+        }
+    }
+
+    unset($_SESSION['cards_checkout'], $_SESSION['cards_checkout_plan'], $_SESSION['cards_selected_plan'], $_SESSION['referral_vendor_code']);
 
     if (current_user_role() === 'member') {
         $msg = $alreadyProcessed

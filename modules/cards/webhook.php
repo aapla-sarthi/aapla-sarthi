@@ -77,6 +77,20 @@ try {
         $remote = cards_api('payments/' . $paymentId);
         $settlement = cards_settle($db, $remote, $orderId, $paymentId);
 
+        $registrationId = (int) ($settlement['registration_id'] ?? 0);
+        $settledPayId   = (int) ($settlement['payment_id'] ?? 0);
+        if ($registrationId > 0 && empty($settlement['renew']) && is_file(__DIR__ . '/../vendors/commission_helper.php')) {
+            require_once __DIR__ . '/../vendors/commission_helper.php';
+            $commResult = record_vendor_registration_commission($db, $registrationId);
+            if (!empty($commResult['success']) && $settledPayId > 0) {
+                $delDup = $db->prepare(
+                    "DELETE FROM commission_ledger
+                     WHERE recipient_type = 'vendor' AND source_type = 'payment' AND source_payment_id = ?"
+                );
+                $delDup->execute([$settledPayId]);
+            }
+        }
+
         http_response_code(200);
         echo json_encode([
             'status' => $settlement['status'],

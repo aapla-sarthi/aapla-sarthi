@@ -16,6 +16,10 @@ require_once __DIR__ . '/includes/plans.php';
 
 $requestedCard = strtolower(trim((string) ($_GET['card'] ?? '')));
 $requestedPlan = strtolower(trim((string) ($_GET['plan'] ?? '')));
+$refVendorCode = strtoupper(trim((string) ($_GET['ref'] ?? '')));
+if ($refVendorCode !== '') {
+    $_SESSION['referral_vendor_code'] = $refVendorCode;
+}
 
 // Route ?card=free to the Free Health Awareness Registration view.
 if ($requestedCard === 'free') {
@@ -248,6 +252,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             </div>
                             <h3 class="as-tier-title"><?php echo cards_label((string) $plan['name']); ?></h3>
                             <div class="as-tier-price">&#8377;<?php echo e($priceFormatted); ?> <small><?= cards_label('/ 365 days') ?></small></div>
+                            <p style="font-size:12px;line-height:1.45;color:#5A6478;margin:6px 0 12px;"><?= cards_label('discount_tieup_disclaimer') ?></p>
                             <p class="as-tier-desc"><?php echo cards_label((string) $plan['description']); ?></p>
                             <div class="as-tier-cats-label"><?= cards_label('Eligible Categories:') ?></div>
                             <ul class="as-feature-list">
@@ -275,6 +280,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                     <h3 class="as-tier-title"><?= cards_label('10% Discount Card In Home Diagnosis') ?></h3>
                     <div class="as-tier-price">&#8377;0 <small><?= cards_label('Card Fee • 6 Months') ?></small></div>
+                    <p style="font-size:12px;line-height:1.45;color:#5A6478;margin:6px 0 12px;"><?= cards_label('discount_tieup_disclaimer') ?></p>
                     <p class="as-tier-desc">
                         <?= cards_label('Card registration fee is') ?> <strong><?= cards_label('₹0 (Free)') ?></strong> <?= cards_label('— get a') ?> <strong><?= cards_label('10% discount on home diagnosis') ?></strong> <?= cards_label('at authorised partner diagnostic labs & centres. (Diagnostic test charges apply after the 10% discount.)') ?>
                     </p>
