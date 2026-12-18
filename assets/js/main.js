@@ -107,4 +107,15 @@ document.addEventListener('DOMContentLoaded', function () {
         apply();
         if (mq.addEventListener) { mq.addEventListener('change', apply); }
     }
+
+    // 4. PWA Service Worker registration (relative root derived from main.js URL)
+    if ('serviceWorker' in navigator) {
+        var mainScript = document.querySelector('script[src*="assets/js/main.js"]');
+        if (mainScript && mainScript.src) {
+            var baseUrl = mainScript.src.replace(/assets\/js\/main\.js(?:\?.*)?$/, '');
+            navigator.serviceWorker.register(baseUrl + 'sw.js', { scope: baseUrl }).catch(function () {
+                // Silent fallback if unsupported or served on non-HTTPS origin
+            });
+        }
+    }
 });

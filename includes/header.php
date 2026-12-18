@@ -65,6 +65,23 @@ if ($headerUserRole === 'admin') {
 $headerDashboardPath = ($headerDashboardFile !== null && is_file(__DIR__ . '/../' . $headerDashboardFile))
     ? $basePath . $headerDashboardFile
     : null;
+$headerDashboardLabel = $headerUserRole === 'admin' ? t('admin_dashboard') : t('my_dashboard');
+
+$headerUnreadNotifications = 0;
+if ($headerCentralLogin && is_file(__DIR__ . '/../modules/notifications/index.php')) {
+    try {
+        if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection')) {
+            $headerUid = (int) current_user_id();
+            if ($headerUid > 0) {
+                $nStmt = get_db_connection()->prepare('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0');
+                $nStmt->execute([$headerUid]);
+                $headerUnreadNotifications = (int) $nStmt->fetchColumn();
+            }
+        }
+    } catch (Throwable $ignored) {
+        $headerUnreadNotifications = 0;
+    }
+}
 
 $pageTitle = isset($pageTitle) ? (string) $pageTitle : (isset($title) ? (string) $title : t('brand'));
 $activeNav = isset($activeNav) ? (string) $activeNav : '';
@@ -131,6 +148,10 @@ $navItems = [
     <title><?php echo as_e(stripos($pageTitle, 'Aapla Sarthi') !== false ? $pageTitle : $pageTitle . ' | ' . t('brand')); ?></title>
     <meta name="description" content="<?php echo as_e(t('tagline_1') . ' – ' . t('tagline_2')); ?>">
     <meta name="theme-color" content="#173A8A">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="manifest" href="<?php echo as_e($basePath); ?>manifest.webmanifest">
+    <link rel="apple-touch-icon" href="<?php echo as_e($basePath); ?>assets/images/icons/icon-192.png">
     <link rel="icon" type="image/png" href="<?php echo as_e($basePath); ?>assets/images/favicon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -181,8 +202,13 @@ $navItems = [
 
                 <div class="auth-actions">
                     <?php if ($headerIsLoggedIn): ?>
+                        <?php if ($headerCentralLogin && is_file(__DIR__ . '/../modules/notifications/index.php')): ?>
+                            <a href="<?php echo as_e($basePath); ?>modules/notifications/index.php" class="btn btn-outline header-notif-btn" aria-label="<?php echo as_e(t('notifications')); ?>">
+                                <?php echo as_e(t('notifications')); ?><?php if ($headerUnreadNotifications > 0): ?> (<?php echo (int) $headerUnreadNotifications; ?>)<?php endif; ?>
+                            </a>
+                        <?php endif; ?>
                         <?php if ($headerDashboardPath !== null): ?>
-                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn"><?php echo as_e(t('my_dashboard')); ?></a>
+                            <a href="<?php echo as_e($headerDashboardPath); ?>" class="btn btn-primary header-dashboard-btn"><?php echo as_e($headerDashboardLabel); ?></a>
                         <?php endif; ?>
                         <form method="post" action="<?php echo as_e($headerLogoutPath); ?>" class="header-logout-form">
                             <?php echo csrf_input(); ?>
