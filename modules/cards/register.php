@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/plans.php';
+require_once dirname(__DIR__, 2) . '/includes/referral/ReferralTracker.php';
 
 $flashes = cards_take_flashes();
 $old     = cards_take_old_input();
@@ -20,6 +21,11 @@ try {
     $pdo = get_db_connection();
 } catch (Throwable $e) {
     $pdo = null;
+}
+
+$capturedRef = \AaplaSarthi\Referral\ReferralTracker::captureFromRequest($pdo, $_GET);
+if (empty($old['vendor_code']) && $capturedRef !== null) {
+    $old['vendor_code'] = $capturedRef['code'];
 }
 
 $plans = cards_get_plans($pdo);

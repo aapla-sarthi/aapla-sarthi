@@ -64,15 +64,16 @@ $footerGroups = [
         ['Request New Tie-up', 'tie_up'],
     ],
     'User Login & Dashboards' => [
-        ['Member Login', 'login'], ['Authorised Vendor Login', 'vendor_login'],
-        ['Distributor Login', 'login'], ['Authorised Service Provider Login', 'login'],
+        ['Member Login', 'member_login'], ['Authorised Vendor Login', 'vendor_login'],
+        ['Distributor Login', 'dist_login'], ['Authorised Service Provider Login', 'asp_login'],
+        ['Admin Login', 'login'],
     ],
     'Help & Customer Support' => [
         ['Frequently Asked Questions (FAQs)', 'help'], ['Help & Tutorials', 'help'],
         ['How to Register', 'help'], ['How to Download Digital Card', 'help'],
         ['How to Use Health Card', 'help'], ['How to Use Gold Card', 'help'],
         ['How to Find Service Providers', 'help'], ['How to Enter Discount Details', 'help'],
-        ['Contact Support', 'contact'],
+        ['Contact Support', 'support'],
     ],
     'Legal Information' => [
         ['Terms & Conditions', 'help'], ['Privacy Policy', 'help'],

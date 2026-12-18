@@ -80,7 +80,7 @@ Then go to GitHub and open a **Pull Request (PR)** from your branch (`team-x`) i
 * **Team B (Health Card, Gold Card & Free Health Awareness):** `modules/cards/`
 * **Team C (Authorised Service Provider – ASP Module):** `modules/asp/`
 * **Team D (Discount Management System):** `modules/discounts/`
-* **Team E (Distributor Module – 30% Vendor / 10% Member):** `modules/distributors/`
+* **Team E (Distributor Module – 10% Commission):** `modules/distributors/`
 * **Team F (Authorised Vendor Module – 20% Member):** `modules/vendors/`
 * **Team G (Admin Dashboard, Database, Auth, Integration, PWA):** `modules/admin/`, `database/`, `config/`
 
@@ -100,7 +100,7 @@ Can be changed according to planned schema by Team G's database lead :
 | `discounts` | Team D | Member & ASP discount entries, bill amount, discount %, payable amount, history. |
 | `distributors` | Team E | Distributor applications, approvals, unique Distributor IDs. |
 | `vendors` | Team F | Authorised Vendor applications, approvals, unique Vendor IDs. |
-| `commissions`, `commission_ledger`, `commission_payouts` | Team E / F / G | 20% Vendor and 30%/10% Distributor commission records, payouts, and statuses. |
+| `commissions`, `commission_ledger`, `commission_payouts` | Team E / F / G | 20% Vendor and 10% Distributor commission records, payouts, and statuses. |
 | `advertisements`, `advertisement_locations`, `social_links` | Team A / G | Central sliding ad manager, multi-page placement rules, external social links. |
 | `website_settings`, `languages`, `translations` | Team G / A | Global site config, SMTP/gateway settings, English/Marathi/Hindi content. |
 | `notifications`, `email_logs`, `admin_activity_logs`, `system_logs`, `database_backup_logs` | Team G | Audit trails, SMTP email delivery logs, error monitoring, and DB backup history. |

@@ -185,32 +185,36 @@ if ($districtCode === '') {
 
 $pdo = get_db_connection();
 
-// Verify optional vendor_code exists and is approved + active.
+require_once dirname(__DIR__, 2) . '/includes/referral/ReferralTracker.php';
+
+// Verify optional vendor/distributor referral code or session referral attribution.
 $vendorId      = null;
 $distributorId = null;
 
 if ($vendorCode !== '') {
-    $vStmt = $pdo->prepare(
-        'SELECT id, distributor_id, approval_status, activation_status
-         FROM vendors
-         WHERE vendor_code = :vendor_code
-         LIMIT 1'
-    );
-    $vStmt->execute([':vendor_code' => $vendorCode]);
-    $vendorRow = $vStmt->fetch();
-
-    if (
-        !$vendorRow
-        || $vendorRow['approval_status'] !== 'approved'
-        || $vendorRow['activation_status'] !== 'active'
-    ) {
+    $resolved = \AaplaSarthi\Referral\ReferralTracker::resolveCode($pdo, $vendorCode);
+    if ($resolved === null) {
         cards_set_old_input($oldInput);
-        cards_set_flash('error', 'The entered Vendor Code is invalid or not currently active.');
+        cards_set_flash('error', 'The entered Referral / Vendor Code is invalid or not currently active.');
         cards_redirect('register.php?plan=' . urlencode($planKey));
     }
-
-    $vendorId      = (int) $vendorRow['id'];
-    $distributorId = $vendorRow['distributor_id'] !== null ? (int) $vendorRow['distributor_id'] : null;
+    if ($resolved['type'] === 'vendor') {
+        $vendorId = $resolved['id'];
+    } else {
+        $distributorId = $resolved['id'];
+    }
+} else {
+    $sessionRef = \AaplaSarthi\Referral\ReferralTracker::current();
+    if ($sessionRef !== null) {
+        $verified = \AaplaSarthi\Referral\ReferralTracker::resolveCode($pdo, $sessionRef['code']);
+        if ($verified !== null) {
+            if ($verified['type'] === 'vendor') {
+                $vendorId = $verified['id'];
+            } else {
+                $distributorId = $verified['id'];
+            }
+        }
+    }
 }
 
 // Save uploaded photograph securely to assets/uploads/members/

@@ -101,18 +101,25 @@ $asLinks = [
     'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
     'providers'   => $basePath . 'modules/asp/index.php',
     'asp_apply'   => $basePath . 'modules/asp/index.php#apply',
-    'vendor_reg'  => $basePath . 'modules/vendors/register.php',
-    'dist_reg'    => $basePath . 'modules/distributors/index.php',
-    'partner'     => $basePath . 'modules/home/index.php#partner',
-    'help'        => $basePath . 'modules/home/index.php#help',
-    'contact'     => $basePath . 'modules/home/index.php#contact',
+    'vendor_reg'   => $basePath . 'modules/vendors/register.php',
+    'dist_reg'     => $basePath . 'modules/distributors/register.php',
+    'dist_dash'    => $basePath . 'modules/distributors/index.php',
+    'partner'      => $basePath . 'modules/home/index.php#partner',
+    'help'         => $basePath . 'modules/home/index.php#help',
+    'support'      => $basePath . 'modules/support/index.php',
+    'contact'      => $basePath . 'modules/home/index.php#contact',
     /*
      * Request New Tie-up: points to the public tie-up request form page.
      */
     'tie_up'       => $basePath . 'modules/home/tie_up.php',
     'login'        => $basePath . 'modules/admin/login.php',
+    'member_login' => $basePath . 'modules/cards/login.php',
     'vendor_login' => $basePath . 'modules/vendors/login.php',
-    'register'    => $basePath . 'modules/home/index.php#cards',
+    'dist_login'   => $basePath . 'modules/distributors/login.php',
+    'asp_login'    => is_file(__DIR__ . '/../modules/asp/login.php')
+        ? $basePath . 'modules/asp/login.php'
+        : $basePath . 'modules/asp/admin/login.php',
+    'register'     => $basePath . 'modules/home/index.php#cards',
 ];
 
 /*

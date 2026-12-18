@@ -750,13 +750,6 @@ function dist_eligible_payment_sql_conditions(SchemaAdapter $schema, string $pay
     if ($mrAlias !== null && $schema->hasColumn('member_registrations', 'registration_type')) {
         $conds[] = "LOWER(COALESCE({$mrAlias}.registration_type, 'self')) <> 'renewal'";
     }
-    if (
-        $schema->hasTable('card_renewals')
-        && $schema->hasColumn('card_renewals', 'registration_id')
-        && $schema->hasColumn('payments', 'registration_id')
-    ) {
-        $conds[] = "NOT EXISTS (SELECT 1 FROM card_renewals cr WHERE cr.registration_id = {$payAlias}.registration_id)";
-    }
 
     return $conds;
 }
@@ -1348,14 +1341,6 @@ function dist_admin_record_commission_for_payment(
                 ) {
                     $payment['is_renewal'] = 1;
                 }
-            }
-        }
-
-        if ($regId !== null && $schema->hasTable('card_renewals') && $schema->hasColumn('card_renewals', 'registration_id')) {
-            $renStmt = $pdo->prepare('SELECT id FROM card_renewals WHERE registration_id = ? LIMIT 1');
-            $renStmt->execute([$regId]);
-            if ($renStmt->fetch()) {
-                $payment['is_renewal'] = 1;
             }
         }
 

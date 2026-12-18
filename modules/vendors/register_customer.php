@@ -672,6 +672,10 @@ function vp_settle_registration_payment(
                 }
             }
 
+            // Provision member_cards record with paid card date policy (+30d activation, +1y-1d expiry).
+            require_once dirname(__DIR__, 2) . '/includes/cards/CardProvisioner.php';
+            \AaplaSarthi\Cards\CardProvisioner::ensureCardForRegistration($pdo, $regId);
+
             write_single_audit($pdo, $vendorUserId, 'vendor_payment_verified', (string) $regId, 'Verified ' . $txId . ' for ' . $regRow['member_code']);
             $pdo->commit();
             return 'Payment confirmed (' . $txId . ') for ' . $regRow['member_code'] . ' — ' . $regRow['full_name'] . '.';

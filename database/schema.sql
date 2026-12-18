@@ -468,7 +468,7 @@ CREATE TABLE IF NOT EXISTS commission_ledger (
   commission_percent DECIMAL(5,2) NOT NULL,
   commissionable_amount DECIMAL(12,2) NOT NULL,
   commission_amount DECIMAL(12,2) NOT NULL,
-  status ENUM('pending','approved','paid','cancelled') NOT NULL DEFAULT 'pending',
+  status ENUM('pending','approved','paid','cancelled','reversed') NOT NULL DEFAULT 'pending',
   payment_status ENUM('pending','paid','partially_paid','cancelled') NOT NULL DEFAULT 'pending',
   calculation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -490,7 +490,11 @@ CREATE TABLE IF NOT EXISTS commission_ledger (
     commissionable_amount >= 0
     AND commission_amount >= 0
     AND paid_amount >= 0
-    AND pending_amount = commission_amount - paid_amount
+    AND (
+      (status IN ('cancelled','reversed') AND pending_amount = 0.00)
+      OR
+      (status NOT IN ('cancelled','reversed') AND pending_amount = commission_amount - paid_amount)
+    )
   ),
   CONSTRAINT fk_commissions_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_commissions_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -861,7 +865,11 @@ CREATE TRIGGER trg_commission_ledger_before_insert
 BEFORE INSERT ON commission_ledger
 FOR EACH ROW
 BEGIN
-  SET NEW.pending_amount = NEW.commission_amount - NEW.paid_amount;
+  IF NEW.status IN ('cancelled', 'reversed') THEN
+    SET NEW.pending_amount = 0.00;
+  ELSE
+    SET NEW.pending_amount = NEW.commission_amount - NEW.paid_amount;
+  END IF;
   SET NEW.commission_key = CONCAT(
     NEW.recipient_type, ':', COALESCE(NEW.distributor_id, NEW.vendor_id, 0), ':',
     NEW.source_type, ':', COALESCE(NEW.source_registration_id, NEW.source_payment_id, NEW.source_discount_id, 0)
@@ -873,7 +881,11 @@ CREATE TRIGGER trg_commission_ledger_before_update
 BEFORE UPDATE ON commission_ledger
 FOR EACH ROW
 BEGIN
-  SET NEW.pending_amount = NEW.commission_amount - NEW.paid_amount;
+  IF NEW.status IN ('cancelled', 'reversed') THEN
+    SET NEW.pending_amount = 0.00;
+  ELSE
+    SET NEW.pending_amount = NEW.commission_amount - NEW.paid_amount;
+  END IF;
   SET NEW.commission_key = CONCAT(
     NEW.recipient_type, ':', COALESCE(NEW.distributor_id, NEW.vendor_id, 0), ':',
     NEW.source_type, ':', COALESCE(NEW.source_registration_id, NEW.source_payment_id, NEW.source_discount_id, 0)

@@ -199,25 +199,8 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
     $setParams[] = $card['id'];
     cards_query($db, 'UPDATE member_cards SET ' . implode(', ', $setCols) . ' WHERE id=?', $setParams);
 
-    foreach (['vendor' => 20, 'distributor' => 10] as $role => $percent) {
-        if ($card[$role . '_id'] === null) {
-            continue;
-        }
-        $credit = number_format(intdiv($card['paise'] * $percent, 10000) / 100, 2, '.', '');
-        cards_query($db, "INSERT INTO commission_ledger
-            (recipient_type,vendor_id,distributor_id,source_type,source_payment_id,
-             commission_percent,commissionable_amount,commission_amount,pending_amount)
-            VALUES (?,?,?,'payment',?,?,?,?,?)", [
-                $role,
-                $role === 'vendor' ? $card['vendor_id'] : null,
-                $role === 'distributor' ? $card['distributor_id'] : null,
-                $payment,
-                $percent,
-                $card['amount'],
-                $credit,
-                $credit,
-            ]);
-    }
+    require_once dirname(__DIR__, 3) . '/includes/commission/CommissionService.php';
+    \AaplaSarthi\Commission\CommissionService::recordForMemberPayment($db, $payment);
 }
 
 function cards_extend(PDO $db, array $card): void

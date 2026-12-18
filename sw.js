@@ -26,6 +26,8 @@ var PRIVATE_OR_DYNAMIC_PATTERNS = [
   /\/modules\/notifications\//i,
   /\/modules\/distributors\//i,
   /\/modules\/vendors\//i,
+  /\/modules\/discounts\//i,
+  /\/modules\/support\/(submit|confirmation)\.php/i,
   /\/modules\/asp\/admin\//i,
   /\/modules\/cards\/(dashboard|payment|renew|verify|verify_payment|download_card|paid_card|process_|update_card_status)/i,
   /\/storage\//i,

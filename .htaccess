@@ -1,0 +1,17 @@
+# Aapla Sarthi — Root Security Rules (Apache 2.4 & 2.2 compatible for cPanel)
+Options -Indexes
+
+<FilesMatch "^\.(env|git|htaccess)|^composer\.(json|lock)$|\.(sql|log|bak|md)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(config|database|storage|docs|tests|\.github|includes/commission|includes/email|includes/referral|includes/cards)/ - [F,L]
+</IfModule>
