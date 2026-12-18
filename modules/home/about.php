@@ -11,6 +11,7 @@ $pageTitle = 'About Us';
 $activeNav = 'about';
 
 require_once __DIR__ . '/../../includes/header.php';
+require_once __DIR__ . '/../../includes/ad_slider.php';
 
 $aboutImg = $basePath . 'assets/images/about/';
 
@@ -114,6 +115,30 @@ $fieldVideos = [
         </div>
     </div>
 </section>
+
+<!-- Offers & announcements: central ad slider (About Us page).
+     Admin → Advertisements → location "About Us Page". Until Admin adds ads there,
+     the same default offers as the homepage are shown. -->
+<?php
+$slideImg = $basePath . 'assets/images/slides/';
+ob_start();
+as_render_ad_slider('about', [
+    ['image' => $slideImg . 'medical-store.jpg',  'title' => t('cat_medical'),    'text' => t('slide_3'), 'url' => $asLinks['providers']],
+    ['image' => $slideImg . 'diagnostic-lab.jpg', 'title' => t('cat_diagnostic'), 'text' => t('slide_4'), 'url' => $asLinks['providers']],
+    ['image' => $slideImg . 'health-camp.jpg',    'title' => t('free_reg'),       'text' => t('slide_5'), 'url' => $asLinks['free_reg']],
+]);
+$adsHtml = ob_get_clean();
+?>
+<?php if ($adsHtml !== ''): ?>
+<section class="section section-tint" aria-labelledby="adsTitle">
+    <div class="container">
+        <div class="section-header">
+            <h2 class="section-title" id="adsTitle"><?php echo as_e(t('ads_title')); ?></h2>
+        </div>
+        <?php echo $adsHtml; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <!-- Commitment + next steps -->
 <section class="section section-blue" aria-labelledby="commitTitle">
