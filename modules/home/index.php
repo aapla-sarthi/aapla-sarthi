@@ -254,6 +254,21 @@ $adsHtml = ob_get_clean();
 </section>
 
 <!-- 7. Help & Tutorials (permanent section, required by client) -->
+<?php
+$homeVideos = [];
+try {
+    $homePdo = as_db();
+    if ($homePdo) {
+        $vStmt = $homePdo->query(
+            'SELECT title, description, video_url, category FROM videos
+             WHERE is_active = 1 ORDER BY display_order ASC, id DESC LIMIT 6'
+        );
+        $homeVideos = $vStmt ? $vStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+    }
+} catch (Throwable $ignored) {
+    $homeVideos = [];
+}
+?>
 <section class="section" id="help" aria-labelledby="helpTitle">
     <div class="container">
         <div class="section-header">
@@ -261,14 +276,32 @@ $adsHtml = ob_get_clean();
             <p class="section-subtitle"><?php echo as_e(t('help_sub')); ?></p>
         </div>
         <div class="tutorial-grid">
-            <?php foreach ($tutorialGroups as [$icon, $title, $desc]): ?>
-                <div class="tutorial-card">
-                    <span class="tutorial-icon" aria-hidden="true"><?php echo $icon; ?></span>
-                    <h3><?php echo as_e($title); ?></h3>
-                    <p><?php echo as_e($desc); ?></p>
-                    <span class="tutorial-status">▶ Videos coming soon</span>
-                </div>
-            <?php endforeach; ?>
+            <?php if ($homeVideos): ?>
+                <?php foreach ($homeVideos as $hv): ?>
+                    <?php $vUrl = as_content_link($hv['video_url'] ?? '', $basePath); ?>
+                    <div class="tutorial-card">
+                        <span class="tutorial-icon" aria-hidden="true">🎥</span>
+                        <h3><?php echo as_e((string) $hv['title']); ?></h3>
+                        <?php if (!empty($hv['description'])): ?>
+                            <p><?php echo as_e((string) $hv['description']); ?></p>
+                        <?php elseif (!empty($hv['category'])): ?>
+                            <p><?php echo as_e((string) $hv['category']); ?></p>
+                        <?php endif; ?>
+                        <?php if ($vUrl !== ''): ?>
+                            <a class="tutorial-status" href="<?php echo as_e($vUrl); ?>" target="_blank" rel="noopener noreferrer">▶ Watch Tutorial →</a>
+                        <?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            <?php else: ?>
+                <?php foreach ($tutorialGroups as [$icon, $title, $desc]): ?>
+                    <div class="tutorial-card">
+                        <span class="tutorial-icon" aria-hidden="true"><?php echo $icon; ?></span>
+                        <h3><?php echo as_e($title); ?></h3>
+                        <p><?php echo as_e($desc); ?></p>
+                        <span class="tutorial-status">▶ Videos coming soon</span>
+                    </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
         </div>
     </div>
 </section>

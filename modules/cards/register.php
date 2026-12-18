@@ -10,7 +10,14 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/card_hooks.php';
 
+$cardFees = ['health' => 120.00, 'gold' => 200.00];
+try {
+    $cardFees = cards_resolve_configured_fees(get_db_connection());
+} catch (Throwable $ignored) {
+    $cardFees = ['health' => 120.00, 'gold' => 200.00];
+}
 $flashes = cards_take_flashes();
 $old     = cards_take_old_input();
 
@@ -21,6 +28,10 @@ $cardParam = isset($selectedCardType)
 if (!in_array($cardParam, ['health', 'gold'], true)) {
     $cardParam = 'health';
 }
+
+$healthPriceLabel = number_format((float) $cardFees['health'], (fmod((float) $cardFees['health'], 1.0) === 0.0) ? 0 : 2);
+$goldPriceLabel   = number_format((float) $cardFees['gold'], (fmod((float) $cardFees['gold'], 1.0) === 0.0) ? 0 : 2);
+$selectedPriceLabel = $cardParam === 'gold' ? $goldPriceLabel : $healthPriceLabel;
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
 $loggedInEmail    = '';
@@ -117,14 +128,14 @@ require_once __DIR__ . '/../../includes/header.php';
 
                 <div class="as-form-section">
                     <h2 class="as-section-heading"><span class="as-step-num">1</span> Choose Your Card Tier <span class="as-req">*</span></h2>
-                    <div class="as-tier-selector" role="radiogroup" aria-label="Card Tier">
+                    <div class="as-tier-selector" role="radiogroup" aria-label="Card Tier" data-fee-health="<?php echo e($healthPriceLabel); ?>" data-fee-gold="<?php echo e($goldPriceLabel); ?>">
                         <label class="as-tier-option <?php echo $cardParam === 'health' ? 'is-selected' : ''; ?>" data-tier="health">
                             <div class="as-tier-option-top">
                                 <span class="as-tier-option-name">
                                     <input type="radio" name="card_type" value="health" <?php echo $cardParam === 'health' ? 'checked' : ''; ?>>
                                     Health Card (H-Series)
                                 </span>
-                                <strong class="as-tier-option-price">&#8377;120</strong>
+                                <strong class="as-tier-option-price">&#8377;<?php echo e($healthPriceLabel); ?></strong>
                             </div>
                             <p style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
                                 Discounts on clinics, medical stores, diagnostics, and hospitals.
@@ -137,7 +148,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                     <input type="radio" name="card_type" value="gold" <?php echo $cardParam === 'gold' ? 'checked' : ''; ?>>
                                     Gold Card (G-Series)
                                 </span>
-                                <strong class="as-tier-option-price">&#8377;200</strong>
+                                <strong class="as-tier-option-price">&#8377;<?php echo e($goldPriceLabel); ?></strong>
                             </div>
                             <p style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
                                 All Health Card benefits plus discounts at general businesses.
@@ -158,7 +169,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         </div>
                         <div style="text-align:right;">
                             <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;">Total Fee</div>
-                            <div class="as-fee-summary-total" id="feeTotal"><?php echo $cardParam === 'gold' ? '&#8377;200' : '&#8377;120'; ?></div>
+                            <div class="as-fee-summary-total" id="feeTotal">&#8377;<?php echo e($selectedPriceLabel); ?></div>
                         </div>
                     </div>
                 </div>
@@ -317,7 +328,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <strong>after a 30-day pending period</strong> following verified payment.
                         </p>
                         <p style="margin:0;">
-                            Registration fees (Health Card &#8377;120 / Gold Card &#8377;200) are non-refundable and services are valid for 1 year from activation.
+                            Registration fees (Health Card &#8377;<?php echo e($healthPriceLabel); ?> / Gold Card &#8377;<?php echo e($goldPriceLabel); ?>) are non-refundable and services are valid for 1 year from activation.
                         </p>
                     </div>
 
@@ -328,7 +339,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-form-actions">
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
-                            Proceed to Payment (<?php echo $cardParam === 'gold' ? '&#8377;200' : '&#8377;120'; ?>)
+                            Proceed to Payment (&#8377;<?php echo e($selectedPriceLabel); ?>)
                         </button>
                         <a href="index.php" class="btn btn-outline">Back to Cards</a>
                     </div>

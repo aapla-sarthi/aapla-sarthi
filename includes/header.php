@@ -30,6 +30,34 @@ $headerLegacyDistributor = !empty($_SESSION['dist_user']['id']);
 $headerIsLoggedIn = $headerCentralLogin || $headerLegacyAdmin || $headerLegacyDistributor;
 $headerUserRole = $headerCentralLogin ? current_user_role() : null;
 
+// Enforce Admin-configured maintenance mode for non-admin public routes.
+$headerSiteSettings = [];
+try {
+    if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection')) {
+        $headerPdo = get_db_connection();
+        $headerSiteSettings = function_exists('website_settings_map') ? website_settings_map($headerPdo) : [];
+        $isMaintenanceOn = !empty($headerSiteSettings['maintenance_mode']) && $headerSiteSettings['maintenance_mode'] !== '0';
+        $scriptRel = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $isAdminRoute = str_contains($scriptRel, '/modules/admin/');
+        if ($isMaintenanceOn && $headerUserRole !== 'admin' && !$isAdminRoute && PHP_SAPI !== 'cli') {
+            http_response_code(503);
+            header('Retry-After: 300');
+            $maintMsg = trim((string) ($headerSiteSettings['maintenance_message'] ?? 'Aapla Sarthi website is under maintenance. Please check back soon.'));
+            $siteTitle = trim((string) ($headerSiteSettings['site_name'] ?? 'Aapla Sarthi'));
+            echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+               . '<title>Maintenance | ' . as_e($siteTitle) . '</title>'
+               . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#173A8A;color:#fff;padding:24px;}'
+               . '.box{max-width:560px;background:#fff;color:#173A8A;border-radius:16px;padding:32px;border-top:6px solid #FFDF00;box-shadow:0 16px 40px rgba(0,0,0,.22);}'
+               . 'h1{margin:0 0 12px;font-size:1.6rem;}p{margin:0 0 16px;line-height:1.6;color:#334155;}a{color:#173A8A;font-weight:700;}</style></head><body>'
+               . '<div class="box"><h1>Scheduled Maintenance</h1><p>' . nl2br(as_e($maintMsg)) . '</p>'
+               . '<a href="' . as_e($basePath) . 'modules/admin/login.php">Administrator Login</a></div></body></html>';
+            exit;
+        }
+    }
+} catch (Throwable $ignored) {
+    $headerSiteSettings = [];
+}
+
 // Keep the existing role-specific logout handlers wherever they exist.
 if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/admin/logout.php';
@@ -37,6 +65,8 @@ if ($headerUserRole === 'admin') {
     $headerLogoutPath = $basePath . 'modules/distributors/logout.php';
 } elseif ($headerLegacyAdmin) {
     $headerLogoutPath = $basePath . 'modules/distributors/admin/logout.php';
+} elseif ($headerUserRole === 'vendor' && is_file(__DIR__ . '/../modules/vendors/logout.php')) {
+    $headerLogoutPath = $basePath . 'modules/vendors/logout.php';
 } else {
     $headerLogoutPath = $basePath . 'modules/home/logout.php';
 }
@@ -98,9 +128,9 @@ $asLinks = [
     'gold_card'   => $basePath . 'modules/cards/index.php?card=gold',
     'free_reg'    => $basePath . 'modules/cards/index.php?card=free',
     'providers'   => $basePath . 'modules/asp/index.php',
-    'asp_apply'   => $basePath . 'modules/asp/index.php#apply',
+    'asp_apply'   => $basePath . 'modules/asp/apply.php',
     'vendor_reg'  => $basePath . 'modules/vendors/register.php',
-    'dist_reg'    => $basePath . 'modules/distributors/index.php',
+    'dist_reg'    => $basePath . 'modules/distributors/register.php',
     'partner'     => $basePath . 'modules/home/index.php#partner',
     'help'        => $basePath . 'modules/home/index.php#help',
     'contact'     => $basePath . 'modules/home/index.php#contact',
@@ -108,7 +138,11 @@ $asLinks = [
      * Request New Tie-up: points to the public tie-up request form page.
      */
     'tie_up'      => $basePath . 'modules/home/tie_up.php',
-    'login'       => $basePath . 'modules/admin/login.php',
+    'login'             => $basePath . 'modules/admin/login.php',
+    'login_member'      => $basePath . 'modules/cards/login.php',
+    'login_vendor'      => $basePath . 'modules/vendors/login.php',
+    'login_distributor' => $basePath . 'modules/distributors/login.php',
+    'login_asp'         => $basePath . 'modules/asp/login.php',
     'register'    => $basePath . 'modules/home/index.php#cards',
 ];
 
@@ -145,6 +179,7 @@ $navItems = [
     <title><?php echo as_e(stripos($pageTitle, 'Aapla Sarthi') !== false ? $pageTitle : $pageTitle . ' | ' . t('brand')); ?></title>
     <meta name="description" content="<?php echo as_e(t('tagline_1') . ' – ' . t('tagline_2')); ?>">
     <meta name="theme-color" content="#173A8A">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="manifest" href="<?php echo as_e($basePath); ?>manifest.webmanifest">
@@ -200,8 +235,15 @@ $navItems = [
                 <div class="auth-actions">
                     <?php if ($headerIsLoggedIn): ?>
                         <?php if ($headerCentralLogin && is_file(__DIR__ . '/../modules/notifications/index.php')): ?>
-                            <a href="<?php echo as_e($basePath); ?>modules/notifications/index.php" class="btn btn-outline header-notif-btn" aria-label="<?php echo as_e(t('notifications')); ?>">
-                                <?php echo as_e(t('notifications')); ?><?php if ($headerUnreadNotifications > 0): ?> (<?php echo (int) $headerUnreadNotifications; ?>)<?php endif; ?>
+                            <a href="<?php echo as_e($basePath); ?>modules/notifications/index.php"
+                               class="btn btn-outline header-notif-btn"
+                               title="<?php echo as_e(t('notifications')); ?>"
+                               aria-label="<?php echo as_e(t('notifications')); ?><?php echo $headerUnreadNotifications > 0 ? ' (' . (int) $headerUnreadNotifications . ' unread)' : ''; ?>">
+                                <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 1 0-12 0v5l-2 2v1h16v-1l-2-2z"/></svg>
+                                <span><?php echo as_e(t('notifications')); ?></span>
+                                <?php if ($headerUnreadNotifications > 0): ?>
+                                    <span style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#FFDF00;color:#173A8A;font-size:12px;font-weight:800;"><?php echo (int) $headerUnreadNotifications; ?></span>
+                                <?php endif; ?>
                             </a>
                         <?php endif; ?>
                         <?php if ($headerDashboardPath !== null): ?>

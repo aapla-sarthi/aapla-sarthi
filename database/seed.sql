@@ -1,5 +1,5 @@
 -- Aapla Sarthi safe seed data
--- Compatible with XAMPP (MariaDB) and MySQL Workbench (MySQL 8.0+/9.x)
+-- Compatible with XAMPP (MariaDB 10.4+) and MySQL Workbench (MySQL 8.0+/9.x)
 -- Uses INSERT IGNORE so existing production records are not overwritten.
 
 SET NAMES utf8mb4;
@@ -33,10 +33,19 @@ INSERT IGNORE INTO advertisement_locations (code, name) VALUES
 ('distributor_dashboard', 'Distributor Dashboard'),
 ('asp_dashboard', 'ASP Dashboard');
 
+-- Structural configuration defaults (no secrets, no fake contacts; Admin edits values in modules/admin/settings.php & card_plans.php)
 INSERT IGNORE INTO website_settings (setting_key, setting_value, setting_group, value_type, is_public) VALUES
+('site_name', 'Aapla Sarthi', 'company', 'string', TRUE),
+('site_name_marathi', 'आपला सारथी', 'company', 'string', TRUE),
+('tagline', 'One Card, Multiple Benefits', 'company', 'string', TRUE),
+('tagline_secondary', 'Har Kadam Aapke Saath', 'company', 'string', TRUE),
 ('card_activation_days', '30', 'cards', 'integer', TRUE),
 ('health_card_prefix', 'H', 'cards', 'string', TRUE),
 ('gold_card_prefix', 'G', 'cards', 'string', TRUE),
+('health_card_amount', '120.00', 'cards', 'decimal', TRUE),
+('gold_card_amount', '200.00', 'cards', 'decimal', TRUE),
+('maintenance_mode', '0', 'maintenance', 'boolean', TRUE),
+('maintenance_message', 'Aapla Sarthi website is under maintenance. Please check back soon.', 'maintenance', 'text', TRUE),
 ('terms_version', '', 'legal', 'string', FALSE);
 
 INSERT IGNORE INTO gallery_photos (title, description, image_path, category, display_order, is_active) VALUES
@@ -90,5 +99,19 @@ JOIN (
 ) c
 WHERE p.name = 'General Business' AND p.parent_id IS NULL;
 
--- Commission percentages are intentionally not seeded here.
--- The Admin team must confirm commissionable bases and effective dates.
+-- Approved client baseline commission rates (historical ledger entries are never altered)
+INSERT IGNORE INTO commission_rules (recipient_type, transaction_type, commission_percent, is_active, effective_from, effective_to) VALUES
+('vendor', 'member_registration', 20.00, TRUE, '2025-01-01', NULL),
+('distributor', 'member_registration', 10.00, TRUE, '2025-01-01', NULL),
+('distributor', 'vendor_registration', 10.00, TRUE, '2025-01-01', NULL);
+
+-- Expandable database-driven Support Categories (Requirements 5 & 12)
+INSERT IGNORE INTO support_categories (name, is_active, display_order) VALUES
+('Home Diagnosis', TRUE, 10),
+('Medical Store', TRUE, 20),
+('Hospital', TRUE, 30),
+('Doctor / Clinic', TRUE, 40),
+('Diagnostic Centre', TRUE, 50),
+('Resort', TRUE, 60),
+('Beauty Parlour', TRUE, 70),
+('Other Support Categories', TRUE, 80);

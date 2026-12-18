@@ -78,8 +78,9 @@ if ($viewId > 0) {
     }
 }
 
-$filter = in_array((string) ($_GET['filter'] ?? 'all'), ['all', 'unread', 'read'], true)
-    ? (string) $_GET['filter']
+$rawFilter = (string) ($_GET['filter'] ?? 'all');
+$filter = in_array($rawFilter, ['all', 'unread', 'read'], true)
+    ? $rawFilter
     : 'all';
 
 $allowedTypes = notifications_allowed_types();

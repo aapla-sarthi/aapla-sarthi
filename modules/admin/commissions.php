@@ -21,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $id = (int) post('id');
     $reason = mb_substr(post('reason'), 0, 300);
     $back = 'commissions.php?id=' . $id;
+    $notifyEvent = null;
     try {
         // ---- commission rates
         if ($action === 'add_rule' || $action === 'edit_rule') {
@@ -108,6 +109,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 [$before, $after] = changed_fields(['s' => $c['status'], 'p' => $c['payment_status']], ['s' => $to, 'p' => $payState],
                     ['s' => 'Status', 'p' => 'Payment status']);
                 admin_audit($pdo, 'commission_status', 'commission_ledger', $id, $reason !== '' ? "Reason: {$reason}" : null, $before, $after);
+                $notifyEvent = [
+                    'title' => 'Commission Status Updated',
+                    'msg'   => 'Commission entry ' . ($c['commission_key'] ?: ('#' . $id)) . ' (₹' . number_format($amount, 2) . ') status changed to ' . ucfirst($to) . ($reason !== '' ? ". Reason: {$reason}" : '.'),
+                    'email_type' => 'commission_status',
+                    'ref'   => (string) ($c['commission_key'] ?: ('COM-' . $id)),
+                ];
                 flash('success', 'Status changed to ' . ucfirst($to) . '.');
                 break;
 
@@ -144,6 +151,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ['paid' => 'Paid amount', 'ps' => 'Payment status', 's' => 'Status']);
                 admin_audit($pdo, 'commission_payout', 'commission_ledger', $id,
                     "Payout #{$payoutId} of " . rupees($pay) . " on {$date}, reference {$ref}", $before, $after);
+                $notifyEvent = [
+                    'title' => 'Commission Payout Recorded',
+                    'msg'   => 'A payout of ' . rupees($pay) . " (Ref: {$ref}, Date: {$date}) has been recorded for commission entry " . ($c['commission_key'] ?: ('#' . $id)) . '.',
+                    'email_type' => 'commission_payout',
+                    'ref'   => (string) ($c['commission_key'] ?: $ref),
+                ];
                 flash('success', 'Payout of ' . rupees($pay) . ' recorded.');
                 break;
 
@@ -167,6 +180,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 admin_audit($pdo, 'commission_payout_cancelled', 'commission_ledger', $id,
                     "Payout #{$payout['id']} of " . rupees($payout['payout_amount']) . " (reference {$payout['payout_reference']}) cancelled. Reason: {$reason}",
                     $before, $after);
+                $notifyEvent = [
+                    'title' => 'Commission Payout Cancelled',
+                    'msg'   => 'Payout of ' . rupees($payout['payout_amount']) . " (Ref: {$payout['payout_reference']}) for commission " . ($c['commission_key'] ?: ('#' . $id)) . " was cancelled. Reason: {$reason}",
+                    'email_type' => 'commission_payout_cancelled',
+                    'ref'   => (string) ($c['commission_key'] ?: ('COM-' . $id)),
+                ];
                 flash('success', 'Payout cancelled.');
                 break;
 
@@ -196,6 +215,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ['a' => $new, 'ps' => $payState, 's' => $newStatus],
                     ['a' => 'Commission amount', 'ps' => 'Payment status', 's' => 'Status']);
                 admin_audit($pdo, 'commission_adjustment', 'commission_ledger', $id, "Reason: {$reason}", $before, $after);
+                $notifyEvent = [
+                    'title' => 'Commission Amount Adjusted',
+                    'msg'   => 'Commission entry ' . ($c['commission_key'] ?: ('#' . $id)) . ' was adjusted to ' . rupees($new) . ". Reason: {$reason}",
+                    'email_type' => 'commission_adjustment',
+                    'ref'   => (string) ($c['commission_key'] ?: ('COM-' . $id)),
+                ];
                 flash('success', 'Commission adjusted to ' . rupees($new) . '.');
                 break;
 
@@ -203,6 +228,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Unknown action.');
         }
         $pdo->commit();
+        if ($notifyEvent !== null && isset($c)) {
+            $recSql = $c['recipient_type'] === 'distributor'
+                ? 'SELECT d.user_id, COALESCE(u.email, d.email) AS email, d.name AS name FROM distributors d LEFT JOIN users u ON u.id = d.user_id WHERE d.id = ? LIMIT 1'
+                : 'SELECT v.user_id, COALESCE(u.email, v.email) AS email, COALESCE(v.business_name, v.contact_person) AS name FROM vendors v LEFT JOIN users u ON u.id = v.user_id WHERE v.id = ? LIMIT 1';
+            $recId = $c['recipient_type'] === 'distributor' ? (int) ($c['distributor_id'] ?? 0) : (int) ($c['vendor_id'] ?? 0);
+            if ($recId > 0) {
+                $rs = $pdo->prepare($recSql);
+                $rs->execute([$recId]);
+                if ($rec = $rs->fetch()) {
+                    $recUid = !empty($rec['user_id']) ? (int) $rec['user_id'] : null;
+                    if ($recUid && function_exists('notifications_safe_notify')) {
+                        notifications_safe_notify($pdo, $recUid, $notifyEvent['title'], $notifyEvent['msg'], 'commission', $notifyEvent['ref'], false);
+                    }
+                    if (!empty($rec['email']) && function_exists('send_logged_email')) {
+                        send_logged_email($pdo, (string) $rec['email'], (string) ($rec['name'] ?? ''), $notifyEvent['title'] . ' - Aapla Sarthi', "Hello " . ($rec['name'] ?: 'Partner') . ",\n\n" . $notifyEvent['msg'] . "\n\nRegards,\nAapla Sarthi", $notifyEvent['email_type'], $recUid);
+                    }
+                }
+            }
+        }
     } catch (PDOException $ex) {   // before RuntimeException: PDOException is a RuntimeException
         if ($pdo->inTransaction()) $pdo->rollBack();
         if ($ex->getCode() !== '23000' && $ex->getCode() !== 'HY000') {

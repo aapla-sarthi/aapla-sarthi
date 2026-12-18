@@ -24,9 +24,11 @@ var PRECACHE_URLS = [
 var PRIVATE_OR_DYNAMIC_PATTERNS = [
   /\/modules\/admin\//i,
   /\/modules\/notifications\//i,
+  /\/modules\/discounts\//i,
+  /\/modules\/support\//i,
   /\/modules\/distributors\//i,
   /\/modules\/vendors\//i,
-  /\/modules\/asp\/admin\//i,
+  /\/modules\/asp\/(admin\/|dashboard\.php)/i,
   /\/modules\/cards\/(dashboard|payment|renew|verify|verify_payment|download_card|paid_card|process_|update_card_status)/i,
   /\/storage\//i,
   /\/config\//i,

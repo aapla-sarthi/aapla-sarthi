@@ -54,6 +54,22 @@ function get_authenticated_vendor_id(PDO $pdo): int
 }
 
 /**
+ * Fetch the full authenticated vendor profile record safely from session identity.
+ * Used by vendor portal pages (ledger.php, reports.php, profile.php).
+ */
+function get_authenticated_vendor_record(PDO $pdo): array
+{
+    $vendorId = get_authenticated_vendor_id($pdo);
+    $stmt = $pdo->prepare('SELECT * FROM vendors WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $vendorId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        deny_unauthorized_access(403, 'Vendor record could not be loaded.');
+    }
+    return $row;
+}
+
+/**
  * Build reusable SQL date-range boundaries for:
  * daily | weekly | monthly | yearly | custom | all
  *

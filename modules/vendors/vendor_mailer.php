@@ -56,66 +56,22 @@ if (!function_exists('vendor_mailer_load_settings')) {
             'encryption' => (string) ($envMail['encryption'] ?? 'tls'),
             'from_address' => (string) ($envMail['from']['address'] ?? ''),
             'from_name' => (string) ($envMail['from']['name'] ?? 'Aapla Sarthi'),
-            'admin_email' => (string) env_value('MAIL_ADMIN_ADDRESS', ''),
+            'admin_email' => mail_recipient_for_purpose('general'),
         ];
 
-        // Check website_settings for any admin-configured SMTP or notification email overrides.
+        // Admin notification email comes from central website_settings.admin_email;
+        // SMTP credentials stay strictly in .env / config/mail.php.
         try {
             $stmt = $pdo->prepare(
-                'SELECT setting_key, setting_value
-                 FROM website_settings
-                 WHERE setting_key IN (
-                   :k_host, :k_port, :k_user, :k_pass, :k_enc,
-                   :k_from_addr, :k_from_name, :k_admin, :k_notif
-                 )'
+                "SELECT setting_value FROM website_settings WHERE setting_key = 'admin_email' LIMIT 1"
             );
-            $stmt->execute([
-                ':k_host' => 'smtp_host',
-                ':k_port' => 'smtp_port',
-                ':k_user' => 'smtp_username',
-                ':k_pass' => 'smtp_password',
-                ':k_enc' => 'smtp_encryption',
-                ':k_from_addr' => 'mail_from_address',
-                ':k_from_name' => 'mail_from_name',
-                ':k_admin' => 'admin_email',
-                ':k_notif' => 'notification_email',
-            ]);
-
-            $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-            if (is_array($rows)) {
-                if (!empty($rows['smtp_host'])) {
-                    $settings['host'] = trim((string) $rows['smtp_host']);
-                }
-                if (!empty($rows['smtp_port']) && is_numeric($rows['smtp_port'])) {
-                    $settings['port'] = (int) $rows['smtp_port'];
-                }
-                if (!empty($rows['smtp_username'])) {
-                    $settings['username'] = trim((string) $rows['smtp_username']);
-                }
-                if (isset($rows['smtp_password']) && $rows['smtp_password'] !== '') {
-                    $settings['password'] = (string) $rows['smtp_password'];
-                }
-                if (!empty($rows['smtp_encryption'])) {
-                    $enc = strtolower(trim((string) $rows['smtp_encryption']));
-                    if (in_array($enc, ['tls', 'ssl', 'none'], true)) {
-                        $settings['encryption'] = $enc;
-                    }
-                }
-                if (!empty($rows['mail_from_address'])) {
-                    $settings['from_address'] = trim((string) $rows['mail_from_address']);
-                }
-                if (!empty($rows['mail_from_name'])) {
-                    $settings['from_name'] = trim((string) $rows['mail_from_name']);
-                }
-                if (!empty($rows['admin_email'])) {
-                    $settings['admin_email'] = trim((string) $rows['admin_email']);
-                } elseif (!empty($rows['notification_email'])) {
-                    $settings['admin_email'] = trim((string) $rows['notification_email']);
-                }
+            $stmt->execute();
+            $dbAdminEmail = trim((string) $stmt->fetchColumn());
+            if ($dbAdminEmail !== '' && filter_var($dbAdminEmail, FILTER_VALIDATE_EMAIL) !== false) {
+                $settings['admin_email'] = $dbAdminEmail;
             }
         } catch (Throwable $e) {
-            // Do not fail mail loading if website_settings is unavailable.
-            error_log('[Aapla Sarthi Vendor Mailer] Could not read website_settings: ' . $e->getMessage());
+            error_log('[Aapla Sarthi Vendor Mailer] Could not read website_settings.admin_email: ' . $e->getMessage());
         }
 
         if ($settings['admin_email'] === '' && $settings['from_address'] !== '') {
@@ -144,12 +100,22 @@ if (!function_exists('vendor_mailer_log_attempt')) {
         string $recipient,
         string $subject,
         string $status,
-        ?string $errorMessage = null
+        ?string $errorMessage = null,
+        string $emailType = 'vendor_notification',
+        ?int $userId = null
     ): void {
-        static $hasEmailLogsTable = null;
+        $notifLib = (defined('AAPLA_SARTHI_ROOT') ? AAPLA_SARTHI_ROOT : dirname(__DIR__, 2)) . '/modules/notifications/includes/notifications_lib.php';
+        if (is_file($notifLib)) {
+            require_once $notifLib;
+        }
+        if (function_exists('log_email_delivery')) {
+            log_email_delivery($pdo, $recipient, $subject, $emailType, $status, $userId, $errorMessage);
+            return;
+        }
 
         error_log(sprintf(
-            '[Aapla Sarthi Vendor Mailer] status=%s to=%s subject="%s"%s',
+            '[Aapla Sarthi Vendor Mailer] type=%s status=%s to=%s subject="%s"%s',
+            $emailType,
             $status,
             $recipient,
             $subject,
@@ -157,25 +123,18 @@ if (!function_exists('vendor_mailer_log_attempt')) {
         ));
 
         try {
-            if ($hasEmailLogsTable === null) {
-                $check = $pdo->query("SHOW TABLES LIKE 'email_logs'");
-                $hasEmailLogsTable = ($check !== false && $check->fetchColumn() !== false);
-            }
-
-            if (!$hasEmailLogsTable) {
-                return;
-            }
-
-            // TODO: Confirm exact email_logs column names if Team G adds email_logs to schema.sql.
             $stmt = $pdo->prepare(
-                'INSERT INTO email_logs (recipient_email, subject, status, error_message, created_at)
-                 VALUES (:recipient, :subject, :status, :error_message, NOW())'
+                'INSERT INTO email_logs (recipient_email, user_id, subject, email_type, status, error_message, sent_at, created_at)
+                 VALUES (:recipient, :uid, :subject, :email_type, :status, :error_message, :sent_at, NOW())'
             );
             $stmt->execute([
-                ':recipient' => mb_substr($recipient, 0, 190),
-                ':subject' => mb_substr($subject, 0, 255),
-                ':status' => $status === 'sent' ? 'sent' : 'failed',
+                ':recipient'     => mb_substr($recipient, 0, 190),
+                ':uid'           => ($userId !== null && $userId > 0) ? $userId : null,
+                ':subject'       => mb_substr($subject, 0, 255),
+                ':email_type'    => mb_substr(trim($emailType) ?: 'vendor_notification', 0, 100),
+                ':status'        => $status === 'sent' ? 'sent' : 'failed',
                 ':error_message' => $errorMessage !== null ? mb_substr($errorMessage, 0, 1000) : null,
+                ':sent_at'       => $status === 'sent' ? date('Y-m-d H:i:s') : null,
             ]);
         } catch (Throwable $e) {
             error_log('[Aapla Sarthi Vendor Mailer] email_logs insert skipped/failed: ' . $e->getMessage());
@@ -242,7 +201,9 @@ if (!function_exists('vendor_mailer_send')) {
         string $toName,
         string $subject,
         string $htmlBody,
-        string $textBody
+        string $textBody,
+        string $emailType = 'vendor_notification',
+        ?int $userId = null
     ): bool {
         $recipient = trim($toEmail);
         if ($recipient === '' || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false) {
@@ -252,6 +213,14 @@ if (!function_exists('vendor_mailer_send')) {
         // Strip CR/LF from header-bound strings to prevent header injection.
         $safeSubject = str_replace(["\r", "\n"], ' ', trim($subject));
         $safeToName = str_replace(["\r", "\n"], ' ', trim($toName));
+
+        $notifLib = (defined('AAPLA_SARTHI_ROOT') ? AAPLA_SARTHI_ROOT : dirname(__DIR__, 2)) . '/modules/notifications/includes/notifications_lib.php';
+        if (is_file($notifLib)) {
+            require_once $notifLib;
+        }
+        if (function_exists('send_logged_email')) {
+            return send_logged_email($pdo, $recipient, $safeToName, $safeSubject, $textBody, $emailType, $userId, $htmlBody);
+        }
 
         try {
             $cfg = vendor_mailer_load_settings($pdo);
@@ -393,7 +362,7 @@ if (!function_exists('vendor_notify_admin_new_application')) {
                 . "Address: {$address}\n\n"
                 . "Please review this application in the Admin panel.\n";
 
-            return vendor_mailer_send($pdo, $adminEmail, 'Aapla Sarthi Admin', $subject, $htmlBody, $textBody);
+            return vendor_mailer_send($pdo, $adminEmail, 'Aapla Sarthi Admin', $subject, $htmlBody, $textBody, 'vendor_application');
         } catch (Throwable $e) {
             error_log('[Aapla Sarthi Vendor Mailer] Admin notification failed: ' . $e->getMessage());
             return false;
@@ -436,7 +405,7 @@ if (!function_exists('vendor_send_applicant_acknowledgement')) {
                 . "Our team will review your details and notify you once a decision has been made.\n\n"
                 . "Regards,\nAapla Sarthi Team\n";
 
-            return vendor_mailer_send($pdo, $email, $contactPerson, $subject, $htmlBody, $textBody);
+            return vendor_mailer_send($pdo, $email, $contactPerson, $subject, $htmlBody, $textBody, 'vendor_application_ack');
         } catch (Throwable $e) {
             error_log('[Aapla Sarthi Vendor Mailer] Applicant acknowledgement failed: ' . $e->getMessage());
             return false;
@@ -563,7 +532,8 @@ if (!function_exists('vendor_send_status_email')) {
                     break;
             }
 
-            return vendor_mailer_send($pdo, $email, $contactPerson, $subject, $htmlBody, $textBody);
+            $targetUid = !empty($vendor['user_id']) ? (int) $vendor['user_id'] : null;
+            return vendor_mailer_send($pdo, $email, $contactPerson, $subject, $htmlBody, $textBody, 'vendor_status_' . $normalizedStatus, $targetUid);
         } catch (Throwable $e) {
             error_log('[Aapla Sarthi Vendor Mailer] Status email failed: ' . $e->getMessage());
             return false;
