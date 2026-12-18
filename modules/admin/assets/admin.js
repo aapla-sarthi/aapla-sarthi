@@ -10,10 +10,50 @@
   }
 
   // Confirm dangerous actions: <form data-confirm="Are you sure?">
+  // Shown in the admin's own confirm box instead of the browser popup. Caught before the
+  // form's own listeners, so a page with its own confirm script does not ask twice.
+  var box = null;
+  function confirmBox() {
+    if (box) return box;
+    box = document.createElement('dialog');
+    box.className = 'confirm-box';
+    box.setAttribute('aria-labelledby', 'confirmBoxTitle');
+    box.innerHTML = '<h2 id="confirmBoxTitle">Please confirm</h2><p class="confirm-text"></p>'
+      + '<div class="confirm-actions"><button type="button" class="btn btn-light" data-no>Cancel</button>'
+      + '<button type="button" class="btn" data-yes></button></div>';
+    (document.querySelector('.admin-area') || document.body).appendChild(box);
+    box.addEventListener('click', function (e) { if (e.target === box) box.close(); });   // click outside = cancel
+    box.querySelector('[data-no]').addEventListener('click', function () { box.close(); });
+    return box;
+  }
   document.addEventListener('submit', function (ev) {
-    var msg = ev.target.getAttribute && ev.target.getAttribute('data-confirm');
-    if (msg && !window.confirm(msg)) ev.preventDefault();
-  });
+    var form = ev.target, msg = form.getAttribute && form.getAttribute('data-confirm');
+    if (!msg) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    var by = ev.submitter;
+    var label = (by && by.textContent.trim()) || 'Yes, continue';
+    var d = confirmBox();
+    if (typeof d.showModal !== 'function') {           // very old browser: plain popup
+      if (window.confirm(msg)) HTMLFormElement.prototype.submit.call(form);
+      return;
+    }
+    d.querySelector('.confirm-text').textContent = msg;
+    var yes = d.querySelector('[data-yes]');
+    yes.textContent = label;
+    yes.className = 'btn ' + (/delete|remove|reject|suspend|block|cancel|deactivate/i.test(label) ? 'btn-danger' : 'btn-blue');
+    yes.onclick = function () {
+      d.close();
+      if (by && by.name) {                              // keep the clicked button's value
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = by.name; h.value = by.value;
+        form.appendChild(h);
+      }
+      HTMLFormElement.prototype.submit.call(form);
+    };
+    d.showModal();
+    d.querySelector('[data-no]').focus();               // Enter on its own does not confirm
+  }, true);
 
   // Partner form: only show subcategories belonging to the chosen category
   var cat = document.getElementById('category_id');
