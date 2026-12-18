@@ -18,7 +18,11 @@ if ($uid !== null) {
 
 dist_logout_distributor();
 if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
-    session_start();
+    if (function_exists('start_secure_session')) {
+        start_secure_session();
+    } else {
+        session_start();
+    }
 }
 dist_flash('info', 'You have been logged out safely.');
 dist_redirect('login.php');

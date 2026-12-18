@@ -41,11 +41,16 @@
     if (prevBtn) prevBtn.addEventListener('click', function () { show(idx - 1); });
     if (nextBtn) nextBtn.addEventListener('click', function () { show(idx + 1); });
 
-    setInterval(function () { show(idx + 1); }, 6000);
+    var rawInterval = parseInt(slider.getAttribute('data-ad-interval') || '6000', 10);
+    var intervalMs = (!isNaN(rawInterval) && rawInterval >= 2000) ? rawInterval : 6000;
+    setInterval(function () { show(idx + 1); }, intervalMs);
   });
 
   // Multilingual (EN / HI / MR) tutorial video switcher
   var langNames = { en: 'English', hi: 'हिन्दी', mr: 'मराठी' };
+  var isDirectVideo = function (url) {
+    return /\.(?:mp4|webm|ogg|m4v)(?:[?#].*)?$/i.test(url);
+  };
   document.querySelectorAll('[data-tutorial-widget]').forEach(function (widget) {
     var buttons = widget.querySelectorAll('[data-tut-lang]');
     var playerWrap = widget.querySelector('[data-tut-player]');
@@ -71,7 +76,7 @@
         if (cardDesc) cardDesc.textContent = desc;
 
         if (!playerWrap) return;
-        if (videoUrl) {
+        if (videoUrl && isDirectVideo(videoUrl)) {
           var existingVideo = playerWrap.querySelector('video');
           if (existingVideo) {
             existingVideo.src = videoUrl;
@@ -86,34 +91,36 @@
             playerWrap.appendChild(v);
           }
         } else {
-          var badge = playerWrap.querySelector('[data-tut-lang-badge]');
-          var pTitle = playerWrap.querySelector('[data-tut-player-title]');
-          var pDesc = playerWrap.querySelector('[data-tut-player-desc]');
-          if (badge) badge.textContent = (langNames[lang] || 'English') + ' Video';
-          if (pTitle) pTitle.textContent = title;
-          if (pDesc) pDesc.textContent = desc;
-          if (!badge) {
-            playerWrap.innerHTML = '';
-            var ph = document.createElement('div');
-            ph.className = 'tutorial-placeholder';
-            var bEl = document.createElement('span');
-            bEl.className = 'badge badge-pending';
-            bEl.setAttribute('data-tut-lang-badge', '');
-            bEl.textContent = (langNames[lang] || 'English') + ' Video';
-            var tEl = document.createElement('strong');
-            tEl.setAttribute('data-tut-player-title', '');
-            tEl.textContent = title;
-            var dEl = document.createElement('small');
-            dEl.setAttribute('data-tut-player-desc', '');
-            dEl.textContent = desc;
+          playerWrap.innerHTML = '';
+          var ph = document.createElement('div');
+          ph.className = 'tutorial-placeholder';
+          var bEl = document.createElement('span');
+          bEl.className = 'badge ' + (videoUrl ? 'badge-approved' : 'badge-pending');
+          bEl.setAttribute('data-tut-lang-badge', '');
+          bEl.textContent = (langNames[lang] || 'English') + ' Video';
+          var tEl = document.createElement('strong');
+          tEl.setAttribute('data-tut-player-title', '');
+          tEl.textContent = title;
+          var dEl = document.createElement('small');
+          dEl.setAttribute('data-tut-player-desc', '');
+          dEl.textContent = desc;
+          ph.appendChild(bEl);
+          ph.appendChild(tEl);
+          ph.appendChild(dEl);
+          if (videoUrl && /^https?:\/\//i.test(videoUrl)) {
+            var watchLink = document.createElement('a');
+            watchLink.className = 'btn btn-primary btn-sm';
+            watchLink.href = videoUrl;
+            watchLink.target = '_blank';
+            watchLink.rel = 'noopener noreferrer';
+            watchLink.textContent = 'Watch Video ↗';
+            ph.appendChild(watchLink);
+          } else if (duration) {
             var mEl = document.createElement('small');
             mEl.textContent = 'Duration: ' + duration + ' · Mobile-friendly 16:9 player';
-            ph.appendChild(bEl);
-            ph.appendChild(tEl);
-            ph.appendChild(dEl);
             ph.appendChild(mEl);
-            playerWrap.appendChild(ph);
           }
+          playerWrap.appendChild(ph);
         }
       });
     });
