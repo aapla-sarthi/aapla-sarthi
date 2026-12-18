@@ -27,8 +27,8 @@ $tokens=D\DiscountFormTokens::current();
 $actor=D\resolve_discount_participant($db);
 $token=$tokens->issue($actor,time());
 $good=in_array($case,['ACCEPTED','REPLAYED'],true);
-$p='PUR-'.str_repeat('b',32);
-$r='SUB-'.str_repeat('c',32);
+$p=$case==='REPLAYED'?'PUR-'.str_repeat('b',32):'123456';
+$r=$case==='REPLAYED'?'SUB-'.str_repeat('c',32):'765432';
 $notice=D\discount_public_result(['success'=>$good,'code'=>$case,'message'=>'Private SQL detail','purchase_reference'=>$p,'reference_id'=>$r,'form_token'=>$token]);
 $handle=$tokens->flash($actor,$notice,time(),$case==='UNAVAILABLE'?['form_token'=>$token]:null);
 $_GET=['result'=>$handle];
@@ -44,6 +44,8 @@ $retry=$found[0]??'';
 $checks = [
 'message'=>str_contains($html,e($expected)),
 'refs'=>str_contains($html,$p)===$good && str_contains($html,$r)===$good,
+'receipt layout'=>str_contains($html,'href="assets/discount.css"')
+    && (str_contains($html,'Shared purchase reference') && str_contains($html,'Your submission receipt'))===$good,
 'privacy'=>!str_contains($html,$token) && !str_contains($html,'Private SQL detail'),
 'status'=>(http_response_code()?:200)===($missing?404:200),
 'retry'=>($case==='UNAVAILABLE' ? str_contains($retry,'name="resume" value="'.$handle.'"') && str_contains($retry,'name="csrf_token" value="'.generate_csrf_token().'"') : $retry==='' && !str_contains($html,'name="resume"')),

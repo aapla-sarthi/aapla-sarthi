@@ -96,6 +96,51 @@
 }
 .disc-submit:hover { background: var(--disc-blue-dark); }
 
+.disc-result-page { max-width: 740px; }
+.disc-result-card h1 { margin-top: 0; }
+.disc-result-message { margin: 0 0 16px; }
+
+.disc-result-references {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 12px;
+}
+.disc-result-reference {
+    padding: 14px 16px;
+    border-radius: 8px;
+    background: var(--disc-light);
+    color: var(--disc-blue);
+}
+.disc-result-reference-shared {
+    border-left: 4px solid var(--disc-yellow);
+    background: var(--disc-blue);
+    color: #fff;
+}
+.disc-result-reference dt { font-size: 0.9rem; font-weight: 700; }
+.disc-result-reference dd {
+    margin: 4px 0 0;
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+.disc-result-help { margin: 0; }
+.disc-result-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+}
+.disc-result-actions .btn { text-align: center; }
+
+@media (max-width: 520px) {
+    .disc-result-references { grid-template-columns: 1fr; }
+    .disc-result-actions .btn { width: 100%; }
+}
+
 @media (min-width: 700px) {
     .disc-page { padding: 32px 16px; }
     .disc-form { padding: 24px; }

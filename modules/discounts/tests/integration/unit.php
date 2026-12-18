@@ -39,20 +39,29 @@ for ($i = 0; $i < 128; $i++) {
     $tokens[] = $refs->formToken();
 }
 foreach ([
-    ['purchase', $purchases, '/\APUR-[0-9a-f]{32}\z/', 36],
-    ['submission', $submissions, '/\ASUB-[0-9a-f]{32}\z/', 36],
+    ['purchase', $purchases, '/\A[1-3][0-9]{5}\z/', 6],
+    ['submission', $submissions, '/\A[4-9][0-9]{5}\z/', 6],
     ['form token', $tokens, '/\A[0-9a-f]{64}\z/', 64],
 ] as [$name, $batch, $pattern, $length]) {
     expect("$name format", 128, count(preg_grep($pattern, $batch)));
     expect("$name length", [$length], array_values(array_unique(array_map('strlen', $batch))));
-    expect("$name varies across sample", 128, count(array_unique($batch)));
+}
+expect('private form token varies across sample', 128, count(array_unique($tokens)));
+foreach ([
+    ['099999', false, false], ['100000', true, false], ['399999', true, false],
+    ['400000', false, true], ['999999', false, true], ['1000000', false, false],
+    ["123456\n", false, false], ['１２３４５６', false, false],
+] as $index => [$number, $purchase, $submission]) {
+    expect("purchase number boundary $index", $purchase, $refs->acceptsPurchase($number));
+    expect("receipt number boundary $index", $submission, $refs->acceptsSubmission($number));
 }
 expect('public identifiers cannot substitute for tokens', false, $refs->acceptsFormToken($purchases[0]));
 expect('submission reference cannot locate a purchase', false, $refs->acceptsPurchase($submissions[0]));
 expect('token with trailing newline refused', false, $refs->acceptsFormToken($tokens[0] . "\n"));
 $custom = new D\DiscountReferences(str_repeat('A', 67), 'B2', 1);
-expect('configured maximum reference length', 100, strlen($custom->purchase()));
-expect('custom format recognised', true, $custom->acceptsSubmission($custom->submission()));
+expect('legacy purchase at maximum length accepted', true,
+    $custom->acceptsPurchase(str_repeat('A', 67) . '-' . str_repeat('b', 32)));
+expect('legacy custom receipt accepted', true, $custom->acceptsSubmission('B2-' . str_repeat('b', 32)));
 foreach ([['', 'S'], ['P', 'P'], ['P!', 'S'], ['P', str_repeat('X', 68)], ['P', 'S', 0], ['P', 'S', 6]] as $i => $config) {
     expectThrow("invalid reference configuration $i", InvalidArgumentException::class, fn() => new D\DiscountReferences(...$config));
 }
@@ -194,15 +203,16 @@ foreach ([0, '0', null, 'false'] as $i => $flag) {
     expect("no reminder with ambiguous flag $i", false, D\evaluate_discount_reminder($untrusted, null, 1100, 60, 1)['eligible']);
 }
 
-$legacy = new D\DiscountReferences('ORD', 'REC');
 $current = new D\DiscountReferences('NEW', 'ACK', 3, ['ORD'], ['REC']);
-expect('old default purchase accepted after rotation', true, $legacy->acceptsPurchase($refs->purchase()));
-expect('old default submission accepted after rotation', true, $legacy->acceptsSubmission($refs->submission()));
-expect('previous configured purchase prefix retained', true, $current->acceptsPurchase($legacy->purchase()));
-expect('previous configured submission prefix retained', true, $current->acceptsSubmission($legacy->submission()));
-expect('only current prefix generated', true, str_starts_with($current->purchase(), 'NEW-'));
-expect('unlisted prefix refused', false, $refs->acceptsPurchase($legacy->purchase()));
-expect('historical roles stay distinct', false, $current->acceptsPurchase($legacy->submission()));
+$hex = str_repeat('b', 32);
+expect('legacy default purchase accepted', true, $current->acceptsPurchase('PUR-' . $hex));
+expect('legacy default submission accepted', true, $current->acceptsSubmission('SUB-' . $hex));
+expect('previous configured purchase prefix retained', true, $current->acceptsPurchase('ORD-' . $hex));
+expect('previous configured submission prefix retained', true, $current->acceptsSubmission('REC-' . $hex));
+expect('legacy custom prefixes are read-only', 1, preg_match('/\A[1-3][0-9]{5}\z/', $current->purchase()));
+expect('unlisted prefix refused', false, $refs->acceptsPurchase('ORD-' . $hex));
+expect('historical roles stay distinct', false, $current->acceptsPurchase('REC-' . $hex));
+expect('legacy prefix stays case sensitive', false, $current->acceptsPurchase('pur-' . $hex));
 foreach ([['SUB', 'ACK'], ['NEW', 'PUR'], ['N', 'A', 3, ['OLD'], ['OLD']], ['N', 'A', 3, ['.*']],
     ['N', 'A', 3, [null]], ['N', 'A', 3, ['key' => 'LEGACY']]] as $i => $config) {
     expectThrow("reject ambiguous history $i", InvalidArgumentException::class, fn() => new D\DiscountReferences(...$config));

@@ -154,7 +154,10 @@ try {
         $heldRows=D\discount_report_rows($held);
         check_sprint($heldRows[0]['status']==='Held' && D\discount_report_totals($heldRows)['verified_count']===0, "$first held amounts excluded from Admin totals");
         $db->hold=false;
-        [$wrongCase]=D\discount_admin_data($db,1,strtolower($ref),false,$db);
+        $legacyReference = 'PUR-' . str_repeat('a', 32);
+        $db->purchases[$ref]['purchase_reference'] = $legacyReference;
+        [$wrongCase]=D\discount_admin_data($db,1,strtolower($legacyReference),false,$db);
+        $db->purchases[$ref]['purchase_reference'] = $ref;
         check_sprint($wrongCase===[], "$first exact reference despite loose database collation");
         try { D\discount_report_rows([$records[0],$records[0]]); $caught=false; } catch (RuntimeException) { $caught=true; }
         check_sprint($caught, "$first duplicate report fails closed");

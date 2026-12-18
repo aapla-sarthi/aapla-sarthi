@@ -350,9 +350,18 @@ foreach ([[$member, $asp], [$asp, $member]] as [$first, $second]) {
     $label = $first->actor->entryMode . ' first, stored pair';
     $start = requestFor($first);
     $a = D\submit_discount($start, $first, $validator, $store);
-    $ref = $a['purchase_reference'];
     $firstKey = $first->actor->entryMode === 'member' ? 'member_entry' : 'asp_entry';
     $otherKey = $firstKey === 'member_entry' ? 'asp_entry' : 'member_entry';
+    // Model a pending purchase and retry record issued before the six-digit format.
+    $ref = 'PUR-' . str_repeat('a', 32);
+    $legacyReceipt = 'SUB-' . str_repeat('b', 32);
+    $store->purchases[$ref] = $store->purchases[$a['purchase_reference']];
+    unset($store->purchases[$a['purchase_reference']]);
+    $store->purchases[$ref]['purchase_reference'] = $ref;
+    $store->purchases[$ref][$firstKey]['reference_id'] = $legacyReceipt;
+    $oldReceipt = $store->receipts[$start['form_token']];
+    $store->receipts[$start['form_token']] = new D\DiscountReceipt($oldReceipt->requestDigest, $ref, $legacyReceipt);
+    $a = ['purchase_reference' => $ref, 'reference_id' => $legacyReceipt] + $a;
     $original = $store->purchases[$ref];
     $join = requestFor($second, $ref);
 
@@ -389,10 +398,10 @@ foreach ([[$member, $asp], [$asp, $member]] as [$first, $second]) {
     expect("$label valid old reference joins", 'ACCEPTED', $b['code']);
     expect("$label both present before review", 'both_submitted', $b['submission_status']);
     expect("$label matched still pending", 'pending', $b['verification_at_submission']);
-    expect("$label fresh submission uses current prefix", true, str_starts_with($b['reference_id'], 'REC-'));
+    expect("$label fresh submission uses six digits", 1, preg_match('/\A[4-9][0-9]{5}\z/', $b['reference_id']));
     expect("$label receipt has only immutable facts", ['requestDigest', 'purchaseReference', 'submissionReference'],
         array_keys(get_object_vars($store->receipts[$start['form_token']])));
-    expect("$label replay across prefix rotation", replayOf($a), D\submit_discount($start, $first, $validator, $store, $rotatedRefs));
+    expect("$label replay preserves legacy references", replayOf($a), D\submit_discount($start, $first, $validator, $store, $rotatedRefs));
 
     $store->missFirstReceipt = true;
     $reads = $store->receiptReads;

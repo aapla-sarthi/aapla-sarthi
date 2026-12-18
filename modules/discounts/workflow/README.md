@@ -21,7 +21,7 @@ This PHP 8.2+ library for 64-bit runtimes coordinates one purchase and up to two
 
 **Duplicate prevention has a boundary.** Two accepted `initiate` requests with different tokens create separate purchases. If both people start the same real sale separately, the library cannot infer that they meant the same sale. Offer a choice to join an authorised pending purchase before starting another. If unsure, use `clarify`. Never silently turn a failed join or lost response into a new purchase.
 
-**Remaining decisions.** The shared reference approach is approved. The exact selection or sharing screen, identifier format, reconciliation process, comparison convention, retry lifetime, reminder timing and exceptional Admin policy remain open. The client did not specify a digits-only format. The current implementation uses alphanumeric references.
+**Remaining decisions.** The shared reference approach is approved. Team D uses six digits for newly generated purchase references and submission receipts. The exact selection or sharing screen, reconciliation process, comparison convention, retry lifetime, reminder timing and exceptional Admin policy remain open.
 
 **Repository baseline.** [Team G PR #5](https://github.com/aapla-sarthi/aapla-sarthi/pull/5) merged at `e855609`. The [discount schema](../../../database/schema.sql) and Team G's authentication foundation are present on `team-d@7ff108c`. This verifies repository content only. See [approval and test requirements](../INTEGRATION.md).
 
@@ -58,7 +58,7 @@ Use [Team G's session](https://github.com/aapla-sarthi/aapla-sarthi/blob/e855609
 
 Bind each private form token to account, active role, profile and session. Reject expired, unissued and cross-session tokens. Reuse the original form token on a legitimate retry, including after a lost response. A refreshed CSRF token is allowed. A new purchase needs a new token. Establish a recovery policy for lost responses after session expiry. Never log tokens, put them in URLs or return them with a receipt.
 
-Public purchase and submission candidates use distinct prefixes (defaults `PUR` and `SUB`), a hyphen and 16 random bytes in hex. Each fits `VARCHAR(100)`. Private form tokens use 32 random bytes in 64 lowercase hex characters within `VARCHAR(128)`. The original default prefixes remain readable after rotation. List all previous custom prefixes in the corresponding history arrays. Never reuse a prefix across roles. Generation uses only current prefixes. Persisted uniqueness requires database constraints.
+New purchase references use a random six-digit number from `100000` to `399999`. New submission receipts use `400000` to `999999`. Both are strings in the existing `VARCHAR(100)` columns. The database enforces uniqueness, and the workflow retries reference collisions within its existing attempt limit. Previously issued prefixed references remain valid. List any historical custom prefixes in the corresponding constructor arguments and keep the two legacy prefix lists distinct. Private form tokens continue to use 32 random bytes in 64 lowercase hex characters within `VARCHAR(128)`.
 
 ## Atomic submission and minimal retry recovery
 
@@ -173,7 +173,7 @@ Use `determine_submission_status()`, `discount_purchase_review_policy()` and `mi
 ## Questions for Team G
 
 1. **Identity and tokens** — Team G must generate a fresh server-side `auth_user.login_instance_id` at every new authentication and preserve it across routine session rotation. Use 32 random bytes encoded as 64 lowercase hexadecimal characters. Confirm the cross-session recovery and retention policy.
-2. **Shared purchase lookup** — Approve the reference and creation time shown by the pending selector. Are the current prefixes, length and display format acceptable?
+2. **Shared purchase lookup** — Confirm what purchase details, alongside the shared reference and creation time, may appear in the pending selector.
 3. **Reliable retries** — Where will the digest and token ownership be retained? How will Member 3 serialise a first request, recover a concurrent winner and distinguish a confirmed rollback from an uncertain commit?
 4. **Targeted review** — Where will holds and their audit history live? Who can link or resolve separately initiated records for one sale, release a hold or resolve a missing profile?
 5. **Card and service** — Where will the selected H/G card and service be preserved per entry? Which inputs must Members 1 and 2 require with Teams B and C?

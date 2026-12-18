@@ -33,29 +33,44 @@ try {
     http_response_code(503);
     exit('Receipt unavailable. Check your history before retrying.');
 }
-$pageTitle = 'Discount entry | Aapla Sarthi';
+$success = $notice['success'] ?? false;
+$title = $success ? 'Submission receipt' : 'Discount entry';
+$showSelection = is_file(__DIR__ . '/entry.php')
+    && !in_array($notice['code'] ?? '', ['UNAVAILABLE', 'RETRY_CONFLICT', 'DUPLICATE_SUBMISSION'], true);
+$pageTitle = $title . ' | Aapla Sarthi';
 $basePath = '../../';
 require __DIR__ . '/../../includes/header.php';
 ?>
-<main class="container" style="max-width:44rem;margin:3rem auto;padding:1.5rem;overflow-wrap:anywhere">
-    <h1>Discount entry</h1>
-    <p role="status"><?= e($notice['message'] ?? 'This message has expired. Check your transaction history.') ?></p>
-    <?php if ($notice['success'] ?? false): ?>
-        <dl>
-            <dt>Shared purchase reference</dt><dd><strong><?= e($notice['purchase_reference']) ?></strong></dd>
-            <dt>Your submission receipt</dt><dd><?= e($notice['reference_id']) ?></dd>
-        </dl>
-        <p>Use the shared purchase reference to identify this purchase. Keep your receipt for your records.</p>
-    <?php elseif ($notice['can_retry'] ?? false): ?>
-        <form action="entry_process.php" method="post">
-            <?= csrf_input() ?>
-            <input type="hidden" name="resume" value="<?= e($id) ?>">
-            <button type="submit">Retry the original submission</button>
-        </form>
-    <?php endif; ?>
-    <p><a href="history/index.php">Check your transaction history</a></p>
-    <?php if (is_file(__DIR__ . '/entry.php') && !in_array($notice['code'] ?? '', ['UNAVAILABLE','RETRY_CONFLICT','DUPLICATE_SUBMISSION'], true)): ?>
-        <a href="entry.php">Return to purchase selection</a>
-    <?php endif; ?>
-</main>
+<link rel="stylesheet" href="assets/discount.css">
+<section class="disc-page disc-result-page" aria-labelledby="discount-result-heading">
+    <div class="disc-form disc-result-card">
+        <h1 id="discount-result-heading"><?= e($title) ?></h1>
+        <p class="disc-result-message" role="status"><?= e($notice['message'] ?? 'This message has expired. Check your transaction history.') ?></p>
+        <?php if ($success): ?>
+            <dl class="disc-result-references">
+                <div class="disc-result-reference disc-result-reference-shared">
+                    <dt>Shared purchase reference</dt>
+                    <dd><?= e($notice['purchase_reference']) ?></dd>
+                </div>
+                <div class="disc-result-reference">
+                    <dt>Your submission receipt</dt>
+                    <dd><?= e($notice['reference_id']) ?></dd>
+                </div>
+            </dl>
+            <p class="disc-result-help">Use the shared purchase reference to link both entries to this purchase. Keep the submission receipt for your records.</p>
+        <?php elseif ($notice['can_retry'] ?? false): ?>
+            <form action="entry_process.php" method="post">
+                <?= csrf_input() ?>
+                <input type="hidden" name="resume" value="<?= e($id) ?>">
+                <button type="submit" class="btn btn-primary">Retry the original submission</button>
+            </form>
+        <?php endif; ?>
+        <div class="disc-result-actions">
+            <a class="btn <?= ($notice['can_retry'] ?? false) ? 'btn-outline' : 'btn-primary' ?>" href="history/index.php">View transaction history</a>
+            <?php if ($showSelection): ?>
+                <a class="btn btn-outline" href="entry.php">Return to purchase selection</a>
+            <?php endif; ?>
+        </div>
+    </div>
+</section>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>

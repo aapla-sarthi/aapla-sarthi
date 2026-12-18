@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli' || !defined('DISCOUNT_CLI_TESTS')) {
     exit(1);
 }
 
-// Test process only. Leave PHP's global random_bytes untouched.
+// Test process only. Leave PHP's global entropy functions untouched.
 function random_bytes(int $length): string
 {
     return match (Tests\Entropy::$failure) {
@@ -15,6 +15,14 @@ function random_bytes(int $length): string
         'short' => '',
         default => \random_bytes($length),
     };
+}
+
+function random_int(int $min, int $max): int
+{
+    if (Tests\Entropy::$failure === 'exception') {
+        throw new \RuntimeException('private entropy diagnostic');
+    }
+    return \random_int($min, $max);
 }
 
 namespace AaplaSarthi\Discounts\Tests;
