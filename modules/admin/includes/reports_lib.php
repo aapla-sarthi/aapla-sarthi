@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/card_plans_lib.php';
 /**
  * Reports and Export (brief 13-L): one definition per report.
  * Each report reuses the same SQL and rules as its management page, so the numbers match.
@@ -35,18 +34,11 @@ function value_filters(string $expr, array $values): array
 
 function report_definitions(): array
 {
-    // Card series from the Card Plans: [type => [filter, summary column, label]].
-    $seriesSql = [];
-    foreach (card_series($GLOBALS['pdo']) as $type => $label) {
-        $q = $GLOBALS['pdo']->quote($type);
-        $seriesSql[$type] = [[$label, "r.card_type = {$q}"], ["SUM(r.card_type = {$q})", 'num'], $label];
-    }
-
     $paid = PAYMENT_COUNTED_SQL;
     return [
         'registrations' => [
             'label' => 'Registrations',
-            'hint'  => 'Member registrations of every card series, by registration date.',
+            'hint'  => 'Member registrations (Health Card, Gold Card and health awareness), by registration date.',
             'from'  => 'FROM member_registrations r
                         LEFT JOIN members m ON m.id = r.member_id
                         LEFT JOIN vendors v ON v.id = r.vendor_id
@@ -60,11 +52,12 @@ function report_definitions(): array
                 'Vendor ID' => ['v.vendor_code', 'text'], 'Distributor ID' => ['d.distributor_code', 'text'],
             ],
             'filters' => value_filters('r.status', ['pending', 'successful', 'failed', 'cancelled', 'refunded'])
-                + array_map(fn($l) => $l[0], $seriesSql),
+                + ['health' => ['Health Card', "r.card_type = 'health'"], 'gold' => ['Gold Card', "r.card_type = 'gold'"]],
             'summary' => [
                 'Registrations' => ['COUNT(*)', 'num'],
                 'Successful' => ["SUM(r.status = 'successful')", 'num'],
-            ] + array_map(fn($l) => $l[1], array_column($seriesSql, null, 2)) + [
+                'Health Card' => ["SUM(r.card_type = 'health')", 'num'],
+                'Gold Card' => ["SUM(r.card_type = 'gold')", 'num'],
                 'Amount (successful)' => ["SUM(IF(r.status = 'successful', r.amount, 0))", 'money'],
             ],
         ],

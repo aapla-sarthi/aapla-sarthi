@@ -196,25 +196,6 @@ function dist_render_public_bottom(): void
 
 function dist_render_admin_top(string $pageTitle, string $active = 'approvals', array $admin = []): void
 {
-    // Same header, footer and admin menu as the rest of the admin panel (Team G admin layout).
-    $adminLayout = DIST_PROJECT_ROOT . '/modules/admin/includes/layout_lib.php';
-    if (is_file($adminLayout) && is_file(DIST_PROJECT_ROOT . '/includes/header.php')) {
-        require_once $adminLayout;
-        if (!defined('PROJECT_ROOT')) {
-            define('PROJECT_ROOT', DIST_PROJECT_ROOT);
-        }
-        shared_header($pageTitle . ' · Aapla Sarthi Admin', '../../../', '../../admin/', '../assets/distributors.css');
-        admin_embed_start('distributor_approvals', '../../admin/');
-        ?>
-<main class="dist-wrap">
-<nav class="dist-subnav" aria-label="Distributor admin pages"><div class="dist-subnav-links">
-  <a href="approvals.php" class="<?= $active === 'approvals' ? 'active' : '' ?>">Distributor Approvals</a>
-  <a href="commissions.php" class="<?= $active === 'commissions' ? 'active' : '' ?>">Commissions &amp; Settlements</a>
-</div></nav>
-<?php
-        dist_render_flashes();
-        return;
-    }
     ?><!doctype html>
 <html lang="en">
 <head>
@@ -256,13 +237,6 @@ function dist_render_admin_top(string $pageTitle, string $active = 'approvals', 
 
 function dist_render_admin_bottom(): void
 {
-    if (function_exists('admin_embed_end')) {
-        echo '</main>';
-        admin_embed_end('../../admin/');
-        echo '<script src="../assets/distributors.js"></script>';
-        shared_footer('../../../');
-        return;
-    }
     ?>
 </main>
 <footer class="dist-footer">

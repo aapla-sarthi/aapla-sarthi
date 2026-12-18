@@ -26,24 +26,17 @@
 .admin-area .admin-bar .admin-menu-btn { display: none; }
 .admin-area .shell { display: flex; min-height: 70vh; }
 .admin-area .sidebar { width: 220px; flex-shrink: 0; background: #fff; border-right: 1px solid var(--line); padding: 1rem .5rem; }
-.admin-area .sidebar { position: sticky; top: 0; align-self: flex-start; max-height: 100vh; overflow-y: auto; }
-.admin-area .sidebar a { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .45rem .8rem; border-radius: 8px; text-decoration: none; color: var(--ink); font-size: .93rem; }
-.admin-area .sidebar .nav-group { margin: .9rem .8rem .25rem; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.admin-area .sidebar .nav-count { min-width: 1.4rem; padding: 0 .4rem; border-radius: 99px; background: var(--yellow); color: var(--ink); font-size: .75rem; font-weight: 700; text-align: center; line-height: 1.4rem; }
-.admin-area .sidebar a.active .nav-count { background: #fff; color: var(--blue); }
+.admin-area .sidebar a { display: block; padding: .55rem .8rem; border-radius: 8px; text-decoration: none; color: var(--ink); }
 .admin-area .sidebar a:hover { background: var(--blue-soft); }
 .admin-area .sidebar a.active { background: var(--blue); color: #fff; font-weight: 600; box-shadow: inset 4px 0 0 var(--yellow); }
 .admin-area .content { flex: 1; min-width: 0; padding: 1.25rem 1.5rem 3rem; }
 .admin-area .page-title { margin: 0 0 1rem; font-size: 1.5rem; }
-.admin-area .page-purpose { margin: -.7rem 0 1rem; color: var(--muted); }
 
 @media (max-width: 860px) {
   .admin-area .admin-bar .admin-menu-btn { display: inline-flex; min-height: 40px; }
   .admin-area .shell { display: block; }
   .admin-area .sidebar { display: none; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  .admin-area .sidebar { position: static; max-height: none; }
   .admin-area .sidebar.open { display: grid; grid-template-columns: 1fr 1fr; }
-  .admin-area .sidebar .nav-group { grid-column: 1 / -1; }
   .admin-area .content { padding: 1rem; }
 }
 
@@ -185,15 +178,3 @@
   .print-report { padding: 0; }
   @page { margin: 12mm; }
 }
-
-/* ---------- dashboard ---------- */
-.admin-area .todo { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-.admin-area .todo a { display: flex; align-items: center; gap: .9rem; padding: .75rem 1rem; border: 1px solid var(--line); border-left: 4px solid var(--yellow); border-radius: var(--radius); background: #fff; text-decoration: none; color: var(--ink); }
-.admin-area .todo a:hover { background: var(--blue-soft); }
-.admin-area .todo .n { min-width: 2.2rem; font-size: 1.35rem; font-weight: 800; color: var(--blue); text-align: center; font-variant-numeric: tabular-nums; }
-.admin-area .todo .t { flex: 1; }
-.admin-area .todo .t b { display: block; }
-.admin-area .todo .t span { font-size: .85rem; color: var(--muted); }
-.admin-area .todo .go { font-weight: 600; color: var(--blue); white-space: nowrap; }
-.admin-area .all-clear { padding: 1rem 1.1rem; border-radius: var(--radius); background: #e2f4e8; color: var(--ok); font-weight: 600; }
-.admin-area .quick { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }

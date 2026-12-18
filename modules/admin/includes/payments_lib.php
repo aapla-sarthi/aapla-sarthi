@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/card_plans_lib.php';
 /**
  * Payment management helpers (central payments, payment_refunds,
  * member_registrations, members tables). Payments are written by the
@@ -90,7 +89,7 @@ function payment_filters(): array
             $params[] = $v;
         }
     }
-    if (get('card') !== '' && isset(card_series($GLOBALS['pdo'])[get('card')])) {
+    if (in_array(get('card'), ['health', 'gold'], true)) {
         $where[] = 'r.card_type = ?';
         $params[] = get('card');
     }

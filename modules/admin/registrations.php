@@ -18,8 +18,7 @@ const APPROVAL_STATE_SQL = [
     'suspended' => "activation_status = 'blocked'",
 ];
 const MEMBER_STATUSES = ['pending', 'approved', 'active', 'inactive', 'rejected', 'blocked'];
-require_once __DIR__ . '/includes/card_plans_lib.php';
-$cardTypes = card_series($pdo) + ['none' => 'No card'];
+const CARD_TYPES = ['health' => 'Health Card', 'gold' => 'Gold Card', 'none' => 'No card'];
 // A member's card type comes from their latest registration (member_registrations).
 const MEMBER_CARD_SQL = '(SELECT r.card_type FROM member_registrations r WHERE r.member_id = members.id ORDER BY r.id DESC LIMIT 1)';
 
@@ -181,7 +180,7 @@ if ($T['model'] === 'member' && in_array($status, MEMBER_STATUSES, true)) {
 } elseif ($T['model'] === 'approval' && isset(APPROVAL_STATE_SQL[$status])) {
     $where[] = APPROVAL_STATE_SQL[$status];
 }
-$card = $T['model'] === 'member' && isset($cardTypes[get('card')]) ? get('card') : '';
+$card = $T['model'] === 'member' && isset(CARD_TYPES[get('card')]) ? get('card') : '';
 if ($card !== '') {
     $where[]  = MEMBER_CARD_SQL . ' = ?';
     $params[] = $card;
@@ -243,7 +242,7 @@ require __DIR__ . '/includes/layout_top.php';
     <label for="card">Card</label>
     <select id="card" name="card">
       <option value="">All</option>
-      <?php foreach ($cardTypes as $k => $label): ?>
+      <?php foreach (CARD_TYPES as $k => $label): ?>
         <option value="<?= e($k) ?>" <?= $k === $card ? 'selected' : '' ?>><?= e($label) ?></option>
       <?php endforeach; ?>
     </select>
@@ -292,7 +291,7 @@ require __DIR__ . '/includes/layout_top.php';
         <td data-label="Contact"><a href="tel:<?= e($r[$T['phone']]) ?>"><?= e($r[$T['phone']]) ?></a>
           <?php if (!empty($r['email'])): ?><span class="sub"><?= e($r['email']) ?></span><?php endif; ?></td>
         <?php if ($T['extra']): ?><td data-label="<?= e($T['extra_label']) ?>"><?= e(ucfirst(str_replace('_', ' ', (string) $r[$T['extra']]))) ?>
-          <?php if (!empty($r['card_type'])): ?><span class="sub"><?= e($cardTypes[$r['card_type']] ?? $r['card_type']) ?></span><?php endif; ?></td><?php endif; ?>
+          <?php if (!empty($r['card_type'])): ?><span class="sub"><?= e(CARD_TYPES[$r['card_type']] ?? $r['card_type']) ?></span><?php endif; ?></td><?php endif; ?>
         <td data-label="Pincode"><?= e($r['pincode'] ?? '') ?></td>
         <td data-label="Applied"><?= e(date('d M Y', strtotime($r[$T['date']]))) ?></td>
         <td data-label="Status"><?= status_badge($state) ?></td>
