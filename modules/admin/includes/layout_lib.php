@@ -180,9 +180,22 @@ function admin_nav_links(string $active, string $base = ''): string
  */
 function admin_nav_keep_scroll(): string
 {
-    return "<script>(function(){var s=document.getElementById('sidebar'),k='adminNavScroll';if(!s)return;"
-        . "try{var y=sessionStorage.getItem(k);if(y!==null)s.scrollTop=+y;}catch(e){}"
-        . "window.addEventListener('pagehide',function(){try{sessionStorage.setItem(k,s.scrollTop);}catch(e){}});})();</script>";
+    return <<<'HTML'
+<script>(function () {
+  var s = document.getElementById('sidebar'), k = 'adminNavScroll', y = null;
+  if (!s) return;
+  try { y = sessionStorage.getItem(k); } catch (e) {}
+  if (y !== null) { s.scrollTop = +y; }
+  // No saved place, or the open page is out of sight: show the open page in the menu.
+  var a = s.querySelector('a.active');
+  if (a && (a.offsetTop < s.scrollTop || a.offsetTop + a.offsetHeight > s.scrollTop + s.clientHeight)) {
+    s.scrollTop = a.offsetTop - s.clientHeight / 3;
+  }
+  var save = function () { try { sessionStorage.setItem(k, s.scrollTop); } catch (e) {} };
+  s.addEventListener('click', save);
+  window.addEventListener('pagehide', save);
+})();</script>
+HTML;
 }
 
 /**
