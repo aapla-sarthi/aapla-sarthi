@@ -110,6 +110,18 @@ final class CommissionService
                 return ['created' => false, 'reason' => 'Free registration does not generate commission.'];
             }
 
+            if ((string) ($row['gateway'] ?? '') === 'Razorpay-renewal') {
+                if ($ownTx) {
+                    $pdo->rollBack();
+                }
+                return ['created' => false, 'reason' => 'Renewal payments do not generate commission.'];
+            }
+            if ((string) ($row['refund_status'] ?? 'none') !== 'none' || (float) ($row['refunded_amount'] ?? 0) > 0) {
+                if ($ownTx) {
+                    $pdo->rollBack();
+                }
+                return ['created' => false, 'reason' => 'Refunded payments do not generate commission.'];
+            }
             $regType = strtolower((string) ($row['registration_type'] ?? 'self'));
             if ($regType === 'health_awareness') {
                 if ($ownTx) {
@@ -142,10 +154,17 @@ final class CommissionService
             $calc = CommissionCalculator::calculate((string) $row['amount'], $rule['percent']);
 
             $recipientId = $recipientType === 'vendor' ? (int) $vendorId : (int) $distributorId;
-            $commKey = "{$recipientType}:{$recipientId}:payment:{$paymentId}";
+            $regId = (int) $row['registration_id'];
+            $commKey = "{$recipientType}:{$recipientId}:payment:" . ($regId > 0 ? $regId : $paymentId);
 
-            $dupStmt = $pdo->prepare('SELECT id FROM commission_ledger WHERE commission_key = ? LIMIT 1');
-            $dupStmt->execute([$commKey]);
+            $dupStmt = $pdo->prepare(
+                "SELECT id FROM commission_ledger
+                  WHERE commission_key = ?
+                     OR source_payment_id = ?
+                     OR (source_registration_id = ? AND source_type IN ('payment', 'member_registration'))
+                  LIMIT 1"
+            );
+            $dupStmt->execute([$commKey, $paymentId, $regId]);
             $existingId = $dupStmt->fetchColumn();
             if ($existingId) {
                 if ($ownTx) {

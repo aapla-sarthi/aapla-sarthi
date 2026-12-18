@@ -200,9 +200,15 @@ function record_vendor_registration_commission(
             SELECT id, commission_amount, status, payment_status
             FROM commission_ledger
             WHERE commission_key = :commission_key
+               OR source_payment_id = :payment_id
+               OR (source_registration_id = :reg_id AND source_type IN ('payment', 'member_registration'))
             LIMIT 1
         ");
-        $dupStmt->execute([':commission_key' => $commissionKey]);
+        $dupStmt->execute([
+            ':commission_key' => $commissionKey,
+            ':payment_id'     => (int) $row['payment_id'],
+            ':reg_id'         => $registrationId,
+        ]);
         $existing = $dupStmt->fetch();
 
         if ($existing) {

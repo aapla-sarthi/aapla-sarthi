@@ -413,6 +413,24 @@ function cards_record_refund(PDO $db, string $transaction, string $refundId, int
             error_log('[Cards Refund] Optional payment_refunds write skipped: ' . $e->getMessage());
         }
 
+        if ($refundStatus === 'completed' && $isFull) {
+            require_once dirname(__DIR__, 3) . '/includes/commission/CommissionService.php';
+            $cRows = cards_query(
+                $db,
+                "SELECT id FROM commission_ledger WHERE source_payment_id=? AND status IN ('pending','approved') AND paid_amount = 0",
+                [$p['id']]
+            )->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($cRows as $cid) {
+                \AaplaSarthi\Commission\CommissionService::cancelOrReverse(
+                    $db,
+                    (int) $cid,
+                    'reversed',
+                    null,
+                    'Full gateway refund ' . $refundId
+                );
+            }
+        }
+
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) {

@@ -20,15 +20,15 @@ if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'me
     $extraCols .= ', c.plan_key AS card_plan_key';
 }
 
-$cards = cards_query($db, "SELECT c.id, c.card_type, c.card_number, c.registration_date,
-    c.payment_date, c.activation_date, c.expiry_date, r.amount{$extraCols},
-    m.member_code, m.full_name, m.photograph_path
+$cards = cards_query($db, "SELECT c.id, c.card_type, c.card_number, c.verification_token, c.qr_code_path,
+    c.registration_date, c.payment_date, c.activation_date, c.expiry_date, c.status AS card_status,
+    r.amount{$extraCols}, m.member_code, m.full_name, m.photograph_path
     FROM member_cards c
     JOIN members m ON m.id=c.member_id
     JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id AND r.card_type=c.card_type
-    WHERE c.id=? AND m.user_id=? AND c.status='active' AND c.payment_date IS NOT NULL
+    WHERE c.id=? AND m.user_id=? AND c.status IN ('active','inactive') AND c.payment_date IS NOT NULL
     AND r.amount>0 AND r.status='successful' AND r.registration_type<>'health_awareness'
-    AND m.status IN ('approved','active') AND DATE(c.activation_date)<=CURDATE() AND c.expiry_date>=CURDATE()",
+    AND m.status IN ('approved','active') AND c.expiry_date>=CURDATE()",
     [(int) filter_input(INPUT_GET, 'card_id', FILTER_VALIDATE_INT), $user])->fetchAll(PDO::FETCH_ASSOC);
 
 if (!$cards) {
@@ -55,15 +55,18 @@ $hasPhoto = $photoRaw !== ''
     && preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoRaw)
     && is_file(PROJECT_ROOT . '/' . $photoRaw);
 $initials = strtoupper(substr(trim((string) $c['full_name']), 0, 2) ?: 'AS');
-$issueDate = paid_date($c['activation_date'] ?: ($c['payment_date'] ?: $c['registration_date']));
+$issueDate = paid_date($c['registration_date'] ?: ($c['payment_date'] ?: $c['activation_date']));
 ?>
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="../../assets/images/favicon.png">
 <title><?= e($c['card_number']) ?> &middot; Aapla Sarthi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#edf2f9;color:#13213F;font:15px/1.45 Arial,sans-serif}
@@ -126,45 +129,48 @@ nav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap
         </div>
       </div>
       <footer class="id-foot">
-        <span><strong>Issue Date:</strong> <?= e($issueDate) ?></span>
-        <span><strong>Valid Till:</strong> <?= e(paid_date($c['expiry_date'])) ?></span>
+        <span><strong>Reg. Date:</strong> <?= e($issueDate) ?></span>
+        <span><strong>Validity:</strong> <?= e(paid_period($c)) ?></span>
       </footer>
     </article>
 
-    <!-- CARD BACK -->
-    <article class="id-card <?= $isGold ? 'is-gold' : '' ?>">
+    <!-- CARD BACK (MARATHI) -->
+    <article class="id-card <?= $isGold ? 'is-gold' : '' ?>" lang="mr" style="font-family:'Noto Sans Devanagari',system-ui,sans-serif">
       <header class="id-head">
         <div>
-          <div class="id-brand">AAPLA SUVIDHA &bull; MEMBERSHIP DETAILS</div>
-          <div class="id-sub">Package: <?= e($packageName) ?> &middot; ID: <?= e($c['card_number']) ?></div>
+          <div class="id-brand">आपला सारथी &bull; आपली सुविधा</div>
+          <div class="id-sub">पॅकेज: <?= e($packageName) ?> &middot; कार्ड क्र.: <?= e($c['card_number']) ?></div>
         </div>
-        <span class="id-side">BACK SIDE</span>
+        <span class="id-side">मागील बाजू</span>
       </header>
       <div class="id-back-body">
         <div class="id-back-block">
-          <strong>Eligible Discount Categories</strong>
+          <strong>पात्र सवलत श्रेणी (Eligible Categories)</strong>
           <span><?= e($catFull) ?></span>
         </div>
         <div class="id-back-block">
-          <strong>Discount Usage Instructions</strong>
-          <span>Show this card with Membership ID and photo at participating partner businesses. Unlimited usage during validity; no wallet balance or recharge required.</span>
+          <strong>कार्ड वापरण्याच्या सूचना</strong>
+          <span>सहभागी भागीदार केंद्रावर हे कार्ड, सदस्यत्व क्रमांक व फोटो दाखवून सवलत मिळवा. वैधता कालावधीत अमर्यादित वापर; कोणतेही वॉलेट रिचार्ज आवश्यक नाही.</span>
         </div>
         <div class="id-back-block">
-          <strong>Offline Verification Instructions</strong>
-          <span>During internet/power outage, partner may verify using Membership ID, photo, and the latest printed Offline Member Register.</span>
+          <strong>ऑफलाइन पडताळणी (Offline Verification)</strong>
+          <span>इंटरनेट किंवा वीज नसताना भागीदार सदस्यत्व क्रमांक, फोटो आणि अद्ययावत छापील ऑफलाइन सदस्य नोंदवहीद्वारे पडताळणी करू शकतात.</span>
         </div>
         <div class="id-back-block">
-          <strong>Terms &amp; Customer Support</strong>
-          <span>Non-transferable; valid only at participating Aapla Sarthi sticker outlets. Support: <strong><?= e($supportNumber) ?></strong></span>
+          <strong>अटी व ग्राहक सेवा</strong>
+          <span>अहस्तांतरणीय; केवळ अधिकृत आपला सारथी केंद्रांवर वैध. मदत क्रमांक: <strong><?= e($supportNumber) ?></strong><?php if (!empty($c['verification_token'])): ?> &middot; <a href="verify.php?token=<?= e((string) $c['verification_token']) ?>" style="color:#173A8A;font-weight:700">Verify QR</a><?php endif; ?></span>
         </div>
       </div>
-      <div class="not-ins">NOT AN INSURANCE CARD</div>
+      <div class="not-ins">हे विमा कार्ड नाही &bull; NOT AN INSURANCE CARD</div>
     </article>
   </div>
 
   <nav>
     <a href="dashboard.php" class="btn btn-outline">Back to Dashboard</a>
-    <button type="button" class="btn btn-primary" onclick="window.print()">Print Front &amp; Back Card</button>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a href="download_card.php?card_id=<?= (int) $c['id'] ?>" class="btn btn-outline">Download PDF</a>
+      <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save Bilingual PDF</button>
+    </div>
   </nav>
   <p class="print-hint" style="color:#475569;font-size:13px;">Tip: Enable background graphics in your print dialog for best results.</p>
 </main>

@@ -1008,6 +1008,32 @@ if ($hasCentralHeader) {
           <?php echo e($activeCommissionLabel); ?> Verified Member Commission
         </div>
       </div>
+
+      <?php
+      $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+      $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+      $rootUri = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/modules/vendors/dashboard.php', 3)), '/');
+      $referralUrl = $scheme . '://' . $host . $rootUri . '/modules/cards/register.php?ref=' . rawurlencode((string) $vendor['vendor_code']);
+      $waText = 'Register for Aapla Sarthi Aapla Suvidha Card using my Authorised Vendor referral link: ' . $referralUrl;
+      ?>
+      <div style="margin-top:16px; padding-top:14px; border-top:1px solid #e2e8f0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+        <div style="flex:1 1 320px; min-width:0;">
+          <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#173A8A; margin-bottom:4px;">Your Customer Referral Link</div>
+          <input id="vendorReferralUrl" type="text" readonly value="<?php echo e($referralUrl); ?>"
+                 aria-label="Vendor Referral URL"
+                 style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; background:#f8fafc; color:#0f172a;">
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button type="button" id="copyVendorReferralBtn" class="vd-btn-gradient" style="padding:8px 14px; font-size:13px;"
+                  onclick="(function(b){var i=document.getElementById('vendorReferralUrl');if(!i)return;i.select();if(navigator.clipboard){navigator.clipboard.writeText(i.value);}else{document.execCommand('copy');}b.textContent='Copied!';setTimeout(function(){b.textContent='Copy Link';},1800);})(this)">
+            Copy Link
+          </button>
+          <a href="https://wa.me/?text=<?php echo rawurlencode($waText); ?>" target="_blank" rel="noopener noreferrer"
+             class="vd-btn-reset" style="padding:8px 14px; font-size:13px; text-decoration:none;">
+            Share on WhatsApp
+          </a>
+        </div>
+      </div>
     </section>
 
     <!-- Central Advertisement Slider -->
