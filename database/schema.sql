@@ -975,6 +975,219 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- Durable idempotency/replay evidence. The unique key prevents concurrent
+-- duplicate processing; application code remains responsible for locking and
+-- interpreting the stored result.
+CREATE TABLE IF NOT EXISTS discount_request_events (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  request_key VARCHAR(128) NOT NULL,
+  purchase_id BIGINT UNSIGNED NULL,
+  transaction_id BIGINT UNSIGNED NULL,
+  request_source VARCHAR(50) NOT NULL DEFAULT 'web',
+  request_status ENUM('received','processed','duplicate','failed','cancelled') NOT NULL DEFAULT 'received',
+  result_reference VARCHAR(100) NULL,
+  processing_result JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  processed_at DATETIME NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_request_key (request_key),
+  INDEX idx_discount_request_purchase (purchase_id),
+  INDEX idx_discount_request_transaction (transaction_id),
+  INDEX idx_discount_request_status_created (request_status, created_at),
+  CONSTRAINT fk_discount_request_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_request_transaction FOREIGN KEY (transaction_id) REFERENCES discount_transactions(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Immutable original submission and receipt metadata. Receipt files are never
+-- stored in SQL; only application storage references and file metadata live here.
+CREATE TABLE IF NOT EXISTS discount_submission_evidence (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  transaction_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  purchase_id BIGINT UNSIGNED NOT NULL,
+  submitted_by BIGINT UNSIGNED NOT NULL,
+  submitted_as ENUM('member','ASP') NOT NULL,
+  original_invoice_number VARCHAR(100) NULL,
+  original_bill_amount DECIMAL(12,2) NOT NULL,
+  original_discount_amount DECIMAL(12,2) NOT NULL,
+  original_payable_amount DECIMAL(12,2) NOT NULL,
+  original_discount_percent DECIMAL(7,2) NOT NULL,
+  original_payload JSON NULL,
+  receipt_filename VARCHAR(255) NULL,
+  receipt_storage_reference VARCHAR(500) NULL,
+  receipt_mime_type VARCHAR(100) NULL,
+  receipt_file_size_bytes BIGINT UNSIGNED NULL,
+  receipt_status ENUM('none','pending','received','verified','rejected') NOT NULL DEFAULT 'none',
+  evidence_status ENUM('submitted','corrected','verified','rejected') NOT NULL DEFAULT 'submitted',
+  submitted_at DATETIME NOT NULL,
+  verified_by BIGINT UNSIGNED NULL,
+  verified_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_discount_evidence_purchase (purchase_id),
+  INDEX idx_discount_evidence_submitter_status (submitted_by, evidence_status),
+  INDEX idx_discount_evidence_receipt_status (receipt_status),
+  CONSTRAINT chk_discount_evidence_bill CHECK (original_bill_amount > 0),
+  CONSTRAINT chk_discount_evidence_discount CHECK (original_discount_amount >= 0 AND original_discount_amount <= original_bill_amount),
+  CONSTRAINT chk_discount_evidence_payable CHECK (original_payable_amount = original_bill_amount - original_discount_amount),
+  CONSTRAINT chk_discount_evidence_percent CHECK (original_discount_percent = ROUND(original_discount_amount * 100 / original_bill_amount, 2)),
+  CONSTRAINT fk_discount_evidence_transaction FOREIGN KEY (transaction_id) REFERENCES discount_transactions(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_evidence_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_evidence_submitter FOREIGN KEY (submitted_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_evidence_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Preserve the original values of existing transaction rows once, without
+-- replacing or inventing evidence. Receipt metadata remains NULL until an
+-- application upload is associated with the same transaction.
+INSERT IGNORE INTO discount_submission_evidence (
+  transaction_id, purchase_id, submitted_by, submitted_as,
+  original_invoice_number, original_bill_amount, original_discount_amount,
+  original_payable_amount, original_discount_percent, original_payload,
+  receipt_status, evidence_status, submitted_at, verified_by, verified_at
+)
+SELECT
+  dt.id, dt.purchase_id, dt.entered_by, dt.entry_mode,
+  dt.invoice_number, dt.bill_amount, dt.discount_amount,
+  dt.payable_amount, dt.discount_percent,
+  JSON_OBJECT(
+    'invoice_number', dt.invoice_number,
+    'bill_amount', dt.bill_amount,
+    'discount_amount', dt.discount_amount,
+    'payable_amount', dt.payable_amount,
+    'discount_percent', dt.discount_percent,
+    'entry_mode', dt.entry_mode,
+    'status', dt.status,
+    'submitted_at', dt.created_at
+  ),
+  'none',
+  CASE dt.status
+    WHEN 'verified' THEN 'verified'
+    WHEN 'rejected' THEN 'rejected'
+    ELSE 'submitted'
+  END,
+  dt.created_at,
+  dt.verified_by,
+  dt.verified_at
+FROM discount_transactions dt
+WHERE NOT EXISTS (
+  SELECT 1 FROM discount_submission_evidence e
+  WHERE e.transaction_id = dt.id
+);
+
+-- Backfill purchase reconciliation flags and status from existing transactions.
+-- This is a migration calculation only; later application/Admin changes should
+-- maintain the history table and the flags.
+UPDATE discount_purchases dp
+SET
+  member_submission_received = EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+  ),
+  asp_submission_received = EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+  ),
+  reconciliation_status = CASE
+    WHEN NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id)
+      THEN 'neither_submitted'
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+      AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+      THEN 'missing_asp'
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+      AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+      THEN 'missing_member'
+    WHEN EXISTS (
+      SELECT 1
+      FROM discount_transactions m
+      JOIN discount_transactions a ON a.purchase_id = m.purchase_id AND a.entry_mode = 'ASP'
+      WHERE m.purchase_id = dp.purchase_id
+        AND m.entry_mode = 'member'
+        AND (m.bill_amount <> a.bill_amount
+          OR m.discount_amount <> a.discount_amount)
+    ) THEN 'mismatch'
+    ELSE 'matched'
+  END,
+  reconciliation_at = COALESCE(reconciliation_at, CURRENT_TIMESTAMP);
+
+-- Domain-specific Admin correction history, linked to the central audit log.
+CREATE TABLE IF NOT EXISTS discount_correction_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_id BIGINT UNSIGNED NOT NULL,
+  transaction_id BIGINT UNSIGNED NULL,
+  evidence_id BIGINT UNSIGNED NULL,
+  admin_user_id BIGINT UNSIGNED NOT NULL,
+  previous_values JSON NULL,
+  corrected_values JSON NULL,
+  correction_reason TEXT NOT NULL,
+  previous_reconciliation_status VARCHAR(30) NULL,
+  updated_reconciliation_status VARCHAR(30) NULL,
+  previous_verification_status VARCHAR(30) NULL,
+  updated_verification_status VARCHAR(30) NULL,
+  audit_log_id BIGINT UNSIGNED NULL,
+  corrected_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_discount_correction_purchase (purchase_id, corrected_at),
+  INDEX idx_discount_correction_transaction (transaction_id),
+  INDEX idx_discount_correction_admin (admin_user_id, corrected_at),
+  CONSTRAINT fk_discount_correction_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_correction_transaction FOREIGN KEY (transaction_id) REFERENCES discount_transactions(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_correction_evidence FOREIGN KEY (evidence_id) REFERENCES discount_submission_evidence(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_correction_admin FOREIGN KEY (admin_user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_correction_audit FOREIGN KEY (audit_log_id) REFERENCES audit_logs(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_reconciliation_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purchase_id BIGINT UNSIGNED NOT NULL,
+  member_submission_received BOOLEAN NOT NULL,
+  asp_submission_received BOOLEAN NOT NULL,
+  previous_status VARCHAR(30) NULL,
+  updated_status VARCHAR(30) NOT NULL,
+  reconciliation_details JSON NULL,
+  reconciled_by BIGINT UNSIGNED NULL,
+  reconciled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_discount_reconciliation_purchase (purchase_id, reconciled_at),
+  INDEX idx_discount_reconciliation_status (updated_status, reconciled_at),
+  CONSTRAINT fk_discount_reconciliation_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_reconciliation_user FOREIGN KEY (reconciled_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Reserve notifications once, with a unique event/recipient key, before any
+-- worker or repeated request attempts to send it. This table complements rather
+-- than replaces notifications and email_logs.
+CREATE TABLE IF NOT EXISTS discount_notification_reservations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  reservation_key VARCHAR(255) NOT NULL,
+  event_type VARCHAR(100) NOT NULL,
+  recipient_user_id BIGINT UNSIGNED NULL,
+  recipient_email VARCHAR(190) NULL,
+  purchase_id BIGINT UNSIGNED NULL,
+  transaction_id BIGINT UNSIGNED NULL,
+  evidence_id BIGINT UNSIGNED NULL,
+  notification_id BIGINT UNSIGNED NULL,
+  email_log_id BIGINT UNSIGNED NULL,
+  scheduled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reservation_status ENUM('reserved','claimed','completed','cancelled','failed') NOT NULL DEFAULT 'reserved',
+  sending_status ENUM('pending','sent','failed') NOT NULL DEFAULT 'pending',
+  retry_count INT UNSIGNED NOT NULL DEFAULT 0,
+  last_attempt_at DATETIME NULL,
+  sent_at DATETIME NULL,
+  failure_details TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_discount_notification_reservation (reservation_key),
+  INDEX idx_discount_notification_due (reservation_status, sending_status, scheduled_at),
+  INDEX idx_discount_notification_purchase (purchase_id),
+  INDEX idx_discount_notification_recipient (recipient_user_id, recipient_email),
+  CONSTRAINT fk_discount_notification_user FOREIGN KEY (recipient_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_notification_purchase FOREIGN KEY (purchase_id) REFERENCES discount_purchases(purchase_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_notification_transaction FOREIGN KEY (transaction_id) REFERENCES discount_transactions(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_notification_evidence FOREIGN KEY (evidence_id) REFERENCES discount_submission_evidence(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_notification_notification FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_notification_email FOREIGN KEY (email_log_id) REFERENCES email_logs(id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS database_backup_logs (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   backup_name VARCHAR(255) NOT NULL,
@@ -1086,6 +1299,216 @@ CREATE TABLE IF NOT EXISTS card_plan_categories (
   CONSTRAINT fk_card_plan_categories_category FOREIGN KEY (category_id) REFERENCES business_categories(id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Purchased cards preserve the selected card plan. Existing cards remain NULL
+-- until Team B/Admin supplies the authoritative plan; no plan is guessed.
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_cards'
+    AND COLUMN_NAME = 'plan_id'
+);
+SET @sql = IF(@column_exists = 0,
+  'ALTER TABLE member_cards ADD COLUMN plan_id BIGINT UNSIGNED NULL AFTER card_type',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @index_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_cards'
+    AND INDEX_NAME = 'idx_member_cards_plan'
+);
+SET @sql = IF(@index_exists = 0,
+  'ALTER TABLE member_cards ADD INDEX idx_member_cards_plan (plan_id)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @constraint_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.TABLE_CONSTRAINTS
+  WHERE CONSTRAINT_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_cards'
+    AND CONSTRAINT_NAME = 'fk_member_cards_plan'
+);
+SET @sql = IF(@constraint_exists = 0,
+  'ALTER TABLE member_cards ADD CONSTRAINT fk_member_cards_plan FOREIGN KEY (plan_id) REFERENCES card_plans(id) ON DELETE RESTRICT ON UPDATE CASCADE',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Purchase evidence can link a discount purchase to the exact purchased card.
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'discount_purchases'
+    AND COLUMN_NAME = 'card_id'
+);
+SET @sql = IF(@column_exists = 0,
+  'ALTER TABLE discount_purchases ADD COLUMN card_id BIGINT UNSIGNED NULL AFTER asp_id',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @index_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'discount_purchases'
+    AND INDEX_NAME = 'idx_discount_purchases_card'
+);
+SET @sql = IF(@index_exists = 0,
+  'ALTER TABLE discount_purchases ADD INDEX idx_discount_purchases_card (card_id)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @constraint_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.TABLE_CONSTRAINTS
+  WHERE CONSTRAINT_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'discount_purchases'
+    AND CONSTRAINT_NAME = 'fk_discount_purchases_card'
+);
+SET @sql = IF(@constraint_exists = 0,
+  'ALTER TABLE discount_purchases ADD CONSTRAINT fk_discount_purchases_card FOREIGN KEY (card_id) REFERENCES member_cards(id) ON DELETE RESTRICT ON UPDATE CASCADE',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Reconciliation state is denormalized for reliable list/report queries.
+-- The source of truth remains discount_transactions.
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_purchases' AND COLUMN_NAME = 'member_submission_received') = 0,
+  'ALTER TABLE discount_purchases ADD COLUMN member_submission_received BOOLEAN NOT NULL DEFAULT FALSE AFTER card_id',
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_purchases' AND COLUMN_NAME = 'asp_submission_received') = 0,
+  'ALTER TABLE discount_purchases ADD COLUMN asp_submission_received BOOLEAN NOT NULL DEFAULT FALSE AFTER member_submission_received',
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_purchases' AND COLUMN_NAME = 'reconciliation_status') = 0,
+  'ALTER TABLE discount_purchases ADD COLUMN reconciliation_status ENUM(''pending'',''matched'',''mismatch'',''missing_member'',''missing_asp'',''neither_submitted'') NOT NULL DEFAULT ''pending'' AFTER asp_submission_received',
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_purchases' AND COLUMN_NAME = 'reconciliation_at') = 0,
+  'ALTER TABLE discount_purchases ADD COLUMN reconciliation_at DATETIME NULL AFTER reconciliation_status',
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_purchases' AND COLUMN_NAME = 'reconciled_by') = 0,
+  'ALTER TABLE discount_purchases ADD COLUMN reconciled_by BIGINT UNSIGNED NULL AFTER reconciliation_at',
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @index_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'discount_purchases'
+    AND INDEX_NAME = 'idx_discount_purchases_reconciliation'
+);
+SET @sql = IF(@index_exists = 0,
+  'ALTER TABLE discount_purchases ADD INDEX idx_discount_purchases_reconciliation (reconciliation_status, reconciliation_at)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @constraint_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.TABLE_CONSTRAINTS
+  WHERE CONSTRAINT_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'discount_purchases'
+    AND CONSTRAINT_NAME = 'fk_discount_purchases_reconciled_by'
+);
+SET @sql = IF(@constraint_exists = 0,
+  'ALTER TABLE discount_purchases ADD CONSTRAINT fk_discount_purchases_reconciled_by FOREIGN KEY (reconciled_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Neutral relationship structures for Team D offers. No eligibility or offer
+-- amounts are seeded here; Team D/other teams supply authoritative rules.
+CREATE TABLE IF NOT EXISTS discount_offers (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  offer_code VARCHAR(50) NOT NULL UNIQUE,
+  name VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  discount_percent DECIMAL(7,2) NULL,
+  category_id BIGINT UNSIGNED NULL,
+  asp_id BIGINT UNSIGNED NULL,
+  valid_from DATETIME NULL,
+  valid_until DATETIME NULL,
+  status ENUM('draft','active','inactive','expired') NOT NULL DEFAULT 'draft',
+  is_active BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_discount_offers_status_active (status, is_active, valid_from, valid_until),
+  INDEX idx_discount_offers_category (category_id),
+  INDEX idx_discount_offers_asp (asp_id),
+  CONSTRAINT chk_discount_offer_percent CHECK (discount_percent IS NULL OR (discount_percent >= 0 AND discount_percent <= 100)),
+  CONSTRAINT chk_discount_offer_dates CHECK (valid_until IS NULL OR valid_from IS NULL OR valid_until >= valid_from),
+  CONSTRAINT fk_discount_offers_category FOREIGN KEY (category_id) REFERENCES business_categories(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_offers_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_offer_card_plans (
+  offer_id BIGINT UNSIGNED NOT NULL,
+  plan_id BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (offer_id, plan_id),
+  INDEX idx_discount_offer_card_plan (plan_id),
+  CONSTRAINT fk_discount_offer_card_plans_offer FOREIGN KEY (offer_id) REFERENCES discount_offers(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_offer_card_plans_plan FOREIGN KEY (plan_id) REFERENCES card_plans(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS discount_offer_asp_services (
+  offer_id BIGINT UNSIGNED NOT NULL,
+  asp_id BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (offer_id, asp_id),
+  INDEX idx_discount_offer_asp_services_asp (asp_id),
+  CONSTRAINT fk_discount_offer_asp_services_offer FOREIGN KEY (offer_id) REFERENCES discount_offers(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_discount_offer_asp_services_asp FOREIGN KEY (asp_id) REFERENCES service_providers(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 
 DELIMITER //
@@ -1148,6 +1571,199 @@ BEGIN
   END IF;
 END//
 
+DROP TRIGGER IF EXISTS trg_discount_transactions_after_insert_evidence//
+CREATE TRIGGER trg_discount_transactions_after_insert_evidence
+AFTER INSERT ON discount_transactions
+FOR EACH ROW
+BEGIN
+  INSERT IGNORE INTO discount_submission_evidence (
+    transaction_id, purchase_id, submitted_by, submitted_as,
+    original_invoice_number, original_bill_amount, original_discount_amount,
+    original_payable_amount, original_discount_percent, original_payload,
+    receipt_status, evidence_status, submitted_at, verified_by, verified_at
+  ) VALUES (
+    NEW.id, NEW.purchase_id, NEW.entered_by, NEW.entry_mode,
+    NEW.invoice_number, NEW.bill_amount, NEW.discount_amount,
+    NEW.payable_amount, NEW.discount_percent,
+    JSON_OBJECT(
+      'invoice_number', NEW.invoice_number,
+      'bill_amount', NEW.bill_amount,
+      'discount_amount', NEW.discount_amount,
+      'payable_amount', NEW.payable_amount,
+      'discount_percent', NEW.discount_percent,
+      'entry_mode', NEW.entry_mode,
+      'status', NEW.status,
+      'submitted_at', NEW.created_at
+    ),
+    'none',
+    CASE NEW.status
+      WHEN 'verified' THEN 'verified'
+      WHEN 'rejected' THEN 'rejected'
+      ELSE 'submitted'
+    END,
+    NEW.created_at,
+    NEW.verified_by,
+    NEW.verified_at
+  );
+
+  UPDATE discount_purchases dp
+  SET dp.member_submission_received = EXISTS (
+        SELECT 1 FROM discount_transactions dt
+        WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+      ),
+      dp.asp_submission_received = EXISTS (
+        SELECT 1 FROM discount_transactions dt
+        WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+      ),
+      dp.reconciliation_status = CASE
+        WHEN NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id)
+          THEN 'neither_submitted'
+        WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+          AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+          THEN 'missing_asp'
+        WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+          AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+          THEN 'missing_member'
+        WHEN EXISTS (
+          SELECT 1
+          FROM discount_transactions m
+          JOIN discount_transactions a ON a.purchase_id = m.purchase_id AND a.entry_mode = 'ASP'
+          WHERE m.purchase_id = dp.purchase_id
+            AND m.entry_mode = 'member'
+            AND (m.bill_amount <> a.bill_amount OR m.discount_amount <> a.discount_amount)
+        ) THEN 'mismatch'
+        ELSE 'matched'
+      END,
+      dp.reconciliation_at = CURRENT_TIMESTAMP
+  WHERE dp.purchase_id = NEW.purchase_id;
+END//
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_after_update_reconciliation//
+CREATE TRIGGER trg_discount_transactions_after_update_reconciliation
+AFTER UPDATE ON discount_transactions
+FOR EACH ROW
+BEGIN
+  UPDATE discount_submission_evidence e
+  SET e.evidence_status = CASE NEW.status
+        WHEN 'verified' THEN 'verified'
+        WHEN 'rejected' THEN 'rejected'
+        ELSE e.evidence_status
+      END,
+      e.verified_by = NEW.verified_by,
+      e.verified_at = NEW.verified_at
+  WHERE e.transaction_id = NEW.id;
+
+  IF OLD.purchase_id <> NEW.purchase_id THEN
+    UPDATE discount_purchases dp
+    SET dp.member_submission_received = EXISTS (
+          SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+        ),
+        dp.asp_submission_received = EXISTS (
+          SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+        ),
+        dp.reconciliation_status = 'pending',
+        dp.reconciliation_at = CURRENT_TIMESTAMP
+    WHERE dp.purchase_id = OLD.purchase_id;
+  END IF;
+
+  UPDATE discount_purchases dp
+  SET dp.member_submission_received = EXISTS (
+        SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+      ),
+      dp.asp_submission_received = EXISTS (
+        SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+      ),
+      dp.reconciliation_status = CASE
+        WHEN NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id)
+          THEN 'neither_submitted'
+        WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+          AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+          THEN 'missing_asp'
+        WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+          AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+          THEN 'missing_member'
+        WHEN EXISTS (
+          SELECT 1
+          FROM discount_transactions m
+          JOIN discount_transactions a ON a.purchase_id = m.purchase_id AND a.entry_mode = 'ASP'
+          WHERE m.purchase_id = dp.purchase_id
+            AND m.entry_mode = 'member'
+            AND (m.bill_amount <> a.bill_amount OR m.discount_amount <> a.discount_amount)
+        ) THEN 'mismatch'
+        ELSE 'matched'
+      END,
+      dp.reconciliation_at = CURRENT_TIMESTAMP
+  WHERE dp.purchase_id = NEW.purchase_id;
+END//
+
+DROP TRIGGER IF EXISTS trg_discount_transactions_after_delete_reconciliation//
+CREATE TRIGGER trg_discount_transactions_after_delete_reconciliation
+AFTER DELETE ON discount_transactions
+FOR EACH ROW
+BEGIN
+  UPDATE discount_purchases dp
+  SET dp.member_submission_received = EXISTS (
+        SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+      ),
+      dp.asp_submission_received = EXISTS (
+        SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+      ),
+      dp.reconciliation_status = CASE
+        WHEN NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id)
+          THEN 'neither_submitted'
+        WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+          AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+          THEN 'missing_asp'
+        WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+          AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+          THEN 'missing_member'
+        WHEN EXISTS (
+          SELECT 1
+          FROM discount_transactions m
+          JOIN discount_transactions a ON a.purchase_id = m.purchase_id AND a.entry_mode = 'ASP'
+          WHERE m.purchase_id = dp.purchase_id
+            AND m.entry_mode = 'member'
+            AND (m.bill_amount <> a.bill_amount OR m.discount_amount <> a.discount_amount)
+        ) THEN 'mismatch'
+        ELSE 'matched'
+      END,
+      dp.reconciliation_at = CURRENT_TIMESTAMP
+  WHERE dp.purchase_id = OLD.purchase_id;
+END//
+
+DROP TRIGGER IF EXISTS trg_discount_purchases_after_update_reconciliation//
+CREATE TRIGGER trg_discount_purchases_after_update_reconciliation
+AFTER UPDATE ON discount_purchases
+FOR EACH ROW
+BEGIN
+  IF OLD.member_submission_received <> NEW.member_submission_received
+     OR OLD.asp_submission_received <> NEW.asp_submission_received
+     OR OLD.reconciliation_status <> NEW.reconciliation_status THEN
+    INSERT INTO discount_reconciliation_history (
+      purchase_id,
+      member_submission_received,
+      asp_submission_received,
+      previous_status,
+      updated_status,
+      reconciliation_details,
+      reconciled_by,
+      reconciled_at
+    ) VALUES (
+      NEW.purchase_id,
+      NEW.member_submission_received,
+      NEW.asp_submission_received,
+      OLD.reconciliation_status,
+      NEW.reconciliation_status,
+      JSON_OBJECT(
+        'member_submission_received', NEW.member_submission_received,
+        'asp_submission_received', NEW.asp_submission_received
+      ),
+      NEW.reconciled_by,
+      COALESCE(NEW.reconciliation_at, CURRENT_TIMESTAMP)
+    );
+  END IF;
+END//
+
 DROP TRIGGER IF EXISTS trg_commission_ledger_before_insert//
 CREATE TRIGGER trg_commission_ledger_before_insert
 BEFORE INSERT ON commission_ledger
@@ -1200,6 +1816,11 @@ SELECT
   dp.purchase_reference,
   dp.member_id,
   dp.asp_id,
+  dp.card_id,
+  dp.member_submission_received,
+  dp.asp_submission_received,
+  dp.reconciliation_status,
+  dp.reconciliation_at,
   CASE WHEN COALESCE(ds.member_submitted, 0) = 1 THEN 'submitted' ELSE 'pending' END AS member_submission_status,
   CASE WHEN COALESCE(ds.asp_submitted, 0) = 1 THEN 'submitted' ELSE 'pending' END AS asp_submission_status,
   CASE
