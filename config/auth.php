@@ -171,9 +171,73 @@ if (!function_exists('is_login_instance_active')) {
             $stmt->execute([$instanceId]);
             return (int) $stmt->fetchColumn() === 1;
         } catch (Throwable $e) {
-            // Before migration: do not invalidate existing PHP sessions.
-            return true;
+            error_log('[Aapla Sarthi Auth] login instance validation failed: ' . $e->getMessage());
+            return false;
         }
+    }
+}
+
+if (!function_exists('auth_session_validation_status')) {
+    /**
+     * Return valid, invalid, or unavailable after checking the session against current RBAC data.
+     */
+    function auth_session_validation_status(): string
+    {
+        start_secure_session();
+
+        $user = $_SESSION['auth_user'] ?? null;
+        if (!is_array($user) || !isset($user['id'], $user['role'])) {
+            return 'invalid';
+        }
+
+        $userId = $user['id'];
+        if (
+            (!is_int($userId) && !(is_string($userId) && ctype_digit($userId)))
+            || (int) $userId <= 0
+        ) {
+            unset($_SESSION['auth_user']);
+            return 'invalid';
+        }
+
+        $role = strtolower(trim((string) $user['role']));
+        $instanceId = (string) ($user['login_instance_id'] ?? '');
+        if (
+            !is_valid_role($role)
+            || !preg_match('/^[a-f0-9]{64}$/i', $instanceId)
+        ) {
+            unset($_SESSION['auth_user']);
+            return 'invalid';
+        }
+
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'SELECT li.login_instance_id
+                 FROM login_instances li
+                 INNER JOIN users u ON u.id = li.user_id
+                 INNER JOIN user_roles ur ON ur.user_id = u.id
+                 INNER JOIN roles r ON r.id = ur.role_id
+                 WHERE li.login_instance_id = ?
+                   AND li.user_id = ?
+                   AND LOWER(li.role) = ?
+                   AND li.revoked_at IS NULL
+                   AND u.status = \'active\'
+                   AND LOWER(r.name) = ?
+                   AND r.is_active = 1
+                 LIMIT 1'
+            );
+            $stmt->execute([$instanceId, $userId, $role, $role]);
+            if ($stmt->fetchColumn() === false) {
+                unset($_SESSION['auth_user']);
+                return 'invalid';
+            }
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] session revalidation failed: ' . $e->getMessage());
+            return 'unavailable';
+        }
+
+        touch_login_instance($instanceId);
+        return 'valid';
     }
 }
 
@@ -215,27 +279,7 @@ if (!function_exists('is_logged_in')) {
      */
     function is_logged_in(): bool
     {
-        start_secure_session();
-
-        $user = $_SESSION['auth_user'] ?? null;
-        if (!is_array($user) || !isset($user['id'], $user['role'])) {
-            return false;
-        }
-
-        if (!is_valid_role((string) $user['role'])) {
-            return false;
-        }
-
-        $instanceId = (string) ($user['login_instance_id'] ?? '');
-        if ($instanceId !== '' && !is_login_instance_active($instanceId)) {
-            unset($_SESSION['auth_user']);
-            return false;
-        }
-
-        if ($instanceId !== '') {
-            touch_login_instance($instanceId);
-        }
-        return true;
+        return auth_session_validation_status() === 'valid';
     }
 }
 
@@ -346,8 +390,16 @@ if (!function_exists('require_login')) {
      */
     function require_login(?string $loginRedirectPath = null): void
     {
-        if (is_logged_in()) {
+        $validationStatus = auth_session_validation_status();
+        if ($validationStatus === 'valid') {
             return;
+        }
+
+        if ($validationStatus === 'unavailable') {
+            deny_unauthorized_access(
+                503,
+                'Authentication service is temporarily unavailable. Please try again later.'
+            );
         }
 
         $configuredLogin = (string) env_value('AUTH_LOGIN_PATH', '');
@@ -367,7 +419,14 @@ if (!function_exists('require_role')) {
     {
         require_login($loginRedirectPath);
 
-        if (!has_role($allowedRoles)) {
+        $role = strtolower(trim((string) ($_SESSION['auth_user']['role'] ?? '')));
+        $roles = is_array($allowedRoles) ? $allowedRoles : [$allowedRoles];
+        $normalized = array_map(
+            static fn ($item): string => strtolower(trim((string) $item)),
+            $roles
+        );
+
+        if (!in_array($role, $normalized, true)) {
             deny_unauthorized_access(403, 'Access denied. You do not have permission to view this page.');
         }
     }
