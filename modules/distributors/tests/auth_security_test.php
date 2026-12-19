@@ -505,6 +505,118 @@ try {
         $cAdmPost['status'] === 302 && $rSsoTeamE['status'] === 200 && str_contains($rSsoTeamE['body'], 'Logged in as'),
         'Central Admin login SSO seamlessly accesses Team E admin/approvals.php via unified aapla_sarthi_session'
     );
+
+    // 8. Production fail-closed default: bootstrap defaults APP_ENV to production and forgot_password hides devLink
+    $distModuleDir = DIST_PROJECT_ROOT . '/modules/distributors';
+    $bootstrapSrc = (string) file_get_contents($distModuleDir . '/includes/bootstrap.php');
+    $prodFallbackOk = str_contains($bootstrapSrc, "env_value('APP_ENV', 'production')")
+        && !str_contains($bootstrapSrc, "env_value('APP_ENV', 'development')")
+        && (!is_file($distModuleDir . '/config.local.php') && (getenv('APP_ENV') === false || getenv('APP_ENV') === '') ? !dist_is_dev() : true);
+    $prodPort = find_free_port();
+    $prodEnv  = $env;
+    $prodEnv['APP_ENV'] = 'production';
+    $prodCmd = sprintf(
+        'php -d session.save_path=%s -S 127.0.0.1:%d -t %s',
+        escapeshellarg($sessDir),
+        $prodPort,
+        escapeshellarg(DIST_PROJECT_ROOT)
+    );
+    $prodProc = proc_open($prodCmd, [0 => ['pipe', 'r'], 1 => ['file', $sessDir . '/prod_server.log', 'a'], 2 => ['file', $sessDir . '/prod_server.err', 'a']], $prodPipes, DIST_PROJECT_ROOT, $prodEnv);
+    $prodLinkHidden = false;
+    if (is_resource($prodProc)) {
+        try {
+            $prodReady = false;
+            for ($i = 0; $i < 30; $i++) {
+                $s = @stream_socket_client("tcp://127.0.0.1:{$prodPort}", $en, $es, 0.2);
+                if ($s) {
+                    fclose($s);
+                    $prodReady = true;
+                    break;
+                }
+                usleep(100000);
+            }
+            if ($prodReady) {
+                $fpGet = http_call('127.0.0.1', $prodPort, 'GET', '/modules/distributors/forgot_password.php');
+                $fpPost = http_call('127.0.0.1', $prodPort, 'POST', '/modules/distributors/forgot_password.php', $fpGet['cookies'], [
+                    'csrf_token' => extract_csrf($fpGet['body']),
+                    'email'      => 'secdist@example.com',
+                ]);
+                $prodLinkHidden = $fpPost['status'] === 200
+                    && str_contains($fpPost['body'], 'If an approved Distributor account matches that email')
+                    && !str_contains($fpPost['body'], 'Development mode helper')
+                    && !str_contains($fpPost['body'], 'activate.php?token=');
+            }
+        } finally {
+            proc_terminate($prodProc);
+            proc_close($prodProc);
+        }
+    }
+    sec_assert(
+        $prodFallbackOk && $prodLinkHidden,
+        'bootstrap APP_ENV defaults fail-closed to production and forgot_password suppresses reset token links in production'
+    );
+
+    // 9. Library-level dist_change_password revokes other login_instances (or all when no preserve ID is passed)
+    $distPass3 = 'DistPass!2028';
+    $distPass4 = 'DistPass!2029';
+    $libInstKeep   = bin2hex(random_bytes(32));
+    $libInstRevoke = bin2hex(random_bytes(32));
+    $insInstStmt   = $pdo->prepare(
+        "INSERT INTO login_instances (login_instance_id, user_id, role, session_id_hash, ip_address, user_agent)
+         VALUES (?, ?, 'distributor', ?, '127.0.0.1', 'Lib-Test')"
+    );
+    $insInstStmt->execute([$libInstKeep, $distUserId, hash('sha256', 'lib-keep')]);
+    $insInstStmt->execute([$libInstRevoke, $distUserId, hash('sha256', 'lib-revoke')]);
+    $libCpKeep = dist_change_password($pdo, $distUserId, $distPass2, $distPass3, $distSchema, $libInstKeep);
+    $keepRevAt1   = $pdo->query("SELECT revoked_at FROM login_instances WHERE login_instance_id = " . $pdo->quote($libInstKeep))->fetchColumn();
+    $revokeRevAt1 = $pdo->query("SELECT revoked_at FROM login_instances WHERE login_instance_id = " . $pdo->quote($libInstRevoke))->fetchColumn();
+
+    $libInstExtra = bin2hex(random_bytes(32));
+    $insInstStmt->execute([$libInstExtra, $distUserId, hash('sha256', 'lib-extra')]);
+    $libCpAll = dist_change_password($pdo, $distUserId, $distPass3, $distPass4, $distSchema);
+    $keepRevAt2  = $pdo->query("SELECT revoked_at FROM login_instances WHERE login_instance_id = " . $pdo->quote($libInstKeep))->fetchColumn();
+    $extraRevAt2 = $pdo->query("SELECT revoked_at FROM login_instances WHERE login_instance_id = " . $pdo->quote($libInstExtra))->fetchColumn();
+    sec_assert(
+        $libCpKeep['success'] === true && $keepRevAt1 === null && $revokeRevAt1 !== false && $revokeRevAt1 !== null
+        && $libCpAll['success'] === true && $keepRevAt2 !== false && $keepRevAt2 !== null && $extraRevAt2 !== false && $extraRevAt2 !== null,
+        'Direct dist_change_password revokes concurrent login_instances cleanly while optionally preserving active instance'
+    );
+
+    // 10. Distributor login enforces audit_logs lockout (without legacy failed_logins columns), including unknown IDs
+    $pdo->exec("DELETE FROM audit_logs WHERE action = 'distributor_login_failed'");
+    $failCountBeforeLock = true;
+    for ($i = 0; $i < DIST_MAX_FAILED_LOGINS; $i++) {
+        $g = http_call('127.0.0.1', $port, 'GET', '/modules/distributors/login.php');
+        $ident = $i < 3 ? 'UNKNOWN-DIST-999' : (string) $distApprove['code'];
+        $p = http_call('127.0.0.1', $port, 'POST', '/modules/distributors/login.php', $g['cookies'], [
+            'csrf_token' => extract_csrf($g['body']),
+            'identifier' => $ident,
+            'password'   => 'WrongPassword!1',
+        ]);
+        if ($p['status'] !== 200 || !str_contains($p['body'], 'Invalid credentials or account not yet activated.')) {
+            $failCountBeforeLock = false;
+        }
+    }
+    $gLock = http_call('127.0.0.1', $port, 'GET', '/modules/distributors/login.php');
+    $pLocked = http_call('127.0.0.1', $port, 'POST', '/modules/distributors/login.php', $gLock['cookies'], [
+        'csrf_token' => extract_csrf($gLock['body']),
+        'identifier' => (string) $distApprove['code'],
+        'password'   => $distPass4,
+    ]);
+    $pdo->exec("DELETE FROM audit_logs WHERE action = 'distributor_login_failed'");
+    $gAfterUnlock = http_call('127.0.0.1', $port, 'GET', '/modules/distributors/login.php');
+    $pUnlocked = http_call('127.0.0.1', $port, 'POST', '/modules/distributors/login.php', $gAfterUnlock['cookies'], [
+        'csrf_token' => extract_csrf($gAfterUnlock['body']),
+        'identifier' => (string) $distApprove['code'],
+        'password'   => $distPass4,
+    ]);
+    sec_assert(
+        $failCountBeforeLock
+        && $pLocked['status'] === 200
+        && str_contains($pLocked['body'], 'Too many failed login attempts.')
+        && $pUnlocked['status'] === 303,
+        'Distributor login enforces central audit_logs lockout across unknown & valid identifiers and permits valid login once cleared'
+    );
 } finally {
     $pdo->prepare("UPDATE roles SET is_active = 1 WHERE name IN ('admin', 'distributor')")->execute();
     proc_terminate($proc);

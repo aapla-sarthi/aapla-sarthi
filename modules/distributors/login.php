@@ -56,7 +56,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([strtolower($identifier), strtoupper($identifier)]);
         $user = $stmt->fetch();
 
-        $locked = $hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time();
+        $auditLocked = false;
+        if ($distSchema->hasTable('audit_logs')) {
+            $clientIp = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            if ($clientIp !== '' || $user) {
+                $failStmt = $pdo->prepare(
+                    "SELECT COUNT(*) FROM audit_logs
+                     WHERE action = 'distributor_login_failed'
+                       AND created_at > (NOW() - INTERVAL " . DIST_LOCK_MINUTES . " MINUTE)
+                       AND ((? <> '' AND ip_address = ?) OR (record_id IS NOT NULL AND record_id = ?))"
+                );
+                $failStmt->execute([$clientIp, $clientIp, $user ? (string) $user['id'] : '__none__']);
+                $auditLocked = ((int) $failStmt->fetchColumn()) >= DIST_MAX_FAILED_LOGINS;
+            }
+        }
+
+        $locked = $auditLocked || ($hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time());
 
         if ($locked) {
             $error = 'Too many failed login attempts. Please try again after ' . DIST_LOCK_MINUTES . ' minutes.';
@@ -83,18 +98,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             if (!$user) {
                 password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
+                dist_audit($pdo, 'distributor_login_failed', 'users', null, 'Failed login attempt for unknown distributor', null);
+            } elseif ($hasLockoutCols) {
+                $fails = (int) ($user['failed_logins'] ?? 0) + 1;
+                $lockUntil = $fails >= DIST_MAX_FAILED_LOGINS
+                    ? date('Y-m-d H:i:s', time() + DIST_LOCK_MINUTES * 60)
+                    : null;
+                $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
+                    ->execute([$lockUntil ? 0 : $fails, $lockUntil, (int) $user['id']]);
+                dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], $lockUntil ? 'Account locked after failed attempts' : null, (int) $user['id']);
             } else {
-                if ($hasLockoutCols) {
-                    $fails = (int) ($user['failed_logins'] ?? 0) + 1;
-                    $lockUntil = $fails >= DIST_MAX_FAILED_LOGINS
-                        ? date('Y-m-d H:i:s', time() + DIST_LOCK_MINUTES * 60)
-                        : null;
-                    $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
-                        ->execute([$lockUntil ? 0 : $fails, $lockUntil, (int) $user['id']]);
-                    dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], $lockUntil ? 'Account locked after failed attempts' : null, (int) $user['id']);
-                } else {
-                    dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], 'Failed login attempt', (int) $user['id']);
-                }
+                dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], 'Failed login attempt', (int) $user['id']);
             }
             $error = 'Invalid credentials or account not yet activated.';
         }

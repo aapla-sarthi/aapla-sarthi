@@ -20,7 +20,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($pwErr !== null) {
         $error = $pwErr;
     } else {
-        $res = dist_change_password($pdo, $userId, $currentPassword, $newPassword, $distSchema);
+        $currentInstanceId = is_array($_SESSION['auth_user'] ?? null)
+            ? trim((string) ($_SESSION['auth_user']['login_instance_id'] ?? ''))
+            : '';
+        $res = dist_change_password(
+            $pdo,
+            $userId,
+            $currentPassword,
+            $newPassword,
+            $distSchema,
+            $currentInstanceId !== '' ? $currentInstanceId : null
+        );
         if ($res['success']) {
             regenerate_session_safely();
             dist_sync_login_instance_session_hash($pdo, $distSchema, true);
