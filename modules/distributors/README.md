@@ -65,15 +65,9 @@ Plain PHP 8.2+ + PDO (MySQL/MariaDB) implementation for **Team E — Distributor
    ```bash
    php modules/distributors/tests/run_tests.php
    ```
-3. Run central `main` schema compatibility tests (uses a `*_test` DB only):
-   ```bash
-   DB_HOST=127.0.0.1 DB_NAME=aapla_sarthi_test DB_USER=aapla_dev DB_PASS=local_dev_only php modules/distributors/tests/main_schema_compat_test.php
-   ```
-4. Run full draft-schema IDOR & integration tests (uses a `*_test` DB only):
-   ```bash
-   DB_HOST=127.0.0.1 DB_NAME=aapla_sarthi_test DB_USER=aapla_dev DB_PASS=local_dev_only php modules/distributors/tests/integration_idor_test.php
-   ```
-5. Create root `.env` from `.env.example` (after importing `database/schema.sql` + `database/seed.sql` into `aapla_sarthi`) or copy `modules/distributors/config.local.example.php` to `modules/distributors/config.local.php`, then start PHP dev server:
+3. Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, and either supported username/password pair in a private environment for a disposable `*_test` database. Never put credentials in the command line or use production data.
+4. Run `php modules/distributors/tests/main_schema_compat_test.php` and, if its required test schema is available, `php modules/distributors/tests/integration_idor_test.php`. These tests write test fixtures; do not point them at a shared or production database.
+5. Create root `.env` from `.env.example` and fill the database settings. The distributor module uses the shared `config/db.php` connection. The ignored `modules/distributors/config.local.php` is a compatibility fallback only when no root/process `DB_*` settings are supplied; its database values are passed through the shared connector. Then start the PHP development server:
    ```bash
    php -S 127.0.0.1:8000
    ```

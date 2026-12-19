@@ -5,8 +5,8 @@
  * Reads database settings from environment variables without hardcoding
  * credentials, table names, or schema details.
  *
- * IMPORTANT: Do not execute queries against tables until the Database Team
- * provides and merges the approved database/schema.sql.
+ * Database settings come from the project-root .env file or the process
+ * environment. See the repository README for fresh install and upgrade steps.
  */
 
 declare(strict_types=1);
@@ -20,14 +20,24 @@ if (!function_exists('db_config')) {
      */
     function db_config(): array
     {
+        $username = env_value('DB_USERNAME');
+        if ($username === null || $username === '') {
+            $username = env_value('DB_USER', '');
+        }
+
+        $password = env_value('DB_PASSWORD');
+        if ($password === null) {
+            $password = env_value('DB_PASS', '');
+        }
+
         return [
             'driver' => 'mysql',
             'host' => (string) env_value('DB_HOST', ''),
             'port' => (string) env_value('DB_PORT', '3306'),
             'database' => (string) env_value('DB_NAME', ''),
-            'username' => (string) env_value('DB_USERNAME', ''),
+            'username' => (string) $username,
             // Empty password is valid in local XAMPP setups; never log or print this value.
-            'password' => (string) (env_value('DB_PASSWORD', '') ?? ''),
+            'password' => (string) $password,
             'charset' => (string) env_value('DB_CHARSET', 'utf8mb4'),
         ];
     }
@@ -65,7 +75,7 @@ if (!function_exists('get_db_connection')) {
 
         $cfg = db_config();
         if (!is_database_configured()) {
-            error_log('[Aapla Sarthi DB] Database environment variables (DB_HOST, DB_NAME, DB_USERNAME) are incomplete.');
+            error_log('[Aapla Sarthi DB] Database environment variables (DB_HOST, DB_NAME, DB_USERNAME or DB_USER) are incomplete.');
             throw new RuntimeException('Database connection is not configured yet.');
         }
 

@@ -124,9 +124,11 @@ if (PHP_SAPI !== 'cli') {
 }
 
 // ---------------------------------------------------------------- Helpers
-function e(?string $value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+if (!function_exists('e')) {
+    function e(?string $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
 }
 
 function redirect(string $to): never
