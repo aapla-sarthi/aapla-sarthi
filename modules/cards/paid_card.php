@@ -230,7 +230,7 @@ if ($download) {
                     </div>
                 </div>
                 <footer class="card-footer-back">
-                    <span>मदत क्रमांक: <?= e($mrDigits($phone)) ?></span>
+                    <span>मदत क्रमांक: 86899 57655</span>
                     <span>www.aaplasarthi.in</span>
                     <span><?= e($c['card_number']) ?></span>
                 </footer>
