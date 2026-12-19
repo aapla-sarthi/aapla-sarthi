@@ -14,10 +14,6 @@ INSERT IGNORE INTO roles (name, display_name, access_scope) VALUES
 ('member', 'Member', 'public'),
 ('asp', 'Authorised Service Provider', 'hybrid');
 
-UPDATE roles SET access_scope = 'internal' WHERE name IN ('admin', 'distributor', 'vendor');
-UPDATE roles SET access_scope = 'public' WHERE name = 'member';
-UPDATE roles SET access_scope = 'hybrid' WHERE name = 'asp';
-
 INSERT IGNORE INTO permissions (code, name, access_scope) VALUES
 ('public.asp.search', 'Search authorised service providers', 'public'),
 ('public.health_card.register', 'Register for a Health Card', 'public'),
@@ -150,7 +146,7 @@ INSERT IGNORE INTO card_plans (plan_key, card_type, card_prefix, name, price, ac
 ('silver_health', 'health', 'H', 'Silver Health', 150.00, 30, 12, FALSE, 30, TRUE,
  '{"en":{"name":"Silver Health","description":"Includes diagnostic centres, medical stores, and participating hospitals.","savings":"","benefits":["Diagnostic Centres","Medical Stores","Hospitals"]}}'),
 ('premium_health', 'health', 'H', 'Premium Health', 200.00, 30, 12, FALSE, 40, TRUE,
- '{"en":{"name":"Premium Health","description":"Complete healthcare discount coverage including doctor clinics & OPD.","savings":"","benefits":["Diagnostic Centres","Medical Stores","Hospitals","Doctor Clinics"]}}'),
+ '{"en":{"name":"Premium Health","description":"Complete healthcare discount coverage including doctor clinics & OPD.","savings":"","benefits":["Diagnostic Centres","Medical Stores","Hospitals","Clinics and Doctors"]}}'),
 ('gold', 'gold', 'G', 'Aapla Suvidha Gold Card', 299.00, 30, 12, TRUE, 50, TRUE,
  '{"en":{"name":"Aapla Suvidha Gold Card","description":"All healthcare discounts plus everyday savings across lifestyle & local businesses.","savings":"","benefits":["All healthcare partners","Kirana, grocery & vegetable shops","Beauty parlours, salons, garages & vehicle washing","Resorts and other registered partner businesses"]}}');
 

@@ -16,13 +16,17 @@ Official repository for the **Aapla Sarthi** dynamic website, multi-role managem
 4. **MySQL Server** *(Optional if you use XAMPP's built-in MySQL/MariaDB)*
 5. **MySQL Workbench** *(Optional if you prefer phpMyAdmin)*
 
+The shared schema targets **MariaDB 10.4+** or **MySQL 8.0.16+**. It uses InnoDB,
+JSON, foreign keys, enforced `CHECK` constraints, views, and triggers. Enable PHP's
+`pdo_mysql` extension for web and CLI PHP.
+
 ---
 
-## 2. CRITICAL: Read Before Coding (Database-First Rule)
-1. **Team G** will first design and create the central database schema in **`database/schema.sql`** and **`seed.sql`** (along with `config/db.example.php` and shared `config/auth.php`).
-2. Team G will push these files to the **`team-g`** branch and merge them into **`main`**.
-3. **All other teams (A–F) MUST WAIT** until Team G announces that `database/schema.sql` is merged into `main`.
-4. Once merged, every student must run `git pull origin main` on their team branch, import `database/schema.sql`, and begin coding inside their assigned folder.
+## 2. Shared Integration Rules
+1. Use the checked-in central schema, seed, database connector, and authentication helpers.
+2. Keep local credentials in the ignored root `.env`; do not commit credentials or edit PHP source to configure a machine.
+3. Keep team-specific business rules in their owning modules. Resolve cross-team rule conflicts with the project lead rather than changing them in code.
+4. Do not run schema or seed scripts against production without a verified backup and database-owner approval.
 
 ---
 
@@ -35,41 +39,95 @@ Official repository for the **Aapla Sarthi** dynamic website, multi-role managem
 git clone https://github.com/aapla-sarthi/aapla-sarthi.git
 cd aapla-sarthi
 ```
-3. Switch to **your own team's branch** (replace `team-f` with your team):
-```bash
-git checkout team-f
-```
+3. Use only the branch authorized for your task. Do not switch branches while you have uncommitted work.
 
-### Step B: Set Up the Database (After Team G Merges Schema)
+### Step B: Configure the shared database connection
+1. Copy the example environment file in the project root:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Edit only the local `DB_*` values in `.env` to match your local MySQL/MariaDB
+   account and database. Do not put database credentials in PHP files.
+3. `DB_USERNAME` and `DB_PASSWORD` are the canonical names. For backward
+   compatibility, the shared connection also accepts `DB_USER` and `DB_PASS` if
+   the canonical names are not set.
+4. `.env` is ignored by Git. Never commit it, and do not point local schema setup
+   at production.
+
+The shared connector is `config/db.php`; it loads the project-root `.env` through
+`config/app.php`. `config/db.example.php` is a reference only and is not loaded by
+the application. Do not replace `config/db.php`.
+
+### Step C: Initialize a fresh local database
 1. Open **XAMPP Control Panel** and start **Apache** and **MySQL**.
    *(If you use standalone MySQL Workbench, start only Apache in XAMPP.)*
 2. Open **phpMyAdmin** (`http://localhost/phpmyadmin`) or **MySQL Workbench**.
-3. Import and run **`database/schema.sql`** first.
-4. Import and run **`database/seed.sql`** second (if provided by Team G for test logins).
+3. Use a new, empty local database. The committed SQL selects `aapla_sarthi` and
+   creates it if missing; the importing DB account therefore needs database
+   creation privileges. Set `DB_NAME=aapla_sarthi` to use the default.
+4. Run `database/schema.sql` first, then `database/seed.sql`.
+5. In phpMyAdmin/Workbench, confirm the selected database and check
+   `SELECT VERSION(), DATABASE();` before using the application.
 
-### Step C: Connect PHP to Your Database
-1. Go to the `config/` folder.
-2. Copy `db.example.php` and rename the copy to **`db.php`**.
-3. Open `config/db.php` and enter your local MySQL password (usually blank `""` in XAMPP).
+The SQL scripts hardcode `aapla_sarthi`; setting `DB_NAME` alone does not retarget
+an import. For isolated validation using (for example) `aapla_sarthi_test`, create
+that empty local database and use reviewed temporary copies of both SQL scripts
+with only their database-creation/selection statements changed to the test name.
+Do not edit the committed schema or seed for this purpose.
 
-### Step D: Test It
-Open your browser and go to: `http://localhost/aapla-sarthi/`
+If your hosting provider has already created a differently named database and
+does not grant `CREATE DATABASE`, do not run the committed scripts unchanged:
+`schema.sql` contains both `CREATE DATABASE` and `USE aapla_sarthi`, and
+`seed.sql` contains `USE aapla_sarthi`. In a reviewed deployment copy only,
+comment out the schema's `CREATE DATABASE`/`USE` statements and the seed's `USE`
+statement, then select the approved pre-created database before importing. Keep
+the committed files unchanged and confirm `DB_NAME` matches that database.
+
+### Step D: Upgrade an existing database safely
+`database/schema.sql` is the canonical installer and includes selected conditional
+upgrades for known earlier schema versions. New tables use
+`CREATE TABLE IF NOT EXISTS`; that statement does **not** add missing columns to
+an already-existing table. The schema contains explicit conditional `ALTER TABLE`
+steps for the supported additions. The separate file in `database/migrations/`
+is a narrow historical migration, not a general migration runner.
+
+Before upgrading an existing database:
+
+1. Take a database backup and verify that it can be restored.
+2. Restore that backup to an isolated staging/test database first.
+3. Review the schema diff and run `database/schema.sql`, followed by
+   `database/seed.sql`, against the restored copy.
+4. Inspect the database version, tables, columns, foreign keys, indexes, views,
+   and triggers, then run the relevant application tests.
+5. Get the database owner's approval and schedule an appropriate maintenance
+   window before any production upgrade.
+
+The scripts are not wrapped in a transaction: MySQL/MariaDB DDL may commit
+implicitly. Re-running the schema can recreate same-named views/triggers and
+perform the schema's explicit data backfills. Do not treat a failed partial
+execution as rolled back; restore the backup or repair the staging copy before
+retrying. Never use a production database for first-run or repeatability tests.
+
+The discount schema includes durable request keys, original submission/receipt
+metadata, purchase reconciliation and history, notification reservations,
+card-to-plan and offer relationships, and Admin correction history. These
+structures provide database support only; Team D still owns submission handlers,
+receipt processing, eligibility, notifications/email execution and Admin APIs.
+Team F still owns offline synchronization.
+
+### Step E: Test it locally
+In XAMPP, open **Config → PHP (php.ini)** and enable the required extensions:
+`pdo_mysql`, `mbstring`, `fileinfo`, `gd`, `curl`, and `openssl`. `curl` is used
+by payment integrations; `openssl` supports TLS mail. Check the CLI runtime with
+`C:\xampp\php\php.exe -m`, then restart Apache so it uses the same configuration.
+Start Apache and MySQL in XAMPP and open `http://localhost/aapla-sarthi/`.
 
 ---
 
-## 4. Daily Git Workflow
-Before you start coding every day, get the latest updates from `main`:
-```bash
-git pull origin main
-```
-
-When you finish a feature, push it to **your team's branch**:
-```bash
-git add .
-git commit -m "Short description of what you built"
-git push origin team-f
-```
-Then go to GitHub and open a **Pull Request (PR)** from your branch (`team-x`) into `main` so Team G / your Team Leader can review and merge it.
+## 4. Git Workflow
+Follow the project lead's branch and review process. Check `git status` before
+working, preserve existing local changes, and do not switch branches, commit,
+push, or merge without explicit authorization.
 
 ---
 
@@ -80,7 +138,7 @@ Then go to GitHub and open a **Pull Request (PR)** from your branch (`team-x`) i
 * **Team B (Health Card, Gold Card & Free Health Awareness):** `modules/cards/`
 * **Team C (Authorised Service Provider – ASP Module):** `modules/asp/`
 * **Team D (Discount Management System):** `modules/discounts/`
-* **Team E (Distributor Module – 30% Vendor / 10% Member):** `modules/distributors/`
+* **Team E (Distributor Module):** `modules/distributors/`
 * **Team F (Authorised Vendor Module – 20% Member):** `modules/vendors/`
 * **Team G (Admin Dashboard, Database, Auth, Integration, PWA):** `modules/admin/`, `database/`, `config/`
 

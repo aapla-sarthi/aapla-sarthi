@@ -2,8 +2,9 @@
 /**
  * Aapla Sarthi - Database Configuration Example (Placeholders Only)
  *
- * Copy this file to config/db_local.php or configure the root .env file
- * (recommended; see .env.example). Never commit real database passwords.
+ * Reference example only. The application does not load this file; it reads
+ * the project-root .env file or process environment through config/db.php.
+ * Never commit real database passwords.
  *
  * Example .env values:
  *   DB_HOST=127.0.0.1

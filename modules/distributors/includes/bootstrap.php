@@ -2,10 +2,9 @@
 /**
  * Team E (Distributor Module) Bootstrap
  *
- * Central-contract compatibility order:
- *   1. Central config/db.php and config/auth.php (when Team G merges them into main)
- *   2. Git-ignored modules/distributors/config.local.php
- *   3. Local XAMPP/MySQL defaults (127.0.0.1 / root / aapla_sarthi)
+ * Uses the shared database connector and authentication/session helpers.
+ * The ignored module-local file remains a compatibility source for local DB
+ * settings when the root environment has not supplied any DB settings.
  */
 declare(strict_types=1);
 
@@ -15,6 +14,8 @@ if (!defined('DIST_ROOT')) {
 if (!defined('DIST_PROJECT_ROOT')) {
     define('DIST_PROJECT_ROOT', dirname(__DIR__, 3));
 }
+
+require_once DIST_PROJECT_ROOT . '/config/app.php';
 
 const DIST_SESSION_IDLE_SECONDS = 1800; // 30 minutes
 const DIST_MAX_FAILED_LOGINS    = 5;
@@ -55,13 +56,13 @@ function dist_config(): array
     }
 
     $defaults = [
-        'app_env' => (string) (getenv('APP_ENV') ?: 'development'),
+        'app_env' => (string) env_value('APP_ENV', 'development'),
         'db' => [
-            'host' => (string) (getenv('DB_HOST') ?: '127.0.0.1'),
-            'port' => (int) (getenv('DB_PORT') ?: 3306),
-            'name' => (string) (getenv('DB_NAME') ?: 'aapla_sarthi'),
-            'user' => (string) (getenv('DB_USER') ?: 'root'),
-            'pass' => (string) (getenv('DB_PASS') ?: ''),
+            'host' => (string) env_value('DB_HOST', ''),
+            'port' => (int) env_value('DB_PORT', 3306),
+            'name' => (string) env_value('DB_NAME', ''),
+            'user' => (string) (env_value('DB_USERNAME') ?: env_value('DB_USER', '')),
+            'pass' => (string) (env_value('DB_PASSWORD') ?? env_value('DB_PASS', '')),
         ],
         // Updated confirmed rates: Distributor = 10%, Vendor = 20% (DB commission_rules overrides these).
         'commission' => [
@@ -71,10 +72,10 @@ function dist_config(): array
             'allow_payout_mutation_by_admin_only'     => true,
         ],
         'mail' => [
-            'admin_email' => (string) (getenv('AAPLA_ADMIN_EMAIL') ?: 'aaplasarthi@gmail.com'),
-            'from_email'  => (string) (getenv('MAIL_FROM_ADDRESS') ?: 'no-reply@aaplasarthi.in'),
+            'admin_email' => (string) (env_value('AAPLA_ADMIN_EMAIL') ?: env_value('MAIL_ADMIN_ADDRESS', 'aaplasarthi@gmail.com')),
+            'from_email'  => (string) env_value('MAIL_FROM_ADDRESS', 'no-reply@aaplasarthi.in'),
             'from_name'   => 'Aapla Sarthi Distributor Portal',
-            'transport'   => (string) (getenv('AAPLA_MAIL_TRANSPORT') ?: 'log'),
+            'transport'   => (string) env_value('AAPLA_MAIL_TRANSPORT', env_value('MAIL_MAILER', 'log')),
         ],
     ];
 
@@ -91,16 +92,35 @@ function dist_config(): array
         $loaded = $defaults;
     }
 
-    // Explicit process environment variables (e.g. CLI test overrides) take precedence over config.local.php.
-    foreach (['DB_HOST' => 'host', 'DB_NAME' => 'name', 'DB_USER' => 'user', 'DB_PASS' => 'pass'] as $envKey => $dbKey) {
-        $envVal = getenv($envKey);
-        if ($envVal !== false && $envVal !== '') {
+    // Root .env and process environment override the legacy module-local file.
+    $loaded['app_env'] = (string) env_value('APP_ENV', $loaded['app_env']);
+    $loaded['mail']['transport'] = (string) env_value(
+        'AAPLA_MAIL_TRANSPORT',
+        env_value('MAIL_MAILER', $loaded['mail']['transport'])
+    );
+    foreach (['DB_HOST' => 'host', 'DB_NAME' => 'name'] as $envKey => $dbKey) {
+        $envVal = env_value($envKey);
+        if ($envVal !== null && $envVal !== '') {
             $loaded['db'][$dbKey] = $envVal;
         }
     }
-    $envPort = getenv('DB_PORT');
-    if ($envPort !== false && $envPort !== '') {
+    $envPort = env_value('DB_PORT');
+    if ($envPort !== null && $envPort !== '') {
         $loaded['db']['port'] = (int) $envPort;
+    }
+    $envUser = env_value('DB_USERNAME');
+    if ($envUser === null || $envUser === '') {
+        $envUser = env_value('DB_USER');
+    }
+    if ($envUser !== null && $envUser !== '') {
+        $loaded['db']['user'] = (string) $envUser;
+    }
+    $envPassword = env_value('DB_PASSWORD');
+    if ($envPassword === null) {
+        $envPassword = env_value('DB_PASS');
+    }
+    if ($envPassword !== null) {
+        $loaded['db']['pass'] = (string) $envPassword;
     }
 
     return $loaded;
@@ -114,34 +134,44 @@ function dist_is_dev(): bool
 
 // ---------------------------------------------------------------- Database ($pdo)
 $centralDb = DIST_PROJECT_ROOT . '/config/db.php';
-$hasExplicitCliDb = getenv('DB_NAME') !== false && getenv('DB_NAME') !== '';
-if (is_file($centralDb) && filesize($centralDb) > 0) {
-    require_once $centralDb;
-    if (
-        !$hasExplicitCliDb
-        && !isset($pdo)
-        && function_exists('is_database_configured')
-        && is_database_configured()
-        && function_exists('get_db_connection')
-    ) {
-        $pdo = get_db_connection();
+if (!is_file($centralDb) || filesize($centralDb) === 0) {
+    throw new RuntimeException('The shared database configuration is unavailable.');
+}
+
+require_once $centralDb;
+
+if (!function_exists('get_db_connection') || !function_exists('is_database_configured')) {
+    throw new RuntimeException('The shared database connector is unavailable.');
+}
+
+if (!is_database_configured() && is_file(DIST_ROOT . '/config.local.php')) {
+    $hasDatabaseEnvironment = false;
+    foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USERNAME', 'DB_PASSWORD', 'DB_USER', 'DB_PASS'] as $key) {
+        if (array_key_exists($key, $_ENV) || array_key_exists($key, $_SERVER) || getenv($key) !== false) {
+            $hasDatabaseEnvironment = true;
+            break;
+        }
+    }
+
+    if (!$hasDatabaseEnvironment) {
+        $localDb = dist_config()['db'];
+        foreach ([
+            'DB_HOST' => 'host',
+            'DB_PORT' => 'port',
+            'DB_NAME' => 'name',
+            'DB_USERNAME' => 'user',
+            'DB_PASSWORD' => 'pass',
+        ] as $key => $localKey) {
+            $value = (string) ($localDb[$localKey] ?? '');
+            if ($value !== '') {
+                $_ENV[$key] = $value;
+                $_SERVER[$key] = $value;
+            }
+        }
     }
 }
 
-if (!isset($pdo) || !($pdo instanceof PDO)) {
-    $dbCfg = dist_config()['db'];
-    $dsn = sprintf(
-        'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-        $dbCfg['host'],
-        (int) $dbCfg['port'],
-        $dbCfg['name']
-    );
-    $pdo = new PDO($dsn, (string) $dbCfg['user'], (string) $dbCfg['pass'], [
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES   => false,
-    ]);
-}
+$pdo = get_db_connection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
