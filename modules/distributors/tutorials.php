@@ -9,12 +9,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
+dist_clear_legacy_session_keys();
 $loggedInDist = null;
-$actorId = dist_current_actor_user_id();
-if ($actorId !== null) {
-    $loggedInDist = dist_find_active_distributor_by_user_id($pdo, $actorId, $distSchema);
-} elseif (!empty($_SESSION['dist_user']['id'])) {
-    $loggedInDist = dist_find_active_distributor_by_user_id($pdo, (int) $_SESSION['dist_user']['id'], $distSchema);
+if (is_logged_in() && current_user_role() === 'distributor') {
+    $actorId = dist_current_actor_user_id();
+    if ($actorId !== null) {
+        $loggedInDist = dist_find_active_distributor_by_user_id($pdo, $actorId, $distSchema);
+    }
 }
 
 $selectedCategory = trim((string) ($_GET['category'] ?? 'all'));

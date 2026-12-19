@@ -22,8 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $res = dist_change_password($pdo, $userId, $currentPassword, $newPassword, $distSchema);
         if ($res['success']) {
-            session_regenerate_id(true);
-            unset($_SESSION['_dist_csrf']);
+            regenerate_session_safely();
+            dist_sync_login_instance_session_hash($pdo, $distSchema, true);
+            unset($_SESSION['_csrf_token'], $_SESSION['_dist_csrf']);
+            generate_csrf_token();
             dist_flash('success', 'Your password has been updated securely.');
             dist_redirect('change_password.php');
         }

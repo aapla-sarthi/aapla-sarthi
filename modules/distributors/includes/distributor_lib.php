@@ -222,8 +222,12 @@ function dist_find_active_distributor_by_user_id(PDO $pdo, int $userId, SchemaAd
         return null;
     }
 
-    // Verify user account itself is active.
-    if ($schema->hasTable('users')) {
+    // Verify user account and active RBAC distributor role.
+    if ($schema->userSchemaMode() === 'rbac_tables') {
+        if (!dist_user_has_active_role($pdo, $schema, $userId, 'distributor')) {
+            return null;
+        }
+    } elseif ($schema->hasTable('users')) {
         $uStmt = $pdo->prepare('SELECT status FROM users WHERE id = ? LIMIT 1');
         $uStmt->execute([$userId]);
         $uRow = $uStmt->fetch();
@@ -565,6 +569,13 @@ function dist_admin_transition(PDO $pdo, int $distId, string $action, int $admin
                     : 'inactive';
             }
             $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$uStatus, (int) $raw['user_id']]);
+            if (in_array($target, ['suspended', 'rejected'], true) && $schema->hasTable('login_instances')) {
+                $pdo->prepare(
+                    'UPDATE login_instances
+                     SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                     WHERE user_id = ? AND revoked_at IS NULL'
+                )->execute([(int) $raw['user_id']]);
+            }
         }
 
         dist_audit($pdo, "{$action}_distributor", 'distributors', $distId, "Status {$rec['status']} -> {$target}. {$note}", $adminUserId);
@@ -727,11 +738,12 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
                 return ['success' => false, 'error' => 'This link is not valid for this account role.'];
             }
         } elseif ($userMode === 'rbac_tables') {
+            $roleActiveFilter = $schema->hasColumn('roles', 'is_active') ? ' AND r.is_active = 1' : '';
             $rChk = $pdo->prepare(
                 "SELECT 1
                  FROM user_roles ur
-                 INNER JOIN roles r ON r.id = ur.role_id
-                 WHERE ur.user_id = ? AND r.name = 'distributor'
+                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'{$roleActiveFilter}
+                 WHERE ur.user_id = ?
                  LIMIT 1"
             );
             $rChk->execute([(int) $tok['user_id']]);
@@ -785,6 +797,14 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
         } else {
             $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE id = ?')
                 ->execute([(int) $tok['id']]);
+        }
+
+        if ($schema->hasTable('login_instances')) {
+            $pdo->prepare(
+                'UPDATE login_instances
+                 SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                 WHERE user_id = ? AND revoked_at IS NULL'
+            )->execute([(int) $tok['user_id']]);
         }
 
         dist_audit($pdo, 'distributor_password_set', 'users', (int) $tok['user_id'], 'Password set via single-use token', (int) $tok['user_id']);
@@ -862,6 +882,10 @@ function dist_change_password(
 
         if ($schema->hasTable('distributor_tokens')) {
             $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([$userId]);
+        }
+        if ($schema->hasTable('password_resets')) {
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
                 ->execute([$userId]);
         }
 
