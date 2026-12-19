@@ -284,9 +284,6 @@ require_once __DIR__ . '/../../includes/header.php';
                     <p class="as-tier-desc">
                         <?= cards_label('Card registration fee is') ?> <strong><?= cards_label('₹0 (Free)') ?></strong> <?= cards_label('— get a') ?> <strong><?= cards_label('10% discount on home diagnosis') ?></strong> <?= cards_label('at authorised partner diagnostic labs & centres. (Diagnostic test charges apply after the 10% discount.)') ?>
                     </p>
-                    <div class="as-diagnostic-note">
-                        <?= cards_label('Waiting Period: 30 Days • Card Registration: 1 Dec 2026 • Card Validity From: 1 Jan 2027 To 30 Jun 2027') ?>
-                    </div>
                     <div class="as-tier-cats-label"><?= cards_label('Eligible Services:') ?></div>
                     <ul class="as-feature-list">
                         <li>
