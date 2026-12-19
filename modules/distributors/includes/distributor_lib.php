@@ -1750,8 +1750,16 @@ function dist_admin_transition_commission(
         if ($ownTx) {
             $pdo->commit();
         }
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
-        if (!empty($row['distributor_id']) && in_array($nextStatus, ['approved', 'paid', 'cancelled'], true)) {
+    // Post-commit notifications must never throw or report a committed payout as failed.
+    if (!empty($row['distributor_id']) && in_array($nextStatus, ['approved', 'paid', 'cancelled'], true)) {
+        try {
             $distSchemaForNotify = $schema ?? new SchemaAdapter($pdo);
             $distMapForNotify = $distSchemaForNotify->distributorMap();
             $distNameCol = $distMapForNotify['name_col'];
@@ -1783,12 +1791,9 @@ function dist_admin_transition_commission(
                     );
                 }
             }
+        } catch (Throwable $notifyErr) {
+            error_log('[aapla-distributors commission_notify] ' . $notifyErr->getMessage());
         }
-    } catch (Throwable $e) {
-        if ($ownTx && $pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
     }
 }
 

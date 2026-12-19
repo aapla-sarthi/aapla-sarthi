@@ -95,7 +95,7 @@ dist_render_public_top('Forgot Password', 'login');
         If an approved Distributor account matches that email, password reset instructions have been sent.
       </div>
       <?php if ($devLink !== null): ?>
-        <div class="alert alert-warn">
+        <div class="alert alert-warn" style="overflow-wrap:anywhere;word-break:break-all;">
           <strong>Development mode helper:</strong> <a href="<?= e($devLink) ?>"><?= e($devLink) ?></a>
         </div>
       <?php endif; ?>
