@@ -141,7 +141,7 @@ function dist_send_notification(
         require_once $centralMail;
     }
 
-    $transport = strtolower((string) ($cfg['transport'] ?? 'log'));
+    $transport = strtolower((string) ($cfg['transport'] ?? 'auto'));
     $centralSmtp = function_exists('mail_config') ? (array) mail_config() : [];
     $smtpUser = trim((string) ($centralSmtp['username'] ?? ''));
     $smtpPass = (string) ($centralSmtp['password'] ?? '');
@@ -211,8 +211,17 @@ function dist_send_notification(
         @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
     }
 
-    dist_log_email_record($pdo, $schema, $to, $cleanSubject, $emailType, 'sent', null, $userId);
-    return true;
+    dist_log_email_record(
+        $pdo,
+        $schema,
+        $to,
+        $cleanSubject,
+        $emailType,
+        'pending',
+        'Development log fallback (email was not delivered via SMTP)',
+        $userId
+    );
+    return false;
 }
 
 /**

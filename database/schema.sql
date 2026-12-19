@@ -285,7 +285,7 @@ CREATE TABLE IF NOT EXISTS member_registrations (
   vendor_id BIGINT UNSIGNED NULL,
   distributor_id BIGINT UNSIGNED NULL,
   registration_type ENUM('self','vendor','health_awareness') NOT NULL,
-  card_type ENUM('none','health','gold','addon_resort') NOT NULL,
+  card_type ENUM('none','health','gold','diagnostic','addon_resort') NOT NULL,
   process_scope ENUM('public','internal') NOT NULL DEFAULT 'public',
   created_by BIGINT UNSIGNED NULL,
   status ENUM('pending','successful','failed','cancelled','refunded') NOT NULL DEFAULT 'pending',
@@ -376,7 +376,7 @@ CREATE TABLE IF NOT EXISTS member_cards (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   registration_id BIGINT UNSIGNED NOT NULL UNIQUE,
   member_id BIGINT UNSIGNED NOT NULL,
-  card_type ENUM('health','gold','addon_resort') NOT NULL,
+  card_type ENUM('health','gold','diagnostic','addon_resort') NOT NULL,
   card_number VARCHAR(40) NOT NULL UNIQUE,
   verification_token VARCHAR(128) NOT NULL UNIQUE,
   qr_code_path VARCHAR(500) NULL,
@@ -397,6 +397,8 @@ CREATE TABLE IF NOT EXISTS member_cards (
     (card_type = 'health' AND card_number LIKE 'H%')
     OR
     (card_type = 'gold' AND card_number LIKE 'G%')
+    OR
+    (card_type = 'diagnostic' AND card_number LIKE 'D%')
     OR
     (card_type = 'addon_resort' AND card_number LIKE 'A%')
   ),

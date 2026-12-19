@@ -309,15 +309,19 @@ form.inline { display: inline; margin: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 
 /* ---------- Tables & Badges ---------- */
+.dist-wrap { min-width: 0; max-width: 100%; }
 .table-wrap {
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--as-white);
   border: 1px solid var(--as-line);
   border-radius: var(--as-radius);
 }
-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
-th, td { padding: .55rem .7rem; text-align: left; border-bottom: 1px solid var(--as-line); vertical-align: top; }
-th { background: var(--as-blue-soft); color: var(--as-blue-dark); font-weight: 700; white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+th, td { padding: .48rem .58rem; text-align: left; border-bottom: 1px solid var(--as-line); vertical-align: top; }
+th { background: var(--as-blue-soft); color: var(--as-blue-dark); font-weight: 700; white-space: normal; }
+td form input[type="text"], td form input[type="number"] { max-width: 150px; }
 tr:last-child td { border-bottom: 0; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .empty { padding: 1.35rem; text-align: center; color: var(--as-muted); margin: 0; }
@@ -339,7 +343,8 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .badge-suspended { background: #eceff4; color: #464e5e; }
 
 /* ---------- Alerts & Pager ---------- */
-.alert { padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1rem; border: 1px solid; font-weight: 500; }
+.alert { padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1rem; border: 1px solid; font-weight: 500; overflow-wrap: anywhere; word-break: break-word; }
+.alert a { overflow-wrap: anywhere; word-break: break-all; }
 .alert-success { background: #e2f4e8; border-color: #b4dfc2; color: #0e5a2a; }
 .alert-error { background: #fbe3e1; border-color: #efb8b3; color: #7d1a14; }
 .alert-info { background: var(--as-blue-soft); border-color: #c2d0ee; color: var(--as-blue-dark); }

@@ -224,6 +224,73 @@ $adsHtml = ob_get_clean();
 </section>
 <?php endif; ?>
 
+<!-- 5b. Watch our video (sir, 18 Dec meet): a place for the YouTube link.
+     Link comes from Admin, no code change needed:
+       1) Admin → Videos, an active video with category "Homepage" (newest by order), or
+       2) Admin → Social Links, the YouTube link.
+     Until one of these is added, the section says the video is coming soon. -->
+<?php
+$ytUrl = '';
+$ytTitle = '';
+$ytValid = static function (string $u): bool {
+    return (bool) preg_match('~^https://[^\s"<>]+$~i', $u) && filter_var($u, FILTER_VALIDATE_URL);
+};
+try {
+    $ytPdo = as_db();
+    if ($ytPdo) {
+        $ytStmt = $ytPdo->prepare(
+            "SELECT title, video_url FROM videos
+              WHERE is_active = 1 AND LOWER(TRIM(category)) = 'homepage'
+              ORDER BY display_order ASC, id DESC LIMIT 10"
+        );
+        $ytStmt->execute();
+        foreach ($ytStmt->fetchAll(PDO::FETCH_ASSOC) as $ytRow) {
+            $u = trim((string) $ytRow['video_url']);
+            if ($ytValid($u)) {            // skip a wrongly typed link, use the next one
+                $ytUrl = $u;
+                $ytTitle = trim((string) $ytRow['title']);
+                break;
+            }
+        }
+    }
+} catch (Throwable $ignored) {
+    $ytUrl = '';
+}
+if ($ytUrl === '') {
+    foreach (as_get_social_links('footer') as $ytSocial) {
+        $u = (string) ($ytSocial['url'] ?? '');
+        $isYt = ($ytSocial['icon'] ?? '') === 'youtube'
+            || stripos((string) ($ytSocial['name'] ?? ''), 'youtube') !== false
+            || preg_match('~^https://(www\.|m\.)?(youtube\.com|youtu\.be)/~i', $u);
+        if ($isYt && $ytValid($u)) {
+            $ytUrl = $u;
+            break;
+        }
+    }
+}
+?>
+<section class="section section-tint yt-section" aria-labelledby="ytTitle">
+    <div class="container">
+        <div class="yt-strip">
+            <span class="yt-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="56" height="56" fill="currentColor"><path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8zM9.7 15.1V8.9l5.8 3.1-5.8 3.1z"/></svg>
+            </span>
+            <div class="yt-text">
+                <h2 id="ytTitle"><?php echo as_e(t('yt_title')); ?></h2>
+                <p><?php echo as_e($ytTitle !== '' ? $ytTitle : t('yt_sub')); ?></p>
+                <?php if ($ytUrl !== ''): ?>
+                    <a class="yt-url" href="<?php echo as_e($ytUrl); ?>" target="_blank" rel="noopener noreferrer"><?php echo as_e($ytUrl); ?></a>
+                <?php endif; ?>
+            </div>
+            <?php if ($ytUrl !== ''): ?>
+                <a class="btn btn-primary yt-btn" href="<?php echo as_e($ytUrl); ?>" target="_blank" rel="noopener noreferrer">▶ <?php echo as_e(t('yt_watch')); ?></a>
+            <?php else: ?>
+                <span class="yt-soon"><?php echo as_e(t('yt_soon')); ?></span>
+            <?php endif; ?>
+        </div>
+    </div>
+</section>
+
 <!-- 6. Partner with us -->
 <section class="section section-blue" id="partner" aria-labelledby="partnerTitle">
     <div class="container">
