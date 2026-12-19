@@ -1076,41 +1076,6 @@ WHERE NOT EXISTS (
   WHERE e.transaction_id = dt.id
 );
 
--- Backfill purchase reconciliation flags and status from existing transactions.
--- This is a migration calculation only; later application/Admin changes should
--- maintain the history table and the flags.
-UPDATE discount_purchases dp
-SET
-  member_submission_received = EXISTS (
-    SELECT 1 FROM discount_transactions dt
-    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
-  ),
-  asp_submission_received = EXISTS (
-    SELECT 1 FROM discount_transactions dt
-    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
-  ),
-  reconciliation_status = CASE
-    WHEN NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id)
-      THEN 'neither_submitted'
-    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
-      AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
-      THEN 'missing_asp'
-    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
-      AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
-      THEN 'missing_member'
-    WHEN EXISTS (
-      SELECT 1
-      FROM discount_transactions m
-      JOIN discount_transactions a ON a.purchase_id = m.purchase_id AND a.entry_mode = 'ASP'
-      WHERE m.purchase_id = dp.purchase_id
-        AND m.entry_mode = 'member'
-        AND (m.bill_amount <> a.bill_amount
-          OR m.discount_amount <> a.discount_amount)
-    ) THEN 'mismatch'
-    ELSE 'matched'
-  END,
-  reconciliation_at = COALESCE(reconciliation_at, CURRENT_TIMESTAMP);
-
 -- Domain-specific Admin correction history, linked to the central audit log.
 CREATE TABLE IF NOT EXISTS discount_correction_history (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -1465,6 +1430,41 @@ SET @sql = IF(@constraint_exists = 0,
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+-- Backfill purchase reconciliation flags and status from existing transactions.
+-- This is a migration calculation only; later application/Admin changes should
+-- maintain the history table and the flags.
+UPDATE discount_purchases dp
+SET
+  member_submission_received = EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member'
+  ),
+  asp_submission_received = EXISTS (
+    SELECT 1 FROM discount_transactions dt
+    WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP'
+  ),
+  reconciliation_status = CASE
+    WHEN NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id)
+      THEN 'neither_submitted'
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+      AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+      THEN 'missing_asp'
+    WHEN EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'ASP')
+      AND NOT EXISTS (SELECT 1 FROM discount_transactions dt WHERE dt.purchase_id = dp.purchase_id AND dt.entry_mode = 'member')
+      THEN 'missing_member'
+    WHEN EXISTS (
+      SELECT 1
+      FROM discount_transactions m
+      JOIN discount_transactions a ON a.purchase_id = m.purchase_id AND a.entry_mode = 'ASP'
+      WHERE m.purchase_id = dp.purchase_id
+        AND m.entry_mode = 'member'
+        AND (m.bill_amount <> a.bill_amount
+          OR m.discount_amount <> a.discount_amount)
+    ) THEN 'mismatch'
+    ELSE 'matched'
+  END,
+  reconciliation_at = COALESCE(reconciliation_at, CURRENT_TIMESTAMP);
 
 -- Neutral relationship structures for Team D offers. No eligibility or offer
 -- amounts are seeded here; Team D/other teams supply authoritative rules.
