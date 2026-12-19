@@ -80,6 +80,103 @@ if (!function_exists('verify_user_password')) {
     }
 }
 
+if (!function_exists('create_login_instance_id')) {
+    /**
+     * Create a high-entropy identifier for a single authenticated login instance.
+     */
+    function create_login_instance_id(): string
+    {
+        return bin2hex(random_bytes(32));
+    }
+}
+
+if (!function_exists('persist_login_instance')) {
+    /**
+     * Persist login instance state when the central migration has been applied.
+     * Missing table support is handled as a graceful compatibility fallback.
+     */
+    function persist_login_instance(string $instanceId, int $userId, string $role): bool
+    {
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'INSERT INTO login_instances
+                 (login_instance_id, user_id, role, session_id_hash, ip_address, user_agent)
+                 VALUES (?, ?, ?, ?, ?, ?)'
+            );
+            return $stmt->execute([
+                $instanceId,
+                $userId,
+                $role,
+                hash('sha256', session_id()),
+                mb_substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+                mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
+            ]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login instance persistence skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('touch_login_instance')) {
+    function touch_login_instance(string $instanceId): void
+    {
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET last_activity_at = CURRENT_TIMESTAMP
+                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+            );
+            $stmt->execute([$instanceId]);
+        } catch (Throwable $e) {
+            // Authentication remains available before the Team G migration is applied.
+        }
+    }
+}
+
+if (!function_exists('revoke_login_instance')) {
+    function revoke_login_instance(?string $instanceId): bool
+    {
+        if ($instanceId === null || $instanceId === '') {
+            return false;
+        }
+
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                 WHERE login_instance_id = ?'
+            );
+            return $stmt->execute([$instanceId]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login instance revocation skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('is_login_instance_active')) {
+    function is_login_instance_active(string $instanceId): bool
+    {
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'SELECT COUNT(*)
+                 FROM login_instances
+                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+            );
+            $stmt->execute([$instanceId]);
+            return (int) $stmt->fetchColumn() === 1;
+        } catch (Throwable $e) {
+            // Before migration: do not invalidate existing PHP sessions.
+            return true;
+        }
+    }
+}
+
 if (!function_exists('establish_authenticated_session')) {
     /**
      * Store verified user identity inside the session after regenerating session ID.
@@ -98,6 +195,7 @@ if (!function_exists('establish_authenticated_session')) {
         }
 
         regenerate_session_safely();
+        $loginInstanceId = create_login_instance_id();
 
         $_SESSION['auth_user'] = [
             'id' => $userContext['id'],
@@ -105,7 +203,9 @@ if (!function_exists('establish_authenticated_session')) {
             'display_name' => (string) ($userContext['display_name'] ?? ''),
             'status' => (string) ($userContext['status'] ?? ''),
             'logged_in_at' => time(),
+            'login_instance_id' => $loginInstanceId,
         ];
+        persist_login_instance($loginInstanceId, (int) $userContext['id'], $role);
     }
 }
 
@@ -122,7 +222,20 @@ if (!function_exists('is_logged_in')) {
             return false;
         }
 
-        return is_valid_role((string) $user['role']);
+        if (!is_valid_role((string) $user['role'])) {
+            return false;
+        }
+
+        $instanceId = (string) ($user['login_instance_id'] ?? '');
+        if ($instanceId !== '' && !is_login_instance_active($instanceId)) {
+            unset($_SESSION['auth_user']);
+            return false;
+        }
+
+        if ($instanceId !== '') {
+            touch_login_instance($instanceId);
+        }
+        return true;
     }
 }
 
@@ -267,6 +380,9 @@ if (!function_exists('logout_user')) {
     function logout_user(): void
     {
         start_secure_session();
+        $user = $_SESSION['auth_user'] ?? null;
+        $instanceId = is_array($user) ? (string) ($user['login_instance_id'] ?? '') : '';
+        revoke_login_instance($instanceId !== '' ? $instanceId : null);
         unset($_SESSION['auth_user']);
         destroy_session_safely();
     }

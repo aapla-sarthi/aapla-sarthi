@@ -1,12 +1,15 @@
 <?php
 /**
- * Aapla Sarthi - Digital Card PDF & QR Code Helper (Team B - Member 4)
+ * Aapla Sarthi - Awareness PDF and plan helpers (Team B - Member 4)
  *
- * Pure PHP PDF 1.4 generator with JPEG image embedding (member photo + QR code).
+ * Pure PHP PDF 1.4 generator with JPEG image embedding.
  * Requires no external Composer packages.
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/plans.php';
+require_once __DIR__ . '/paid_dates.php';
 
 if (!function_exists('cards_ensure_dir')) {
     function cards_ensure_dir(string $dir): bool
@@ -101,119 +104,6 @@ if (!function_exists('cards_image_to_jpeg_data')) {
     }
 }
 
-if (!function_exists('cards_generate_qr_image')) {
-    /**
-     * Generate and save a QR code PNG for a verification URL/token.
-     * Uses qrserver API when online, with an offline GD deterministic matrix fallback.
-     *
-     * @return ?string Relative path from PROJECT_ROOT (e.g. assets/uploads/cards/qr/H-123.png)
-     */
-    function cards_generate_qr_image(string $qrPayload, string $safeFileStem): ?string
-    {
-        $relDir = 'assets/uploads/cards/qr';
-        $absDir = PROJECT_ROOT . '/' . $relDir;
-        if (!cards_ensure_dir($absDir)) {
-            return null;
-        }
-
-        $fileName = $safeFileStem . '.png';
-        $relPath  = $relDir . '/' . $fileName;
-        $absPath  = $absDir . '/' . $fileName;
-
-        // 1. Try fetching a standard scannable QR PNG
-        $apiUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=' . rawurlencode($qrPayload);
-        $pngData = null;
-
-        if (function_exists('curl_init')) {
-            $ch = curl_init($apiUrl);
-            if ($ch !== false) {
-                curl_setopt_array($ch, [
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT        => 5,
-                    CURLOPT_CONNECTTIMEOUT => 3,
-                    CURLOPT_FOLLOWLOCATION => true,
-                ]);
-                $resp = curl_exec($ch);
-                $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                curl_close($ch);
-                if (is_string($resp) && $code === 200 && str_starts_with($resp, "\x89PNG")) {
-                    $pngData = $resp;
-                }
-            }
-        } elseif (ini_get('allow_url_fopen')) {
-            $ctx = stream_context_create(['http' => ['timeout' => 4]]);
-            $resp = @file_get_contents($apiUrl, false, $ctx);
-            if (is_string($resp) && str_starts_with($resp, "\x89PNG")) {
-                $pngData = $resp;
-            }
-        }
-
-        if ($pngData !== null && @file_put_contents($absPath, $pngData) !== false) {
-            return $relPath;
-        }
-
-        // 2. Offline fallback: generate a deterministic 21x21 verification matrix PNG via GD
-        if (extension_loaded('gd') && function_exists('imagepng')) {
-            $modules = 21;
-            $scale   = 10;
-            $pad     = 10;
-            $size    = ($modules * $scale) + ($pad * 2);
-
-            $im    = imagecreatetruecolor($size, $size);
-            $white = imagecolorallocate($im, 255, 255, 255);
-            $black = imagecolorallocate($im, 15, 23, 42);
-            imagefilledrectangle($im, 0, 0, $size, $size, $white);
-
-            $hash = hash('sha256', $qrPayload, true);
-            $bits = '';
-            for ($i = 0; $i < strlen($hash); $i++) {
-                $bits .= str_pad(decbin(ord($hash[$i])), 8, '0', STR_PAD_LEFT);
-            }
-
-            $drawFinder = static function ($img, int $ox, int $oy, int $sc, int $pd, int $blk, int $wht): void {
-                for ($r = 0; $r < 7; $r++) {
-                    for ($c = 0; $c < 7; $c++) {
-                        $isBorder = ($r === 0 || $r === 6 || $c === 0 || $c === 6);
-                        $isCenter = ($r >= 2 && $r <= 4 && $c >= 2 && $c <= 4);
-                        $col = ($isBorder || $isCenter) ? $blk : $wht;
-                        $x1 = $pd + ($ox + $c) * $sc;
-                        $y1 = $pd + ($oy + $r) * $sc;
-                        imagefilledrectangle($img, $x1, $y1, $x1 + $sc - 1, $y1 + $sc - 1, $col);
-                    }
-                }
-            };
-
-            $bitIdx = 0;
-            for ($r = 0; $r < $modules; $r++) {
-                for ($c = 0; $c < $modules; $c++) {
-                    $inFinder = ($r < 7 && $c < 7) || ($r < 7 && $c >= $modules - 7) || ($r >= $modules - 7 && $c < 7);
-                    if ($inFinder) {
-                        continue;
-                    }
-                    if ($bits[$bitIdx % strlen($bits)] === '1') {
-                        $x1 = $pad + $c * $scale;
-                        $y1 = $pad + $r * $scale;
-                        imagefilledrectangle($im, $x1, $y1, $x1 + $scale - 1, $y1 + $scale - 1, $black);
-                    }
-                    $bitIdx++;
-                }
-            }
-
-            $drawFinder($im, 0, 0, $scale, $pad, $black, $white);
-            $drawFinder($im, $modules - 7, 0, $scale, $pad, $black, $white);
-            $drawFinder($im, 0, $modules - 7, $scale, $pad, $black, $white);
-
-            $ok = @imagepng($im, $absPath);
-            imagedestroy($im);
-            if ($ok) {
-                return $relPath;
-            }
-        }
-
-        return null;
-    }
-}
-
 if (!function_exists('cards_build_single_page_pdf')) {
     /**
      * Assemble a valid single-page PDF 1.4 document with optional embedded JPEG images.
@@ -282,6 +172,102 @@ if (!function_exists('cards_build_single_page_pdf')) {
 
         $pdf .= "trailer\n<< /Size {$count} /Root 1 0 R >>\nstartxref\n{$xrefOffset}\n%%EOF\n";
 
+        return $pdf;
+    }
+}
+
+if (!function_exists('cards_pdf_wrap_text')) {
+    /**
+     * Word-wrap text into lines of at most $maxChars characters for PDF output.
+     *
+     * @return array<int, string>
+     */
+    function cards_pdf_wrap_text(string $text, int $maxChars = 68): array
+    {
+        $clean = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        if ($clean === '') {
+            return [];
+        }
+        $wrapped = wordwrap($clean, $maxChars, "\n", true);
+        return explode("\n", $wrapped);
+    }
+}
+
+if (!function_exists('cards_build_multi_page_pdf')) {
+    /**
+     * Assemble a valid multi-page PDF 1.4 document with per-page embedded JPEG images.
+     *
+     * @param array<int, array{stream: string, images?: array<string, array{data: string, width: int, height: int}>}> $pages
+     */
+    function cards_build_multi_page_pdf(float $pageW, float $pageH, array $pages): string
+    {
+        $objects = [];
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+        $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+
+        $nextId = 5;
+        $pageRefs = [];
+
+        foreach ($pages as $page) {
+            $images = $page['images'] ?? [];
+            $stream = (string) ($page['stream'] ?? '');
+
+            $xObjectEntries = [];
+            foreach ($images as $name => $img) {
+                $imgId = $nextId++;
+                $len = strlen($img['data']);
+                $objects[$imgId] = sprintf(
+                    "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream",
+                    $img['width'],
+                    $img['height'],
+                    $len,
+                    $img['data']
+                );
+                $xObjectEntries[] = sprintf('/%s %d 0 R', $name, $imgId);
+            }
+
+            $xObjectDict = $xObjectEntries !== [] ? ' /XObject << ' . implode(' ', $xObjectEntries) . ' >>' : '';
+
+            $contentId = $nextId++;
+            $objects[$contentId] = sprintf(
+                "<< /Length %d >>\nstream\n%s\nendstream",
+                strlen($stream),
+                $stream
+            );
+
+            $pageId = $nextId++;
+            $objects[$pageId] = sprintf(
+                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>%s >> /Contents %d 0 R >>',
+                $pageW,
+                $pageH,
+                $xObjectDict,
+                $contentId
+            );
+            $pageRefs[] = $pageId . ' 0 R';
+        }
+
+        $objects[2] = sprintf('<< /Type /Pages /Kids [%s] /Count %d >>', implode(' ', $pageRefs), count($pageRefs));
+        ksort($objects);
+
+        $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+        $offsets = [0 => 0];
+        $maxId = max(array_keys($objects));
+
+        foreach ($objects as $id => $body) {
+            $offsets[$id] = strlen($pdf);
+            $pdf .= $id . " 0 obj\n" . $body . "\nendobj\n";
+        }
+
+        $xrefOffset = strlen($pdf);
+        $count = $maxId + 1;
+        $pdf .= "xref\n0 {$count}\n";
+        $pdf .= "0000000000 65535 f \n";
+        for ($i = 1; $i < $count; $i++) {
+            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i] ?? 0);
+        }
+
+        $pdf .= "trailer\n<< /Size {$count} /Root 1 0 R >>\nstartxref\n{$xrefOffset}\n%%EOF\n";
         return $pdf;
     }
 }
@@ -362,127 +348,32 @@ if (!function_exists('cards_generate_awareness_pdf')) {
     }
 }
 
-if (!function_exists('cards_generate_paid_card_pdf')) {
+if (!function_exists('cards_resolve_card_plan_details')) {
     /**
-     * Generate the Paid Health / Gold Digital Card PDF with member photo and QR code.
+     * Resolve the Aapla Suvidha plan array for a card record.
      *
-     * @param array<string, mixed> $card Combined member_cards + members row
-     * @return array{pdf_path: ?string, qr_code_path: ?string}
+     * @return array<string, mixed>
      */
-    function cards_generate_paid_card_pdf(array $card): array
+    function cards_resolve_card_plan_details(array $card, ?PDO $pdo = null): array
     {
-        $relDir = 'assets/uploads/cards/paid';
-        $absDir = PROJECT_ROOT . '/' . $relDir;
-        if (!cards_ensure_dir($absDir)) {
-            return ['pdf_path' => null, 'qr_code_path' => null];
+        $plans = cards_get_plans($pdo);
+
+        $rawPlanKey = strtolower(trim((string) ($card['plan_key'] ?? ($card['reg_plan_key'] ?? ($card['card_plan_key'] ?? '')))));
+        if ($rawPlanKey !== '' && isset($plans[$rawPlanKey])) {
+            return $plans[$rawPlanKey];
         }
 
-        $cardNumber = (string) ($card['card_number'] ?? ('CARD-' . ($card['id'] ?? '0')));
-        $safeStem   = preg_replace('/[^A-Za-z0-9_-]/', '_', $cardNumber) ?: 'digital_card';
-        $cardType   = strtolower((string) ($card['card_type'] ?? 'health'));
-        $isGold     = ($cardType === 'gold');
-
-        // 1. Generate QR Code linked to verification_token
-        $token      = (string) ($card['verification_token'] ?? '');
-        $appUrl     = rtrim((string) app_config('url', ''), '/');
-        $verifyLink = $appUrl !== ''
-            ? $appUrl . '/modules/cards/verify.php?token=' . rawurlencode($token)
-            : 'VERIFY:' . $token;
-
-        $qrRelPath = cards_generate_qr_image($verifyLink, $safeStem);
-
-        // 2. Prepare embedded images (Photo + QR)
-        $images = [];
-
-        $photoRel = ltrim((string) ($card['photograph_path'] ?? ''), '/');
-        if ($photoRel !== '') {
-            $photoAbs = PROJECT_ROOT . '/' . $photoRel;
-            $photoJpg = cards_image_to_jpeg_data($photoAbs);
-            if ($photoJpg !== null) {
-                $images['ImPhoto'] = $photoJpg;
+        $cardType = strtolower(trim((string) ($card['card_type'] ?? 'health')));
+        if (isset($card['amount']) && is_numeric($card['amount'])) {
+            $amtFormatted = number_format((float) $card['amount'], 2, '.', '');
+            foreach ($plans as $plan) {
+                if ($plan['card_type'] === $cardType && number_format((float) $plan['price'], 2, '.', '') === $amtFormatted) {
+                    return $plan;
+                }
             }
         }
 
-        if ($qrRelPath !== null) {
-            $qrJpg = cards_image_to_jpeg_data(PROJECT_ROOT . '/' . $qrRelPath);
-            if ($qrJpg !== null) {
-                $images['ImQr'] = $qrJpg;
-            }
-        }
-
-        // 3. Build PDF layout (440 x 275 pt)
-        $w = 440.0;
-        $h = 275.0;
-
-        // Theme colors: Gold vs Health (Blue)
-        $headerRgb = $isGold ? '0.72 0.52 0.04' : '0.07 0.32 0.62';
-        $bgRgb     = $isGold ? '1.00 0.98 0.92' : '0.95 0.98 1.00';
-        $titleText = $isGold ? 'GOLD PRIVILEGE DIGITAL CARD' : 'HEALTH CARE DIGITAL CARD';
-
-        $stream  = "{$bgRgb} rg 0 0 440 275 re f\n";
-        $stream .= "{$headerRgb} rg 0 215 440 60 re f\n";
-        $stream .= "{$headerRgb} RG 1.8 w 6 6 428 263 re S\n";
-
-        // Header Text
-        $stream .= "1 1 1 rg\n";
-        $stream .= "BT /F2 16 Tf 20 247 Td (" . cards_pdf_escape('AAPLA SARTHI') . ") Tj ET\n";
-        $stream .= "BT /F1 10 Tf 20 228 Td (" . cards_pdf_escape($titleText) . ") Tj ET\n";
-        $stream .= "BT /F2 11 Tf 290 240 Td (" . cards_pdf_escape($cardNumber) . ") Tj ET\n";
-
-        // Member Photo Box (Left)
-        $stream .= "0.85 0.88 0.92 RG 1 w 20 112 78 90 re S\n";
-        if (isset($images['ImPhoto'])) {
-            $stream .= "q 76 0 0 88 21 113 cm /ImPhoto Do Q\n";
-        } else {
-            $stream .= "0.45 0.50 0.56 rg BT /F1 8 Tf 38 154 Td (NO PHOTO) Tj ET\n";
-        }
-
-        // Member Details (Center)
-        $stream .= "0.10 0.14 0.20 rg\n";
-        $fullName   = (string) ($card['full_name'] ?? '-');
-        $memberCode = (string) ($card['member_code'] ?? '-');
-        $mobile     = (string) ($card['mobile'] ?? '-');
-        require_once __DIR__ . '/paid_dates.php';
-
-        $fields = [
-            ['Member Name:', substr($fullName, 0, 28)],
-            ['Member Code:', $memberCode],
-            ['Card Number:', $cardNumber],
-            ['Mobile:', $mobile],
-            ['Registration Date:', paid_date($card['registration_date'])],
-            ['Validity Period:', str_replace('–', '-', paid_period($card))],
-        ];
-
-        $y = 190;
-        foreach ($fields as [$lbl, $val]) {
-            $stream .= "BT /F2 9 Tf 112 {$y} Td (" . cards_pdf_escape($lbl) . ") Tj ET\n";
-            $stream .= "BT /F1 9 Tf 193 {$y} Td (" . cards_pdf_escape($val) . ") Tj ET\n";
-            $y -= 18;
-        }
-
-        // QR Code Box (Right)
-        $stream .= "0.85 0.88 0.92 RG 1 w 332 108 88 88 re S\n";
-        if (isset($images['ImQr'])) {
-            $stream .= "q 84 0 0 84 334 110 cm /ImQr Do Q\n";
-        }
-        $stream .= "0.30 0.35 0.40 rg BT /F1 7 Tf 342 96 Td (SCAN TO VERIFY) Tj ET\n";
-
-        // Status & Footer Strip
-        $stream .= "{$headerRgb} rg 6 6 428 24 re f\n";
-        $stream .= "1 1 1 rg\n";
-        $stream .= "BT /F1 8 Tf 20 15 Td (" . cards_pdf_escape('Status: ACTIVE | Token: ' . substr($token, 0, 16) . '...') . ") Tj ET\n";
-
-        $pdfRelPath = $relDir . '/' . $safeStem . '.pdf';
-        $pdfAbsPath = $absDir . '/' . $safeStem . '.pdf';
-
-        $pdfBytes = cards_build_single_page_pdf($w, $h, $stream, $images);
-        if (@file_put_contents($pdfAbsPath, $pdfBytes) === false) {
-            return ['pdf_path' => null, 'qr_code_path' => $qrRelPath];
-        }
-
-        return [
-            'pdf_path'     => $pdfRelPath,
-            'qr_code_path' => $qrRelPath,
-        ];
+        $fallbackKey = cards_resolve_plan_key($cardType, $pdo);
+        return $plans[$fallbackKey];
     }
 }

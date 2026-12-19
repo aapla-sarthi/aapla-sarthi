@@ -73,10 +73,18 @@ $loadSqlStatements = static function (string $rawSql): array {
 };
 
 foreach ($loadSqlStatements((string) file_get_contents($mainSchemaPath)) as $sql) {
-    $pdo->exec($sql);
+    $stmt = $pdo->query($sql);
+    if ($stmt instanceof PDOStatement) {
+        $stmt->fetchAll();
+        $stmt->closeCursor();
+    }
 }
 foreach ($loadSqlStatements((string) file_get_contents($mainSeedPath)) as $sql) {
-    $pdo->exec($sql);
+    $stmt = $pdo->query($sql);
+    if ($stmt instanceof PDOStatement) {
+        $stmt->fetchAll();
+        $stmt->closeCursor();
+    }
 }
 
 $distSchema = new SchemaAdapter($pdo);

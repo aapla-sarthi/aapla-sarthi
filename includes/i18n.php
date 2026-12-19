@@ -179,8 +179,15 @@ if (!function_exists('as_lang')) {
                 'login_soon'       => 'coming soon',
                 'login_apply'      => 'Apply',
                 'my_dashboard'     => 'My Dashboard',
+                'dashboard_short'  => 'Dashboard',
                 'admin_dashboard'  => 'Admin Dashboard',
                 'notifications'    => 'Notifications',
+                // YouTube section + office address (Team A, 18 Dec)
+                'yt_title' => 'Watch Our Video',
+                'yt_sub' => 'See how Aapla Sarthi helps families save on healthcare and everyday needs.',
+                'yt_watch' => 'Watch on YouTube',
+                'yt_soon' => 'Video coming soon',
+                'office_address' => 'Office Address',
                 // Support (Team A, 18 Dec)
                 'support' => 'Support',
                 'support_pick' => 'Choose type of support',
@@ -348,8 +355,15 @@ if (!function_exists('as_lang')) {
                 'login_soon'       => 'लवकरच',
                 'login_apply'      => 'अर्ज करा',
                 'my_dashboard'     => 'माझा डॅशबोर्ड',
+                'dashboard_short'  => 'डॅशबोर्ड',
                 'admin_dashboard'  => 'ॲडमिन डॅशबोर्ड',
                 'notifications'    => 'सूचना',
+                // YouTube section + office address (Team A, 18 Dec)
+                'yt_title' => 'आमचा व्हिडिओ पहा',
+                'yt_sub' => 'आपला सारथी कुटुंबांना आरोग्य आणि रोजच्या गरजांवर बचत करण्यास कशी मदत करते ते पहा.',
+                'yt_watch' => 'YouTube वर पहा',
+                'yt_soon' => 'व्हिडिओ लवकरच येत आहे',
+                'office_address' => 'कार्यालयाचा पत्ता',
                 // Support (Team A, 18 Dec)
                 'support' => 'मदत',
                 'support_pick' => 'मदतीचा प्रकार निवडा',
@@ -516,8 +530,15 @@ if (!function_exists('as_lang')) {
                 'login_soon'       => 'जल्द आ रहा है',
                 'login_apply'      => 'आवेदन करें',
                 'my_dashboard'     => 'मेरा डैशबोर्ड',
+                'dashboard_short'  => 'डैशबोर्ड',
                 'admin_dashboard'  => 'एडमिन डैशबोर्ड',
                 'notifications'    => 'सूचनाएँ',
+                // YouTube section + office address (Team A, 18 Dec)
+                'yt_title' => 'हमारा वीडियो देखें',
+                'yt_sub' => 'देखें कि आपला सारथी परिवारों को स्वास्थ्य और रोज़मर्रा की ज़रूरतों पर बचत करने में कैसे मदद करता है।',
+                'yt_watch' => 'YouTube पर देखें',
+                'yt_soon' => 'वीडियो जल्द आ रहा है',
+                'office_address' => 'कार्यालय का पता',
                 // Support (Team A, 18 Dec)
                 'support' => 'सहायता',
                 'support_pick' => 'सहायता का प्रकार चुनें',

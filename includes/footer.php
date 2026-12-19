@@ -126,18 +126,22 @@ $footerGroups = [
             $fPhone    = trim((string) ($footerSettings['contact_phone'] ?? '')) ?: '+91 7400491393';
             $fEmail    = trim((string) ($footerSettings['contact_email'] ?? '')) ?: 'aaplasarthi@gmail.com';
             $fSupport  = trim((string) ($footerSettings['asp_support_email'] ?? '')) ?: 'support.aaplasarthi@gmail.com';
-            $fAddress  = trim((string) ($footerSettings['contact_address'] ?? ''));
+            // Office address (sir, 18 Dec). Admin → Settings → Office address can change it.
+            $fAddress  = trim((string) ($footerSettings['contact_address'] ?? ''))
+                ?: "Shop No. 2, Chhatrapati Shivaji Mandai,\nWadala Bridge ke neeche,\nWadala East, Mumbai – 400037.";
             $fAbout    = trim((string) ($footerSettings['footer_text'] ?? ''));
             $fCopyright = trim((string) ($footerSettings['copyright_text'] ?? ''));
             ?>
             <div class="footer-contact">
                 <h3 class="footer-heading-static">Contact Us</h3>
                 <p><?php echo as_e(strtoupper($fSiteName)); ?></p>
-                <p>Phone: <a href="tel:<?php echo as_e(preg_replace('/[^\d+]/', '', $fPhone)); ?>"><?php echo as_e($fPhone); ?></a></p>
+                <!-- Office address, and the contact number right under it, no label (sir, 18 Dec).
+                     Address: Admin → Settings → Office address. Number: Admin → Settings → Phone number. -->
+                <p class="footer-address"><strong><?php echo as_e(t('office_address')); ?>:</strong><br><?php echo nl2br(as_e($fAddress)); ?></p>
+                <p class="footer-office-phone"><a href="tel:<?php echo as_e(preg_replace('/[^\d+]/', '', $fPhone)); ?>"><?php echo as_e($fPhone); ?></a></p>
                 <p>Email: <a href="mailto:<?php echo as_e($fEmail); ?>"><?php echo as_e($fEmail); ?></a></p>
                 <p>Support: <a href="mailto:<?php echo as_e($fSupport); ?>"><?php echo as_e($fSupport); ?></a></p>
                 <a href="<?php echo as_e($link('support')); ?>" class="btn btn-accent footer-support-btn"><?php echo as_e(t('support_footer_btn')); ?></a>
-                <?php if ($fAddress !== ''): ?><p><?php echo nl2br(as_e($fAddress)); ?></p><?php endif; ?>
             </div>
 
             <div class="footer-social">

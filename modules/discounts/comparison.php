@@ -1,0 +1,332 @@
+<?php
+declare(strict_types=1);
+
+$loadReviewActions = true;
+require_once __DIR__ . '/workflow/admin_page.php';
+require_once __DIR__ . '/workflow/admin_action_forms.php';
+$comparisons = $records;
+$total = count($comparisons);
+$matched = count(array_filter($records, static fn(array $r) => $r['financial_comparison'] === 'matched'));
+$mismatches = count(array_filter($records, static fn(array $r) => $r['differences'] !== []));
+$pending = count(array_filter($records, static fn(array $r) => $r['progress'] !== 'both_submitted'));
+
+$basePath = '../../';
+$pageTitle = 'Member vs ASP Comparison | Aapla Sarthi';
+$activeNav = '';
+
+require_once __DIR__ . '/../../includes/header.php';
+?>
+
+
+<style>
+.layout{
+    --blue:#0A3D8F;--blue-dark:#082f70;--blue-soft:#eaf1fc;
+    --green:#0E9F6E;--mint:#7DE0B5;--mint-soft:#e8f8f1;
+    --ink:#172b4d;--muted:#718096;--line:#e6edf5;
+    --surface:#fff;--page:#f4f8fc;
+}
+.layout,
+.layout * {
+    box-sizing: border-box;
+}
+
+.layout{
+    display:flex;
+    min-height:100vh;
+    font-family:Inter,"Segoe UI",Arial,sans-serif;
+    background:var(--page);
+    color:var(--ink);
+    line-height:1.5;
+}
+.sidebar{width:258px;flex:0 0 258px;min-height:100vh;padding:28px 18px;color:#fff;background:linear-gradient(180deg,var(--blue) 0%,var(--blue-dark) 100%);position:relative;overflow:hidden}
+.sidebar:after{content:"";position:absolute;width:220px;height:220px;border:1px solid rgba(125,224,181,.16);border-radius:50%;right:-130px;bottom:30px;box-shadow:0 0 0 28px rgba(125,224,181,.035),0 0 0 58px rgba(125,224,181,.025);pointer-events:none}
+.discount-brand{padding:3px 12px 27px;border-bottom:1px solid rgba(255,255,255,.18)}
+.discount-brand h2{font-size:21px;font-weight:850;letter-spacing:.7px}.discount-brand h2 span{color:var(--mint)}
+.discount-brand p{margin-top:7px;color:#d4e2f6;font-size:11px;letter-spacing:.25px}
+.menu-label{margin:29px 12px 12px;color:#a9c1e5;font-size:10px;font-weight:800;letter-spacing:1.5px}
+.sidebar nav{display:grid;gap:7px}
+	.discount-nav-link{display:flex;align-items:center;gap:10px;padding:12px 13px;color:#e3edfb;text-decoration:none;font-size:13px;font-weight:550;border:1px solid transparent;border-radius:10px;transition:background .2s,border-color .2s,transform .2s}
+	.discount-nav-link:hover{background:rgba(255,255,255,.10);transform:translateX(2px)}
+.discount-nav-link.active{color:#fff;background:rgba(255,255,255,.15);border-color:rgba(125,224,181,.34);box-shadow:inset 3px 0 0 var(--mint)}
+.main{flex:1;min-width:0;padding:30px 36px 28px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:23px}
+.eyebrow{color:var(--green);font-size:10px;font-weight:800;letter-spacing:1.45px;text-transform:uppercase}
+h1{margin-top:4px;color:var(--blue-dark);font-size:27px;line-height:1.2;font-weight:800}
+.subtitle{margin-top:6px;color:var(--muted);font-size:13px}
+.back{display:inline-flex;align-items:center;gap:7px;padding:10px 15px;background:#fff;border:1px solid var(--line);border-radius:9px;color:var(--blue);text-decoration:none;font-size:12px;font-weight:700;box-shadow:0 4px 14px rgba(22,54,94,.05);transition:.2s}
+.back:hover{border-color:var(--mint);background:var(--mint-soft);transform:translateY(-1px)}
+.notice{position:relative;overflow:hidden;margin-bottom:22px;padding:15px 18px 15px 20px;border:1px solid #cfe8fb;border-left:4px solid var(--green);border-radius:12px;background:linear-gradient(105deg,#edf5ff 0%,#effbf6 100%);color:#315777;font-size:12px;line-height:1.7}
+.notice strong{color:var(--blue-dark)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:17px;margin-bottom:24px}
+.stat{position:relative;overflow:hidden;min-height:112px;padding:20px 21px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 18px rgba(22,54,94,.045);transition:transform .2s,box-shadow .2s}
+.stat:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(22,54,94,.08)}
+.stat:after{content:"";position:absolute;width:85px;height:85px;right:-27px;top:-28px;border-radius:50%;background:var(--blue-soft)}
+.stat:nth-child(2):after{background:var(--mint-soft)}.stat:nth-child(3):after{background:#fff0ef}
+.stat p{position:relative;z-index:1;color:var(--muted);font-size:12px;font-weight:600}
+.stat h2{position:relative;z-index:1;margin-top:9px;color:var(--blue);font-size:29px;line-height:1.1;font-weight:800;font-variant-numeric:tabular-nums}
+.stat.good h2{color:var(--green)}.stat.bad h2{color:#d65b62}
+.panel{overflow:hidden;margin-bottom:20px;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:0 6px 22px rgba(22,54,94,.045)}
+.panel-header{padding:21px 23px 17px;border-bottom:1px solid var(--line);background:linear-gradient(100deg,#fff 0%,#f8fbff 100%)}
+.panel-header h2{color:var(--blue-dark);font-size:17px;font-weight:800}
+.panel-header p{margin-top:5px;color:var(--muted);font-size:12px}
+.filters{display:flex;gap:12px;flex-wrap:wrap;padding:17px 22px;background:#fbfdff;border-bottom:1px solid var(--line)}
+input,select{min-height:42px;padding:10px 13px;border:1px solid #dce6f1;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:12px;outline:none;transition:border-color .2s,box-shadow .2s}
+input{flex:1;min-width:220px}select{min-width:155px;cursor:pointer}
+input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,159,110,.10)}
+.compare-card{padding:22px 23px;border-top:1px solid var(--line);transition:background .2s}
+.compare-card:first-child{border-top:0}.compare-card:hover{background:#fcfdff}
+.compare-title{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}
+.compare-title h3{color:var(--blue-dark);font-size:14px;font-weight:800;letter-spacing:.2px}
+.result{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:30px;font-size:10px;font-weight:800;letter-spacing:.35px}
+.match{background:var(--mint-soft);color:#08794f;border:1px solid #c9efdd}
+.mismatch{background:#fff0ef;color:#c44950;border:1px solid #f8d7d6}
+.pending{background:#fff8e8;color:#9a6815;border:1px solid #f3dfad}
+.awaiting{color:#b07818!important;font-weight:700!important}
+.pending-note{margin-top:15px;padding:13px 15px;border:1px solid #f3dfad;border-left:3px solid #e6a23c;border-radius:9px;background:#fff9ed;color:#8e621d;font-size:12px;line-height:1.8}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.entry{padding:17px;border:1px solid var(--line);border-radius:11px;background:#fbfdff}
+.entry:first-child{border-top:3px solid var(--blue)}.entry:last-child{border-top:3px solid var(--green)}
+.entry h4{margin-bottom:13px;color:var(--blue);font-size:13px;font-weight:800}
+.entry:last-child h4{color:var(--green)}
+.entry p{display:flex;justify-content:space-between;gap:10px;margin:10px 0;color:var(--muted);font-size:12px}
+.entry strong{color:var(--ink);text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.difference{margin-top:15px;padding:13px 15px;border:1px solid #f5e2bd;border-left:3px solid #e6a23c;border-radius:9px;background:#fff9ed;color:#8e621d;font-size:12px;line-height:1.8}
+.no-difference{margin-top:15px;padding:13px 15px;border:1px solid #cceedd;border-left:3px solid var(--green);border-radius:9px;background:#effaf4;color:#14784f;font-size:12px}
+.empty{text-align:center;padding:28px;color:var(--muted);font-size:13px}
+@media(max-width:900px){.main{padding:24px 20px}.stats{gap:12px}.stat{padding:17px}}
+@media(max-width:650px){.layout{display:block}.sidebar{width:100%;min-height:auto;padding:17px}.discount-brand{padding-bottom:15px}.menu-label{display:none}.sidebar nav{display:flex;overflow-x:auto;padding-top:14px}.discount-nav-link{flex-shrink:0;white-space:nowrap}.main{padding:22px 14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{align-items:flex-start}.topbar h1{font-size:22px}.columns{grid-template-columns:1fr}.compare-card{padding:18px 15px}.filters{padding:15px}.filters input,.filters select{width:100%;min-width:0}}
+</style>
+
+
+<div class="layout">
+
+<aside class="sidebar">
+    <div class="discount-brand">
+        <h2>AAPLA <span>SARTHI</span></h2>
+        <p>Discount Management System</p>
+    </div>
+
+    <p class="menu-label">MAIN MENU</p>
+    <nav>
+        <a href="dashboard.php" class="discount-nav-link">▦ Dashboard</a>
+        <a href="transactions.php" class="discount-nav-link"">▤ Transactions</a>
+        <a href="comparison.php" class="discount-nav-link active">⇄ Member vs ASP</a>
+        <a href="discrepancies.php" class="discount-nav-link">⚑ Discrepancies</a>
+        <a href="notifications.php" class="discount-nav-link">
+            <span class="nav-icon">✉</span> Email Notifications
+        </a>
+        <a href="reports.php" class="discount-nav-link">
+            <span class="nav-icon">▥</span> Reports
+        </a>
+    </nav>
+</aside>
+
+<div class="main">
+
+<header class="topbar">
+    <div>
+        <p class="eyebrow">Discount monitoring</p>
+        <h1>Member vs ASP Comparison</h1>
+        <p class="subtitle">Compare discount entries and identify discrepancies.</p>
+    </div>
+    <a href="dashboard.php" class="back">← Dashboard</a>
+</header>
+<?php discount_page_controls($page, $hasMore, $reference, count($records)); ?>
+
+<div class="notice">
+    Verification requires both submissions, matching financial amounts and a separate Admin decision. An Admin can reject or correct either recorded submission.
+    <?php if ($reviewWriter === null || $reviewStorage === null): ?>
+        Saving review actions is unavailable while approved storage is pending.
+    <?php endif; ?>
+</div>
+<?php
+$reviewResult = $_SESSION['team_d_review_result'] ?? null;
+if (is_array($reviewResult) && ($reviewResult['account'] ?? null) === (string) current_user_id()
+    && ($reviewResult['reference'] ?? null) === $reference) {
+    unset($_SESSION['team_d_review_result']);
+    discount_admin_action_result($reviewResult['code'] ?? null);
+}
+?>
+
+<section class="stats">
+    <div class="stat">
+        <p>Purchases on page</p>
+        <h2><?= $total ?></h2>
+    </div>
+
+    <div class="stat good">
+        <p>Financial matches</p>
+        <h2><?= $matched ?></h2>
+    </div>
+
+    <div class="stat bad">
+        <p>Records with Differences</p>
+        <h2><?= $mismatches ?></h2>
+    </div>
+
+    <div class="stat">
+        <p>Awaiting Submission</p>
+        <h2><?= $pending ?></h2>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-header">
+        <h2>Comparison Records</h2>
+        <p>Review each party’s amounts, receipt and verification separately.</p>
+    </div>
+
+    <div class="filters">
+        <input type="search" id="search" placeholder="Search Member, ASP or reference ID...">
+        <select id="filter">
+            <option value="">All Records</option>
+            <option value="match">Matching</option><option value="unresolved">Review unresolved</option>
+            <option value="mismatch">Discrepancies</option>
+            <option value="pending">Pending Submissions</option>
+        </select>
+    </div>
+
+    <div id="comparisonList">
+    <?php foreach ($comparisons as $record): ?>
+        <?php
+        $missingParty = $record['missing'];
+        $bothSubmitted = $record['progress'] === 'both_submitted';
+        $different = $record['differences'] !== [];
+        [$status, $statusLabel] = match (true) {
+            !$bothSubmitted => ['pending', 'SUBMISSION PENDING'],
+            $record['comparison'] === 'mismatch' => ['mismatch', 'DIFFERENCE FOUND'],
+            $record['financial_comparison'] === 'matched' => ['match', 'VALUES MATCH'],
+            default => ['unresolved', $different ? 'DIFFERENCE · REVIEW UNRESOLVED' : 'REVIEW UNRESOLVED'],
+        };
+        ?>
+
+        <article class="compare-card"
+            data-status="<?= h($status) ?>" data-different="<?= $different ? '1' : '0' ?>"
+            data-search="<?= h(strtolower($record['ref'].' '.$record['member'].' '.$record['asp'])) ?>">
+
+            <div class="compare-title">
+                <h3><?= h($record['ref']) ?></h3>
+                <span class="result <?= h($status) ?>">
+                    <?= h($statusLabel) ?>
+                </span>
+            </div>
+
+            <div class="columns">
+
+                <div class="entry">
+                    <h4>Member Entry</h4>
+                    <p>Name <strong><?= h($record['member']) ?></strong></p>
+
+                    <?php if ($record['member_entry'] !== null): ?>
+                <p style="overflow-wrap:anywhere">Receipt <strong><?= h($record['member_entry']['receipt']) ?></strong></p>
+                <p>Invoice <strong><?= h($record['member_entry']['invoice'] ?? '—') ?></strong></p>
+                <p>Submission review <strong><?= h($record['member_entry']['status']) ?></strong></p>
+                        <p>Bill Amount <strong><?= h(money($record['member_entry']['bill'])) ?></strong></p>
+                        <p>Discount <strong><?= h(money($record['member_entry']['discount'])) ?></strong></p>
+                        <p>Payable <strong><?= h(money($record['member_entry']['payable'])) ?></strong></p>
+                        <p>Submission Status <strong>Submitted</strong></p>
+                    <?php else: ?>
+                        <p class="awaiting">Awaiting Member submission</p>
+                    <?php endif; ?>
+                </div>
+
+                <div class="entry">
+                    <h4>ASP Entry</h4>
+                    <p>Name <strong><?= h($record['asp']) ?></strong></p>
+
+                    <?php if ($record['asp_entry'] !== null): ?>
+                <p style="overflow-wrap:anywhere">Receipt <strong><?= h($record['asp_entry']['receipt']) ?></strong></p>
+                <p>Invoice <strong><?= h($record['asp_entry']['invoice'] ?? '—') ?></strong></p>
+                <p>Submission review <strong><?= h($record['asp_entry']['status']) ?></strong></p>
+                        <p>Bill Amount <strong><?= h(money($record['asp_entry']['bill'])) ?></strong></p>
+                        <p>Discount <strong><?= h(money($record['asp_entry']['discount'])) ?></strong></p>
+                        <p>Payable <strong><?= h(money($record['asp_entry']['payable'])) ?></strong></p>
+                        <p>Submission Status <strong>Submitted</strong></p>
+                    <?php else: ?>
+                        <p class="awaiting">Awaiting ASP submission</p>
+                    <?php endif; ?>
+                </div>
+
+            </div>
+
+            <?php if (isset($record['review_revision'])) { discount_admin_action_forms($record); } ?>
+
+            <?php if (!$bothSubmitted): ?>
+                <div class="pending-note">
+                    <strong>Pending:</strong>
+
+                    <?php if ($missingParty === 'ASP'): ?>
+                        Waiting for the ASP to submit its purchase details.
+                    <?php elseif ($missingParty === 'member'): ?>
+                        Waiting for the Member to submit their purchase details.
+                    <?php else: ?>
+                        Neither party has submitted their purchase details.
+                    <?php endif; ?>
+                </div>
+
+            <?php elseif ($different): ?>
+            <div class="pending-note">
+                <?php foreach ($record['differences'] as $field => $diff): ?>
+                    <p><?= h(ucfirst($field)) ?> difference · <?= h($field === 'percent' ? $diff.' percentage points' : money($diff)) ?></p>
+                <?php endforeach; ?>
+            </div>
+        <?php elseif ($record['financial_comparison'] === 'matched'): ?>
+            <p>Both recorded amounts match. Verification is separate.</p>
+        <?php endif; ?>
+        <?php
+        $verificationHelp = match ($record['verification']) {
+            'missing_submission' => 'Verification requires both submissions.',
+            'amount_mismatch' => 'Verification requires matching amounts.',
+            'review_required' => 'An individual rejection requires review before purchase verification.',
+            'nonparticipant_submission' => 'Both entries must come from their linked Member and ASP accounts before verification.',
+            'clearance_required' => 'A new verification requires confirmed reconciliation clearance.',
+            'already_verified' => 'Both submissions are recorded as verified.',
+            'eligible' => 'Eligible for an explicit verification decision once saving is available.',
+            default => 'Verification is unavailable for these financial records.',
+        };
+        ?>
+        <p><strong>Purchase review · <?= h($record['review']) ?></strong></p>
+        <p><?= h($verificationHelp) ?></p>
+        <?php if ($record['clearance'] !== false): ?>
+            <p><?= $record['clearance'] === true ? 'Reconciliation hold' : 'Reconciliation clearance unavailable' ?></p>
+        <?php endif; ?>
+
+        </article>
+    <?php endforeach; ?>
+    </div>
+
+    <div id="empty" class="empty" hidden>No matching comparison records found.</div>
+</section>
+
+</div>
+</div>
+
+<script>
+const searchBox = document.getElementById('search');
+const filterBox = document.getElementById('filter');
+const cards = [...document.querySelectorAll('.compare-card')];
+const empty = document.getElementById('empty');
+
+function filterRecords() {
+    const query = searchBox.value.toLowerCase().trim();
+    const filter = filterBox.value;
+    let visible = 0;
+
+    cards.forEach(card => {
+        const matchesSearch = card.dataset.search.includes(query);
+        const matchesStatus = filter === 'mismatch' ? card.dataset.different === '1' : !filter || card.dataset.status === filter;
+        const show = matchesSearch && matchesStatus;
+
+        card.hidden = !show;
+        if (show) visible++;
+    });
+
+    empty.hidden = visible !== 0;
+}
+
+searchBox.addEventListener('input', filterRecords);
+filterBox.addEventListener('change', filterRecords);
+filterRecords();
+</script>
+
+<?php require_once __DIR__ . '/../../includes/footer.php'; ?>

@@ -21,9 +21,10 @@ function paid_next_start(string $expiry, string $renewed): string
 
 function paid_schedule(string $registered, array $renewals = []): array
 {
-    $activation = (new DateTimeImmutable($registered))->modify('+30 days')->format('Y-m-d');
-    $from = $activation;
-    $expiry = paid_end($activation);
+    // Immediate activation on verified payment date for 365-day validity.
+    $activationDay = (new DateTimeImmutable($registered))->format('Y-m-d');
+    $from = $activationDay;
+    $expiry = paid_end($activationDay);
     foreach ($renewals as $renewed) {
         if (!$renewed || $renewed < $registered) {
             throw new DomainException('Missing or inconsistent renewal time');
@@ -34,7 +35,7 @@ function paid_schedule(string $registered, array $renewals = []): array
         }
         $expiry = paid_end($next);
     }
-    return ['activation'=>$activation.' 00:00:00', 'from'=>$from, 'expiry'=>$expiry];
+    return ['activation'=>$activationDay.' 00:00:00', 'from'=>$from, 'expiry'=>$expiry];
 }
 
 function paid_state(array $row, ?string $today = null): string

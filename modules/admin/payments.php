@@ -148,10 +148,16 @@ if ($tab === 'revenue') {
     $fmt = ['day' => '%Y-%m-%d', 'month' => '%Y-%m', 'year' => '%Y'][$group];
     $from = get('from') !== '' && DateTime::createFromFormat('!Y-m-d', get('from')) ? get('from') : date('Y-01-01');
     $to   = get('to') !== '' && DateTime::createFromFormat('!Y-m-d', get('to')) ? get('to') : date('Y-m-d');
+    // One count and amount column per card series (from the Card Plans).
+    $seriesCols = [];
+    foreach (card_series($pdo) as $type => $label) {
+        $q = $pdo->quote($type);
+        $k = substr(preg_replace('/[^a-z0-9_]/', '', strtolower($type)), 0, 30);
+        $seriesCols[$k] = [$label, "SUM(r.card_type = {$q}) AS `c_{$k}`, COALESCE(SUM(CASE WHEN r.card_type = {$q} THEN p.amount END), 0) AS `a_{$k}`"];
+    }
     $s = $pdo->prepare(
         "SELECT DATE_FORMAT(COALESCE(p.payment_date, p.created_at), '{$fmt}') AS period,
-                SUM(r.card_type = 'health') AS health_count, COALESCE(SUM(CASE WHEN r.card_type = 'health' THEN p.amount END), 0) AS health_amount,
-                SUM(r.card_type = 'gold') AS gold_count, COALESCE(SUM(CASE WHEN r.card_type = 'gold' THEN p.amount END), 0) AS gold_amount,
+                " . implode(', ', array_column($seriesCols, 1)) . ",
                 COUNT(*) AS payments, COALESCE(SUM(p.amount), 0) AS gross, COALESCE(SUM(p.refunded_amount), 0) AS refunds,
                 COALESCE(SUM(p.amount - p.refunded_amount), 0) AS net
          " . PAYMENT_FROM . ' WHERE ' . PAYMENT_COUNTED_SQL . '
@@ -163,7 +169,7 @@ if ($tab === 'revenue') {
     if (get('export') === 'csv') {
         admin_audit($pdo, 'export_revenue', 'payments', null, "Revenue by {$group}, {$from} to {$to}");
         send_csv("aapla-sarthi-revenue-{$from}-to-{$to}.csv",
-            ['Period', 'Health cards', 'Health amount', 'Gold cards', 'Gold amount', 'Payments', 'Gross', 'Refunds', 'Net'], $revenue);
+            ['Period', ...array_merge(...array_map(fn($c) => [$c[0] . ' cards', $c[0] . ' amount'], array_values($seriesCols))), 'Payments', 'Gross', 'Refunds', 'Net'], $revenue);
     }
 }
 
@@ -201,7 +207,7 @@ require __DIR__ . '/includes/layout_top.php';
   <div><label for="refund">Refund</label><select id="refund" name="refund"><option value="">All</option>
     <?php foreach (REFUND_STATUSES as $s): ?><option value="<?= e($s) ?>" <?= get('refund') === $s ? 'selected' : '' ?>><?= e(ucfirst($s)) ?></option><?php endforeach; ?></select></div>
   <div><label for="card">Card</label><select id="card" name="card"><option value="">All</option>
-    <option value="health" <?= get('card') === 'health' ? 'selected' : '' ?>>Health</option><option value="gold" <?= get('card') === 'gold' ? 'selected' : '' ?>>Gold</option></select></div>
+    <?php foreach (card_series($pdo) as $type => $label): ?><option value="<?= e($type) ?>" <?= get('card') === $type ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></div>
   <div><label for="from">From</label><input id="from" name="from" type="date" value="<?= e(get('from')) ?>"></div>
   <div><label for="to">To</label><input id="to" name="to" type="date" value="<?= e(get('to')) ?>"></div>
   <div style="flex:1;min-width:180px"><label for="q">Search</label><input id="q" name="q" type="search" value="<?= e(get('q')) ?>" placeholder="Order / transaction ID, member"></div>
@@ -293,22 +299,20 @@ require __DIR__ . '/includes/layout_top.php';
 <div class="table-wrap">
   <?php if (!$revenue): ?>
     <p class="empty">No verified payments in this period.</p>
-  <?php else: $t = array_fill_keys(['health_count', 'health_amount', 'gold_count', 'gold_amount', 'payments', 'gross', 'refunds', 'net'], 0); ?>
+  <?php else: $t = array_fill_keys(array_diff(array_keys($revenue[0]), ['period']), 0); ?>
   <table class="stack">
-    <thead><tr><th>Period</th><th>Health cards</th><th>Gold cards</th><th>Payments</th><th>Gross</th><th>Refunds</th><th>Net</th></tr></thead>
+    <thead><tr><th>Period</th><?php foreach ($seriesCols as [$label]): ?><th><?= e($label) ?></th><?php endforeach; ?><th>Payments</th><th>Gross</th><th>Refunds</th><th>Net</th></tr></thead>
     <tbody>
     <?php foreach ($revenue as $r): foreach ($t as $k => $_) { $t[$k] += $r[$k]; } ?>
       <tr><td data-label="Period"><b><?= e($r['period']) ?></b></td>
-        <td data-label="Health" class="num"><?= (int) $r['health_count'] ?> · <?= e(rupees($r['health_amount'])) ?></td>
-        <td data-label="Gold" class="num"><?= (int) $r['gold_count'] ?> · <?= e(rupees($r['gold_amount'])) ?></td>
+        <?php foreach ($seriesCols as $k => [$label]): ?><td data-label="<?= e($label) ?>" class="num"><?= (int) $r["c_{$k}"] ?> · <?= e(rupees($r["a_{$k}"])) ?></td><?php endforeach; ?>
         <td data-label="Payments" class="num"><?= (int) $r['payments'] ?></td>
         <td data-label="Gross" class="num"><?= e(rupees($r['gross'])) ?></td>
         <td data-label="Refunds" class="num"><?= e(rupees($r['refunds'])) ?></td>
         <td data-label="Net" class="num"><b><?= e(rupees($r['net'])) ?></b></td></tr>
     <?php endforeach; ?>
       <tr style="background:var(--blue-soft)"><td data-label="Period"><b>Total</b></td>
-        <td data-label="Health" class="num"><?= (int) $t['health_count'] ?> · <?= e(rupees($t['health_amount'])) ?></td>
-        <td data-label="Gold" class="num"><?= (int) $t['gold_count'] ?> · <?= e(rupees($t['gold_amount'])) ?></td>
+        <?php foreach ($seriesCols as $k => [$label]): ?><td data-label="<?= e($label) ?>" class="num"><?= (int) $t["c_{$k}"] ?> · <?= e(rupees($t["a_{$k}"])) ?></td><?php endforeach; ?>
         <td data-label="Payments" class="num"><?= (int) $t['payments'] ?></td>
         <td data-label="Gross" class="num"><?= e(rupees($t['gross'])) ?></td>
         <td data-label="Refunds" class="num"><?= e(rupees($t['refunds'])) ?></td>
