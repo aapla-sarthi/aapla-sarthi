@@ -162,8 +162,6 @@ WHERE (p.plan_key = 'basic_health' AND c.name IN ('Diagnostic Centres'))
    OR (p.plan_key = 'standard_health' AND c.name IN ('Diagnostic Centres', 'Medical Stores'))
    OR (p.plan_key = 'silver_health' AND c.name IN ('Diagnostic Centres', 'Medical Stores', 'Hospitals'))
    OR (p.plan_key = 'premium_health' AND c.name IN ('Diagnostic Centres', 'Medical Stores', 'Hospitals', 'Clinics and Doctors'));
-
-
 -- Approved client baseline commission rates (historical ledger entries are never altered)
 INSERT IGNORE INTO commission_rules (recipient_type, transaction_type, commission_percent, is_active, effective_from, effective_to) VALUES
 ('vendor', 'member_registration', 20.00, TRUE, '2025-01-01', NULL),
