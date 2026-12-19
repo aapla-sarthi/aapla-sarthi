@@ -1,0 +1,686 @@
+/* Shared by the sample gallery and the authenticated full card view. */
+:root {
+    --card-w: 440px;
+    --card-h: 277.6px;
+}
+
+.cards-pair {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 28px;
+}
+
+.card-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+}
+
+.face-caption {
+    font-family: 'Poppins', sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: #475569;
+    text-transform: uppercase;
+}
+
+/* =========================================================
+   CR80 ID CARD BASE (85.6mm x 54mm Proportions)
+   ========================================================= */
+.id-card {
+    width: var(--card-w);
+    height: var(--card-h);
+    border-radius: 14px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: var(--card-bg, #ffffff);
+    color: var(--card-text, #0f172a);
+    border: 1.5px solid var(--card-border, rgba(15, 23, 42, 0.14));
+    box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+/* Subtle security pattern overlay */
+.id-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(var(--pattern-dot, rgba(15, 23, 42, 0.035)) 1px, transparent 1px);
+    background-size: 12px 12px;
+    pointer-events: none;
+    z-index: 0;
+}
+
+/* Top Header Lockup + Curved Diagonal Banner */
+.card-top {
+    position: relative;
+    min-height: 60px;
+    display: flex;
+    align-items: stretch;
+    z-index: 2;
+}
+
+.brand-left {
+    width: 36%;
+    padding: 7px 6px 6px 11px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--brand-left-bg, transparent);
+    z-index: 3;
+}
+
+.card-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    background: #ffffff;
+    padding: 2px;
+    object-fit: contain;
+    flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.brand-titles, .id-card:lang(mr) {
+    font-family: 'Noto Sans Devanagari', 'Nirmala UI', Mangal, sans-serif;
+}
+
+.brand-titles {
+    display: grid;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--brand-mr-color);
+}
+
+.brand-titles span {
+    color: var(--brand-secondary);
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+.header-banner {
+    flex: 1;
+    background: var(--banner-bg);
+    color: var(--banner-text, #ffffff);
+    padding: 6px 12px 6px 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%, 10px 55%);
+    position: relative;
+    z-index: 2;
+}
+
+.banner-title-wrap {
+    min-width: 0;
+    flex: 1;
+}
+
+.banner-title {
+    font-family: 'Poppins', sans-serif;
+    font-size: 12.2px;
+    font-weight: 800;
+    line-height: 1.14;
+    letter-spacing: 0.25px;
+    text-transform: uppercase;
+}
+
+.banner-sub {
+    font-family: 'Inter', sans-serif;
+    font-size: 8.6px;
+    font-weight: 600;
+    opacity: 0.94;
+    margin-top: 2px;
+    line-height: 1.15;
+}
+
+.header-seal {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: var(--seal-bg, rgba(255, 255, 255, 0.2));
+    border: 1.5px solid var(--seal-border, rgba(255, 255, 255, 0.6));
+    color: var(--seal-text, #ffffff);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Poppins', sans-serif;
+    font-size: 7px;
+    font-weight: 800;
+    line-height: 1.05;
+    text-align: center;
+    flex-shrink: 0;
+    text-transform: uppercase;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+.header-seal strong {
+    font-size: 8px;
+    display: block;
+}
+
+/* Tagline Strip Below Header */
+.tagline-strip {
+    position: relative;
+    z-index: 2;
+    background: var(--tagline-bg);
+    color: var(--tagline-color);
+    font-family: 'Inter', sans-serif;
+    font-size: 8.6px;
+    font-weight: 700;
+    text-align: center;
+    padding: 3.5px 10px;
+    letter-spacing: 0.25px;
+    border-top: 1px solid var(--strip-border, rgba(255, 255, 255, 0.18));
+    border-bottom: 1px solid var(--strip-border, rgba(15, 23, 42, 0.08));
+}
+
+/* Front Body: Photo and member details */
+.card-body-front {
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 8px 13px;
+}
+
+.photo-box {
+    width: 72px;
+    height: 88px;
+    border-radius: 7px;
+    background: var(--photo-bg, #f1f5f9);
+    border: 2px solid var(--photo-border, #cbd5e1);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    position: relative;
+    box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+.photo-tag {
+    position: absolute;
+    top: 4px;
+    font-size: 7px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--label-color);
+}
+
+.details-table {
+    display: grid;
+    grid-template-columns: 64px 10px minmax(0, 1fr);
+    row-gap: 4px;
+    font-size: 10px;
+    line-height: 1.24;
+    color: var(--card-text);
+}
+
+.d-label {
+    font-weight: 600;
+    color: var(--label-color, #475569);
+}
+
+.d-colon {
+    font-weight: 700;
+    color: var(--label-color, #475569);
+    text-align: center;
+}
+
+.d-val {
+    font-weight: 700;
+    color: var(--val-color, #0f172a);
+    overflow-wrap: anywhere;
+}
+
+.d-val.highlight {
+    color: var(--highlight-color, #047857);
+}
+
+/* Footer Banner + Icons Row */
+.card-footer-front {
+    position: relative;
+    z-index: 2;
+    height: 44px;
+    background: var(--footer-bg);
+    color: var(--footer-text, #ffffff);
+    padding: 5px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.footer-site {
+    font-family: 'Poppins', sans-serif;
+    font-size: 8.8px;
+    font-weight: 700;
+    line-height: 1.18;
+    max-width: 145px;
+}
+
+.footer-icons {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.f-icon-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.f-icon-circle {
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    background: var(--icon-circle-bg, rgba(255, 255, 255, 0.2));
+    border: 1px solid var(--icon-circle-border, rgba(255, 255, 255, 0.45));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.f-icon-circle svg {
+    width: 11px;
+    height: 11px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.1;
+}
+
+.f-icon-label {
+    font-size: 7px;
+    font-weight: 700;
+    letter-spacing: 0.15px;
+    opacity: 0.95;
+}
+
+/* =========================================================
+   BACK CARD LAYOUT (Marathi, Logo Top-Left)
+   ========================================================= */
+.card-body-back {
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    padding: 8px 13px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    color: var(--card-text);
+}
+
+.back-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.back-section-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--highlight-color);
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--back-divider, rgba(15, 23, 42, 0.14));
+    padding-bottom: 2px;
+}
+
+.back-list {
+    list-style: none;
+    display: grid;
+    gap: 2px;
+    font-size: 9.5px;
+    font-weight: 500;
+    line-height: 1.36;
+    color: var(--back-text-color, var(--card-text));
+}
+
+.back-list li {
+    position: relative;
+    padding-left: 10px;
+}
+
+.back-list li::before {
+    content: '•';
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-weight: 800;
+    color: var(--highlight-color, #0284c7);
+}
+
+.back-contact-box {
+    border-top: 1px solid var(--back-divider, rgba(15, 23, 42, 0.2));
+    padding-top: 6px;
+    margin-top: 5px;
+    font-size: 9px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+.back-emails, .card-footer-back {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+}
+
+.back-emails {
+    margin-top: 3px;
+}
+
+.card-footer-back {
+    position: relative;
+    min-height: 27px;
+    background: var(--footer-bg);
+    color: var(--footer-text);
+    padding: 4px 13px;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+.id-card:lang(mr) .banner-title,
+.id-card:lang(mr) .banner-sub,
+.id-card:lang(mr) .header-seal {
+    font-family: inherit;
+    line-height: 1.32;
+    letter-spacing: normal;
+}
+
+.id-card:lang(mr) .banner-sub {
+    font-size: 10px;
+}
+
+.id-card:lang(mr) .header-seal {
+    font-size: 8px;
+}
+
+/* =========================================================
+   8 DISTINCT VISUAL THEMES
+   ========================================================= */
+
+/* HEALTH 1: Clean Mint/Teal & Green (Home Diagnosis 10% Discount - ₹0) */
+.theme-health-1 {
+    --card-bg: linear-gradient(155deg, #ffffff 0%, #f0fdf8 70%, #dcfce7 100%);
+    --card-border: #10b981;
+    --card-text: #0f172a;
+    --brand-secondary: #065f46;
+    --brand-mr-color: #047857;
+    --banner-bg: linear-gradient(110deg, #046047, #00715f);
+    --banner-text: #ffffff;
+    --tagline-bg: #d1fae5;
+    --tagline-color: #065f46;
+    --strip-border: rgba(16, 185, 129, 0.25);
+    --photo-border: #34d399;
+    --label-color: #334155;
+    --val-color: #064e3b;
+    --highlight-color: #047857;
+    --footer-bg: linear-gradient(110deg, #046047, #00665b);
+    --footer-text: #ffffff;
+    --seal-bg: rgba(0, 0, 0, 0.22);
+    --seal-border: #a7f3d0;
+}
+
+/* HEALTH 2: Classic White & Blue Wave (Basic Facility) */
+.theme-health-2 {
+    --card-bg: linear-gradient(160deg, #ffffff 0%, #f0f9ff 72%, #e0f2fe 100%);
+    --card-border: #0284c7;
+    --card-text: #0f172a;
+    --brand-secondary: #0369a1;
+    --brand-mr-color: #075985;
+    --banner-bg: linear-gradient(110deg, #094f91, #1746b1);
+    --banner-text: #ffffff;
+    --tagline-bg: #e0f2fe;
+    --tagline-color: #075985;
+    --strip-border: rgba(2, 132, 199, 0.22);
+    --photo-border: #38bdf8;
+    --label-color: #334155;
+    --val-color: #0c4a6e;
+    --highlight-color: #0369a1;
+    --footer-bg: linear-gradient(110deg, #123b80, #075988);
+    --footer-text: #ffffff;
+    --seal-bg: rgba(0, 0, 0, 0.22);
+    --seal-border: #bae6fd;
+}
+
+/* HEALTH 3: Deep Medical Navy & Cyan Gradient (₹100) */
+.theme-health-3 {
+    --card-bg: linear-gradient(145deg, #081b33 0%, #0c2d52 60%, #0b3b63 100%);
+    --card-border: #22d3ee;
+    --card-text: #f8fafc;
+    --pattern-dot: rgba(34, 211, 238, 0.08);
+    --brand-left-bg: rgba(255, 255, 255, 0.04);
+    --brand-secondary: #e0f2fe;
+    --brand-mr-color: #38bdf8;
+    --banner-bg: linear-gradient(110deg, #5adef1, #47bee8);
+    --banner-text: #041b2d;
+    --tagline-bg: rgba(34, 211, 238, 0.16);
+    --tagline-color: #a5f3fc;
+    --strip-border: rgba(34, 211, 238, 0.3);
+    --photo-bg: #0f294a;
+    --photo-border: #22d3ee;
+    --label-color: #94a3b8;
+    --val-color: #ffffff;
+    --highlight-color: #38bdf8;
+    --back-divider: rgba(148, 163, 184, 0.25);
+    --back-text-color: #e2e8f0;
+    --footer-bg: linear-gradient(110deg, #064363, #084275);
+    --footer-text: #ffffff;
+    --seal-bg: #a5f3fc;
+    --seal-border: rgba(8, 27, 51, 0.55);
+    --seal-text: #041b2d;
+}
+
+/* HEALTH 4: Royal Blue & Silver Metallic Official ID Look (₹150) */
+.theme-health-4 {
+    --card-bg: linear-gradient(145deg, #f8fafc 0%, #e2e8f0 55%, #cbd5e1 100%);
+    --card-border: #1e40af;
+    --card-text: #0f172a;
+    --brand-secondary: #1e3a8a;
+    --brand-mr-color: #1d4ed8;
+    --banner-bg: linear-gradient(110deg, #193271, #224ab5);
+    --banner-text: #ffffff;
+    --tagline-bg: linear-gradient(90deg, #cbd5e1, #e2e8f0);
+    --tagline-color: #1e3a8a;
+    --strip-border: rgba(30, 58, 138, 0.22);
+    --photo-border: #64748b;
+    --label-color: #334155;
+    --val-color: #0f172a;
+    --highlight-color: #1e40af;
+    --footer-bg: linear-gradient(110deg, #1e3a8a, #334566);
+    --footer-text: #ffffff;
+    --seal-bg: linear-gradient(135deg, #f8fafc, #cbd5e1);
+    --seal-border: #ffffff;
+    --seal-text: #1e3a8a;
+}
+
+/* HEALTH 5: Teal & Midnight Blue Executive Look (₹200) */
+.theme-health-5 {
+    --card-bg: linear-gradient(145deg, #0b132b 0%, #102a43 60%, #134e4a 100%);
+    --card-border: #2dd4bf;
+    --card-text: #f8fafc;
+    --pattern-dot: rgba(45, 212, 191, 0.08);
+    --brand-secondary: #ccfbf1;
+    --brand-mr-color: #2dd4bf;
+    --banner-bg: linear-gradient(110deg, #075951, #00665b);
+    --banner-text: #ffffff;
+    --tagline-bg: rgba(20, 184, 166, 0.18);
+    --tagline-color: #99f6e4;
+    --strip-border: rgba(45, 212, 191, 0.28);
+    --photo-bg: #102a43;
+    --photo-border: #2dd4bf;
+    --label-color: #94a3b8;
+    --val-color: #ffffff;
+    --highlight-color: #2dd4bf;
+    --back-divider: rgba(45, 212, 191, 0.24);
+    --back-text-color: #e2e8f0;
+    --footer-bg: linear-gradient(110deg, #075654, #054867);
+    --footer-text: #ffffff;
+    --seal-bg: rgba(0, 0, 0, 0.2);
+    --seal-border: #5eead4;
+}
+
+/* GOLD 1: Classic Navy & Gold Ribbon (All Partner Businesses) */
+.theme-gold-1 {
+    --card-bg: linear-gradient(145deg, #0b1528 0%, #13223d 55%, #192b4c 100%);
+    --card-border: #d4af37;
+    --card-text: #f8fafc;
+    --pattern-dot: rgba(212, 175, 55, 0.08);
+    --brand-secondary: #fef3c7;
+    --brand-mr-color: #facc15;
+    --banner-bg: linear-gradient(110deg, #edc558, #ffedac, #eac252);
+    --banner-text: #111827;
+    --tagline-bg: #f6d97f;
+    --tagline-color: #111827;
+    --strip-border: rgba(253, 230, 138, 0.45);
+    --photo-bg: #162642;
+    --photo-border: #d4af37;
+    --label-color: #cbd5e1;
+    --val-color: #ffffff;
+    --highlight-color: #facc15;
+    --back-divider: rgba(212, 175, 55, 0.3);
+    --back-text-color: #e2e8f0;
+    --footer-bg: linear-gradient(110deg, #edc558, #ffedac, #eac252);
+    --footer-text: #111827;
+    --icon-circle-bg: rgba(17, 24, 39, 0.12);
+    --icon-circle-border: rgba(17, 24, 39, 0.35);
+    --seal-bg: #111827;
+    --seal-border: #fde68a;
+    --seal-text: #fde68a;
+}
+
+/* GOLD 2: Deep Emerald/Teal & Brushed Gold (Resort Gold Card) */
+.theme-gold-2 {
+    --card-bg: linear-gradient(145deg, #04241e 0%, #063d33 58%, #0a4d40 100%);
+    --card-border: #e5b84b;
+    --card-text: #f8fafc;
+    --pattern-dot: rgba(229, 184, 75, 0.08);
+    --brand-secondary: #fef3c7;
+    --brand-mr-color: #ffd46b;
+    --banner-bg: linear-gradient(110deg, #e3bd61, #fff1bc, #ebc569);
+    --banner-text: #06211b;
+    --tagline-bg: rgba(229, 184, 75, 0.22);
+    --tagline-color: #fde68a;
+    --strip-border: rgba(229, 184, 75, 0.35);
+    --photo-bg: #05332a;
+    --photo-border: #e5b84b;
+    --label-color: #a7f3d0;
+    --val-color: #ffffff;
+    --highlight-color: #fcd34d;
+    --back-divider: rgba(229, 184, 75, 0.3);
+    --back-text-color: #ecfdf5;
+    --footer-bg: linear-gradient(110deg, #e3bd61, #fff1bc, #ebc569);
+    --footer-text: #04241e;
+    --icon-circle-bg: rgba(4, 36, 30, 0.14);
+    --icon-circle-border: rgba(4, 36, 30, 0.38);
+    --seal-bg: #04241e;
+    --seal-border: #fde68a;
+    --seal-text: #fde68a;
+}
+
+/* GOLD 3: Royal Plum/Rose-Gold & Matte Dark (Beauty Gold Card) */
+.theme-gold-3 {
+    --card-bg: linear-gradient(145deg, #1b0c1f 0%, #2d1233 58%, #3c1842 100%);
+    --card-border: #e5a49b;
+    --card-text: #fdf4ff;
+    --pattern-dot: rgba(229, 164, 155, 0.08);
+    --brand-secondary: #ffe4e6;
+    --brand-mr-color: #f4b4aa;
+    --banner-bg: linear-gradient(110deg, #edb3b0, #ffe1d7, #ecb0ab);
+    --banner-text: #220b24;
+    --tagline-bg: rgba(229, 164, 155, 0.2);
+    --tagline-color: #fecdd3;
+    --strip-border: rgba(229, 164, 155, 0.35);
+    --photo-bg: #260f2b;
+    --photo-border: #e5a49b;
+    --label-color: #e9d5ff;
+    --val-color: #ffffff;
+    --highlight-color: #fda4af;
+    --back-divider: rgba(229, 164, 155, 0.3);
+    --back-text-color: #fae8ff;
+    --footer-bg: linear-gradient(110deg, #edb3b0, #ffe1d7, #ecb0ab);
+    --footer-text: #220b24;
+    --icon-circle-bg: rgba(34, 11, 36, 0.14);
+    --icon-circle-border: rgba(34, 11, 36, 0.38);
+    --seal-bg: #220b24;
+    --seal-border: #f8d5cf;
+    --seal-text: #f8d5cf;
+}
+
+@media screen and (max-width: 560px) {
+    .card-slot {
+        width: 100%;
+        max-width: var(--card-w);
+    }
+    .id-card {
+        width: 100%;
+        height: auto;
+        min-height: var(--card-h);
+    }
+    .brand-left {
+        padding: 5px;
+        gap: 4px;
+    }
+    .card-logo {
+        width: 27px;
+        height: 27px;
+    }
+    .brand-titles, .banner-title {
+        font-size: 10px;
+    }
+    .brand-titles span {
+        font-size: 9px;
+    }
+    .header-seal {
+        width: 41px;
+        height: 41px;
+    }
+    .header-banner {
+        padding: 6px 5px 6px 19px;
+        gap: 3px;
+    }
+    .card-body-front {
+        grid-template-columns: 60px minmax(0, 1fr);
+        gap: 8px;
+    }
+    .photo-box {
+        width: 60px;
+        height: 76px;
+    }
+    .details-table {
+        font-size: 9px;
+        grid-template-columns: 48px 6px minmax(0, 1fr);
+    }
+    .card-footer-front {
+        flex-wrap: wrap;
+        height: auto;
+        justify-content: center;
+    }
+}
+
+@media print {
+    .id-card {
+        /* Scale the entire layout to CR80, including type and spacing. */
+        zoom: 0.73529;
+        box-shadow: none;
+    }
+}

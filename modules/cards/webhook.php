@@ -4,7 +4,7 @@
  *
  * Verifies X-Razorpay-Signature against RAZORPAY_WEBHOOK_SECRET using
  * HMAC-SHA256 + hash_equals() and processes payment.captured, order.paid,
- * payment.failed, refund.created, and refund.processed idempotently.
+ * payment.failed, refund.created, refund.failed and refund.processed idempotently.
  */
 
 declare(strict_types=1);
@@ -76,20 +76,7 @@ try {
 
         $remote = cards_api('payments/' . $paymentId);
         $settlement = cards_settle($db, $remote, $orderId, $paymentId);
-
-        $registrationId = (int) ($settlement['registration_id'] ?? 0);
-        $settledPayId   = (int) ($settlement['payment_id'] ?? 0);
-        if ($registrationId > 0 && empty($settlement['renew']) && is_file(__DIR__ . '/../vendors/commission_helper.php')) {
-            require_once __DIR__ . '/../vendors/commission_helper.php';
-            $commResult = record_vendor_registration_commission($db, $registrationId);
-            if (!empty($commResult['success']) && $settledPayId > 0) {
-                $delDup = $db->prepare(
-                    "DELETE FROM commission_ledger
-                     WHERE recipient_type = 'vendor' AND source_type = 'payment' AND source_payment_id = ?"
-                );
-                $delDup->execute([$settledPayId]);
-            }
-        }
+        cards_deliver_receipt($db, $settlement);
 
         http_response_code(200);
         echo json_encode([
@@ -108,12 +95,14 @@ try {
         exit;
     }
 
-    if ($eventName === 'refund.created' || $eventName === 'refund.processed') {
+    if (in_array($eventName, ['refund.created','refund.processed','refund.failed'], true)) {
         $refundId     = (string) ($event['refund_id'] ?? '');
         $refundAmount = (int) ($event['refund_amount'] ?? 0);
-        $refundStatus = ($eventName === 'refund.processed' || ($event['refund_status'] ?? '') === 'processed')
-            ? 'completed'
-            : 'pending';
+        $refundStatus = match (true) {
+            $eventName === 'refund.failed', $event['refund_status'] === 'failed' => 'failed',
+            $eventName === 'refund.processed', $event['refund_status'] === 'processed' => 'completed',
+            default => 'pending',
+        };
 
         cards_record_refund($db, $paymentId, $refundId, $refundAmount, $refundStatus);
         http_response_code(200);

@@ -15,6 +15,10 @@ require_once __DIR__ . '/includes/plans.php';
 require_once __DIR__ . '/includes/paid_dates.php';
 require_once __DIR__ . '/includes/card_pdf_helper.php';
 
+header('Cache-Control: private, no-store');
+header('Referrer-Policy: no-referrer');
+header('X-Robots-Tag: noindex, nofollow');
+
 function verify_fmt_date(?string $dateStr): string
 {
     if ($dateStr === null || trim($dateStr) === '' || $dateStr === '0000-00-00') {
@@ -43,7 +47,7 @@ function verify_normalize_mobile(string $input): ?string
     return null;
 }
 
-$token      = trim((string) ($_GET['token'] ?? ''));
+$token      = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
 $lookupRaw  = '';
 $card       = null;
 $errorState = null;
@@ -54,7 +58,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     require_valid_csrf();
     $searched  = true;
     $lookupRaw = trim((string) ($_POST['lookup'] ?? ''));
-} elseif ($token !== '') {
+} elseif (isset($_GET['token'])) {
     $searched = true;
 }
 
@@ -70,13 +74,13 @@ if ($searched) {
             $extraPlanCols .= ', mc.plan_key AS card_plan_key';
         }
 
-        $baseSelect = "SELECT mc.*, m.member_code, m.full_name, m.mobile, m.photograph_path,
+        $baseSelect = "SELECT mc.*, m.member_code, m.full_name, m.status AS member_status, m.photograph_path,
                               mr.amount, mr.status AS registration_status{$extraPlanCols}
                        FROM member_cards mc
                        INNER JOIN members m ON m.id = mc.member_id
-                       LEFT JOIN member_registrations mr ON mr.id = mc.registration_id";
+                       LEFT JOIN member_registrations mr ON mr.id = mc.registration_id AND mr.member_id=mc.member_id AND mr.card_type=mc.card_type";
 
-        if ($token !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        if (isset($_GET['token']) && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             if (strlen($token) < 6 || strlen($token) > 128) {
                 http_response_code(400);
                 $errorState = [
@@ -84,7 +88,7 @@ if ($searched) {
                     'message' => 'The QR code or verification token is malformed. Please scan a valid Aapla Sarthi digital card or search by Membership ID.',
                 ];
             } else {
-                $stmt = $db->prepare($baseSelect . ' WHERE mc.verification_token = :token LIMIT 1');
+                $stmt = $db->prepare($baseSelect . ' WHERE BINARY mc.verification_token = :token LIMIT 1');
                 $stmt->execute([':token' => $token]);
                 $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -117,11 +121,11 @@ if ($searched) {
                 } else {
                     $cleanId = strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw);
                     $stmt = $db->prepare(
-                        $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :cid
+                        $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid
                                         ORDER BY mc.id DESC
                                         LIMIT 1'
                     );
-                    $stmt->execute([':cid' => $cleanId]);
+                    $stmt->execute([':cid' => $cleanId, ':mid' => $cleanId]);
                     $row = $stmt->fetch(PDO::FETCH_ASSOC);
                 }
 
@@ -149,7 +153,7 @@ if ($searched) {
         error_log('verify.php DB error: ' . $e->getMessage());
         $errorState = [
             'title'   => 'Verification Unavailable',
-            'message' => 'We could not verify this membership right now. Please try again or use the printed Offline Member Register.',
+            'message' => 'We could not verify this membership right now. Please try again.',
         ];
     }
 }
@@ -181,31 +185,47 @@ if ($card !== null) {
     $packageName   = (string) ($plan['name'] ?? $cardTypeLabel);
     $categories    = (array) ($plan['categories'] ?? []);
 
+    $diagnostic = $card['card_type'] === 'diagnostic';
+    if ($diagnostic) {
+        $cardTypeLabel = $packageName = '10% Home Diagnosis';
+        $categories = ['Home Diagnosis Only'];
+    }
+    $eligible = $card['registration_status'] === 'successful'
+        && in_array($card['member_status'], ['approved','active'], true)
+        && ($diagnostic ? (float)$card['amount'] === 0.0 : (!empty($card['payment_date']) && $card['amount'] > 0))
+        && !empty($card['activation_date']) && !empty($expiryDate);
+
     $photoRaw = ltrim(str_replace('\\', '/', trim((string) ($card['photograph_path'] ?? ''))), '/');
-    $hasPhoto = $photoRaw !== '' && is_file(PROJECT_ROOT . '/' . $photoRaw);
+    $hasPhoto = $eligible && $token !== '' && preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoRaw) && is_file(PROJECT_ROOT . '/' . $photoRaw);
     $photoRelClean = $photoRaw;
-    $memberInitials = strtoupper(substr(trim((string) ($card['full_name'] ?? 'AS')), 0, 2) ?: 'AS');
+    $memberInitials = mb_strtoupper(mb_substr(trim((string) ($card['full_name'] ?? 'AS')), 0, 2) ?: 'AS');
 
     if (in_array($rawStatus, ['blocked', 'suspended', 'cancelled', 'canceled', 'revoked'], true)) {
         $statusKey   = 'suspended';
-        $statusLabel = 'Suspended';
+        $statusLabel = ucfirst($rawStatus);
         $statusDesc  = 'This membership card is suspended/cancelled and must NOT be accepted for discounts.';
     } elseif ($rawStatus === 'expired' || ($expiryDate !== '' && $expiryDate !== '0000-00-00' && $expiryDate < $today)) {
         $statusKey   = 'expired';
         $statusLabel = 'Expired';
         $statusDesc  = 'This membership expired on ' . $expiryDisplay . ' and requires renewal.';
-    } elseif ($rawStatus === 'pending' || $rawStatus === 'inactive' || empty($card['payment_date'])) {
-        $statusKey   = 'pending';
-        $statusLabel = 'Pending';
-        $statusDesc  = 'Payment or activation is still pending for this membership.';
-    } elseif ($rawStatus === 'active') {
-        $statusKey   = 'active';
+    } elseif (!$eligible) {
+        $statusDesc = 'Membership approval, payment or validity is pending.';
+    } elseif ($card['activation_date'] > date('Y-m-d H:i:s') || substr($validFrom, 0, 10) > $today) {
+        $statusLabel = 'Upcoming Activation';
+        $statusDesc = 'Benefits are unavailable until activation.';
+    } elseif ($rawStatus === 'active' || ($diagnostic && in_array($rawStatus, ['pending','inactive'], true))) {
+        $statusKey = 'active';
         $statusLabel = 'Active';
-        $statusDesc  = 'Membership is active and eligible for unlimited discounts in the unlocked categories below.';
+        $statusDesc = 'Membership is active for the eligible services below.';
     } else {
-        $statusKey   = 'pending';
-        $statusLabel = ucfirst($rawStatus);
-        $statusDesc  = 'This membership is not currently active.';
+        $statusDesc = 'Membership is awaiting activation.';
+    }
+    if ($statusKey !== 'active' || $token === '') {
+        $hasPhoto = false;
+        $card['full_name'] = $memberInitials . '…';
+    }
+    if ($statusKey !== 'active') {
+        $categories = [];
     }
 }
 
@@ -303,7 +323,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="as-verify-meta-item">
                             <span><?= cards_label('Unique Membership ID') ?></span>
                             <strong><?php echo e((string) ($card['card_number'] ?? 'N/A')); ?></strong>
-                            <small><?= cards_label('Member Code:') ?> <?php echo e((string) ($card['member_code'] ?? 'N/A')); ?></small>
+
                         </div>
                         <div class="as-verify-meta-item">
                             <span><?= cards_label('Card Type') ?></span>
@@ -348,7 +368,7 @@ require_once __DIR__ . '/../../includes/header.php';
         <?php endif; ?>
 
         <div class="as-verify-offline-note" role="note">
-            <strong><?= cards_label('Offline Fallback Note:') ?></strong> <?= cards_label('During internet or power outages, partners should verify the member using the printed card and the latest printed') ?> <strong><?= cards_label('Offline Member Register') ?></strong>.
+            <strong><?= cards_label('Offline Fallback Note:') ?></strong> <?= cards_label('A scan can read a link offline. Reconnect to verify current eligibility. Printed records cannot confirm revocation.') ?>
         </div>
     </div>
 </section>

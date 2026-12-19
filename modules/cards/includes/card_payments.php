@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/paid_dates.php';
 require_once __DIR__ . '/plans.php';
+require_once __DIR__ . '/receipts.php';
 
 function cards_query(PDO $db, string $sql, array $values = []): PDOStatement
 {
@@ -95,12 +96,13 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
     }
 
     $row = cards_query($db, "SELECT c.*, r.status AS reg_status, r.amount{$regPlanSelect},
-            m.vendor_id, m.distributor_id, c.expiry_date<=DATE_ADD(CURDATE(), INTERVAL 30 DAY) AS due
+            r.vendor_id, r.distributor_id, c.expiry_date<=DATE_ADD(CURDATE(), INTERVAL 30 DAY) AS due
         FROM member_cards c
         JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=c.member_id AND r.card_type=c.card_type
         JOIN members m ON m.id=c.member_id
         JOIN users u ON u.id=m.user_id
-        WHERE c.id=? AND m.user_id=? AND u.status='active' AND m.status IN ('pending','approved','active')"
+        WHERE c.id=? AND m.user_id=? AND r.registration_type<>'health_awareness'
+        AND c.card_type IN ('health','gold') AND r.amount>0 AND u.status='active' AND m.status IN ('pending','approved','active')"
         . ($lock ? ' FOR UPDATE' : ''), [$card, $user])->fetch(PDO::FETCH_ASSOC);
 
     if (!$row || (!$renew && (int) $row['registration_id'] !== $registration)) {
@@ -115,7 +117,7 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
     $plan = cards_resolve_purchase_plan($db, $row, $renew);
     $expectedAmount = number_format((float) $plan['price'], 2, '.', '');
 
-    if (!$allowed) {
+    if (!$allowed || $plan['card_type'] !== $row['card_type']) {
         throw new DomainException('Payment unavailable. Check the current card status and fee.');
     }
 
@@ -124,7 +126,7 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
     }
 
     $row['amount']          = $expectedAmount;
-    $row['paise']           = (int) round((float) $plan['price'] * 100);
+    $row['paise']           = (int) str_replace('.', '', $expectedAmount);
     $row['plan_key']        = (string) $plan['key'];
     $row['plan_name']       = (string) $plan['full_name'];
     $row['plan_categories'] = $plan['categories'];
@@ -199,19 +201,26 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
     $setParams[] = $card['id'];
     cards_query($db, 'UPDATE member_cards SET ' . implode(', ', $setCols) . ' WHERE id=?', $setParams);
 
-    foreach (['vendor' => 20, 'distributor' => 10] as $role => $percent) {
+    foreach (['vendor', 'distributor'] as $role) {
         if ($card[$role . '_id'] === null) {
             continue;
         }
-        $credit = number_format(intdiv($card['paise'] * $percent, 10000) / 100, 2, '.', '');
+        // The shared rule is a percentage (20.00 = 20%), effective on the payment date.
+        $rule = resolve_active_commission_rule($db, $role, 'member_registration', $registered);
+        $percent = number_format($rule['commission_percent'], 2, '.', '');
+        $basisPoints = (int) str_replace('.', '', $percent);
+        // Round once, half up to the nearest paisa. Bind a decimal string to DECIMAL(12,2).
+        $creditPaise = intdiv($card['paise'] * $basisPoints + 5000, 10000);
+        $credit = sprintf('%d.%02d', intdiv($creditPaise, 100), $creditPaise % 100);
         cards_query($db, "INSERT INTO commission_ledger
             (recipient_type,vendor_id,distributor_id,source_type,source_payment_id,
-             commission_percent,commissionable_amount,commission_amount,pending_amount)
-            VALUES (?,?,?,'payment',?,?,?,?,?)", [
+             commission_rule_id,commission_percent,commissionable_amount,commission_amount,pending_amount)
+            VALUES (?,?,?,'payment',?,?,?,?,?,?)", [
                 $role,
                 $role === 'vendor' ? $card['vendor_id'] : null,
                 $role === 'distributor' ? $card['distributor_id'] : null,
                 $payment,
+                $rule['rule_id'],
                 $percent,
                 $card['amount'],
                 $credit,
@@ -220,9 +229,9 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
     }
 }
 
-function cards_extend(PDO $db, array $card): void
+function cards_extend(PDO $db, array $card, int $payment): void
 {
-    $renewed = cards_query($db, 'SELECT NOW()')->fetchColumn();
+    $renewed = cards_query($db, 'SELECT payment_date FROM payments WHERE id=?', [$payment])->fetchColumn();
     $expiry = paid_end(paid_next_start($card['expiry_date'], $renewed));
     cards_query($db, "UPDATE member_cards SET status='active', expiry_date=?,
         pdf_path=NULL, generated_at=NULL, generation_status='pending' WHERE id=?", [$expiry, $card['id']]);
@@ -250,25 +259,8 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
 
     $db->beginTransaction();
     try {
-        // Idempotency guard by transaction ID across all orders.
-        $existingTx = cards_query($db, "SELECT id, registration_id, gateway_order_id, status, verification_status, gateway
-            FROM payments WHERE gateway_transaction_id=? LIMIT 1 FOR UPDATE", [$transaction])->fetch(PDO::FETCH_ASSOC);
-
-        if ($existingTx && $existingTx['status'] === 'successful' && $existingTx['verification_status'] === 'verified') {
-            if ($existingTx['gateway_order_id'] !== $order) {
-                throw new DomainException('Duplicate payment transaction.');
-            }
-            $existingCardId = (int) cards_query($db, 'SELECT id FROM member_cards WHERE registration_id=? LIMIT 1', [$existingTx['registration_id']])->fetchColumn();
-            $db->commit();
-            return [
-                'status'          => 'already_processed',
-                'payment_id'      => (int) $existingTx['id'],
-                'card_id'         => $existingCardId,
-                'registration_id' => (int) $existingTx['registration_id'],
-                'renew'           => $existingTx['gateway'] === 'Razorpay-renewal',
-            ];
-        }
-
+        // Lock the order before checking the transaction. Concurrent deliveries of
+        // the same capture then serialize without competing for a missing ID gap.
         $rows = cards_query($db, "SELECT p.*, c.id AS card_id, m.user_id FROM payments p
             JOIN member_cards c ON c.registration_id=p.registration_id AND c.member_id=p.member_id
             JOIN members m ON m.id=p.member_id
@@ -280,6 +272,9 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
         }
 
         $p = $rows[0];
+        if (($remote['amount'] ?? null) !== (int) str_replace('.', '', $p['amount'])) {
+            throw new DomainException('Payment mismatch.');
+        }
         if ($p['status'] === 'successful' && $p['verification_status'] === 'verified' && $p['gateway_transaction_id'] === $transaction) {
             $db->commit();
             return [
@@ -289,6 +284,11 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
                 'registration_id' => (int) $p['registration_id'],
                 'renew'           => $p['gateway'] === 'Razorpay-renewal',
             ];
+        }
+
+        if (cards_query($db, 'SELECT id FROM payments WHERE gateway_transaction_id=? AND id<>?',
+            [$transaction, $p['id']])->fetchColumn()) {
+            throw new DomainException('Duplicate payment transaction.');
         }
 
         $renew = $p['gateway'] === 'Razorpay-renewal';
@@ -304,7 +304,7 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
             [$transaction, $remote['method'] ?? null, $p['id']]);
 
         if ($renew) {
-            cards_extend($db, $card);
+            cards_extend($db, $card, (int)$p['id']);
         } else {
             cards_register_paid($db, $card, (int) $p['id']);
         }
@@ -313,6 +313,7 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
             SET r.status='successful', r.registration_date=c.registration_date, r.activation_date=c.activation_date, r.expiry_date=c.expiry_date
             WHERE c.id=?", [$card['id']]);
 
+        cards_issue_receipt($db, (int)$p['id'], $card, $renew);
         $db->commit();
 
         return [
@@ -362,74 +363,70 @@ function cards_mark_payment_failed(PDO $db, string $order, string $transaction =
     }
 }
 
-/**
- * Safely record a refund webhook event without failing if optional refund tables/columns differ.
- */
+/** Record signed gateway events, never initiate a refund or alter commission history. */
 function cards_record_refund(PDO $db, string $transaction, string $refundId, int $refundAmountPaise, string $refundStatus = 'completed'): void
 {
-    if ($transaction === '' || $refundId === '') {
-        return;
+    if ($transaction === '' || $refundId === '' || $refundAmountPaise <= 0
+        || !in_array($refundStatus, ['pending', 'completed', 'failed'], true)) {
+        throw new DomainException('Invalid refund event.');
     }
 
+    $db->beginTransaction();
     try {
-        $db->beginTransaction();
-        $p = cards_query(
-            $db,
-            'SELECT id, amount, refunded_amount, status FROM payments WHERE gateway_transaction_id=? LIMIT 1 FOR UPDATE',
-            [$transaction]
-        )->fetch(PDO::FETCH_ASSOC);
-
-        if (!$p) {
+        // Serialize all refunds of the same payment, including distinct partial refunds.
+        $payment = cards_query($db, "SELECT id, amount, refunded_amount FROM payments
+            WHERE gateway_transaction_id=? AND gateway IN ('Razorpay','Razorpay-renewal')
+            AND verification_status='verified' AND status IN ('successful','partially_refunded','refunded')
+            FOR UPDATE", [$transaction])->fetch(PDO::FETCH_ASSOC);
+        if (!$payment) {
+            throw new DomainException('Verified card payment unavailable.');
+        }
+        $amount = sprintf('%d.%02d', intdiv($refundAmountPaise, 100), $refundAmountPaise % 100);
+        $existing = cards_query($db, 'SELECT id,payment_id,amount,status FROM payment_refunds
+            WHERE gateway_refund_id=? FOR UPDATE', [$refundId])->fetch(PDO::FETCH_ASSOC);
+        if ($existing && ($existing['payment_id'] !== $payment['id'] || $existing['amount'] !== $amount)) {
+            throw new DomainException('Conflicting refund event.');
+        }
+        if ($existing && ($existing['status'] === $refundStatus || $refundStatus === 'pending')) {
             $db->commit();
             return;
         }
-
-        $refundInr = round($refundAmountPaise / 100, 2);
-        $totalAmount = (float) $p['amount'];
-        $newRefunded = min($totalAmount, max((float) $p['refunded_amount'], $refundInr));
-        $isFull = $newRefunded >= $totalAmount && $totalAmount > 0;
-
-        $paymentStatus = $refundStatus === 'completed'
-            ? ($isFull ? 'refunded' : 'partially_refunded')
-            : (string) $p['status'];
-        $dbRefundStatus = in_array($refundStatus, ['pending', 'completed', 'failed'], true) ? $refundStatus : 'pending';
-
-        cards_query(
-            $db,
-            'UPDATE payments SET status=?, refund_status=?, refunded_amount=? WHERE id=?',
-            [$paymentStatus, $dbRefundStatus, number_format($newRefunded, 2, '.', ''), $p['id']]
-        );
-
-        try {
-            $exists = cards_query(
-                $db,
-                'SELECT id FROM payment_refunds WHERE gateway_refund_id=? LIMIT 1',
-                [$refundId]
-            )->fetchColumn();
-
-            if ($exists === false && $refundInr > 0) {
-                cards_query(
-                    $db,
-                    'INSERT INTO payment_refunds (payment_id, gateway_refund_id, amount, status, processed_at)
-                     VALUES (?, ?, ?, ?, NOW())',
-                    [$p['id'], $refundId, number_format($refundInr, 2, '.', ''), $dbRefundStatus]
-                );
-            } elseif ($exists !== false) {
-                cards_query(
-                    $db,
-                    'UPDATE payment_refunds SET status=?, processed_at=NOW() WHERE id=?',
-                    [$dbRefundStatus, $exists]
-                );
-            }
-        } catch (Throwable $e) {
-            error_log('[Cards Refund] Optional payment_refunds write skipped: ' . $e->getMessage());
+        if ($existing && $existing['status'] !== 'pending') {
+            throw new DomainException('Conflicting final refund status.');
         }
 
+        $sum = "SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE payment_id=? AND status='completed'";
+        $prior = cards_query($db, $sum, [$payment['id']])->fetchColumn();
+        if ($prior !== $payment['refunded_amount']) {
+            throw new DomainException('Existing refund history requires reconciliation.');
+        }
+        if (!$existing) {
+            cards_query($db, "INSERT INTO payment_refunds (payment_id,gateway_refund_id,amount,status,processed_at)
+                VALUES (?,?,?,?,IF(?='pending',NULL,NOW()))",
+                [$payment['id'],$refundId,$amount,$refundStatus,$refundStatus]);
+        } else {
+            cards_query($db, 'UPDATE payment_refunds SET status=?, processed_at=NOW() WHERE id=?',
+                [$refundStatus,$existing['id']]);
+        }
+
+        // Match Admin reconciliation exactly. SUM over DECIMAL stays in rupees.
+        $total = cards_query($db, $sum, [$payment['id']])->fetchColumn();
+        $totalPaise = (int) str_replace('.', '', $total);
+        $paidPaise = (int) str_replace('.', '', $payment['amount']);
+        if ($totalPaise > $paidPaise || $refundAmountPaise > $paidPaise) {
+            throw new DomainException('Refund exceeds captured amount.');
+        }
+        $status = $totalPaise === 0 ? 'successful' : ($totalPaise === $paidPaise ? 'refunded' : 'partially_refunded');
+        $pending = cards_query($db, "SELECT 1 FROM payment_refunds WHERE payment_id=? AND status='pending' LIMIT 1",
+            [$payment['id']])->fetchColumn();
+        $summary = $pending ? 'pending' : ($totalPaise > 0 ? 'completed' : 'failed');
+        cards_query($db, 'UPDATE payments SET status=?,refund_status=?,refunded_amount=? WHERE id=?',
+            [$status,$summary,$total,$payment['id']]);
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();
         }
-        error_log('[Cards Refund] Refund recording error: ' . $e->getMessage());
+        throw $e;
     }
 }

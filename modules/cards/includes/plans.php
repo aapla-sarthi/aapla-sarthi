@@ -134,7 +134,7 @@ if (!function_exists('cards_get_plans')) {
         // 1. Check website_settings / settings key-value tables safely.
         foreach (['website_settings', 'settings'] as $settingsTable) {
             try {
-                $tblStmt = $pdo->prepare('SHOW TABLES LIKE :tbl');
+                $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
                 $tblStmt->execute([':tbl' => $settingsTable]);
                 if ($tblStmt->fetchColumn() === false) {
                     continue;
@@ -199,7 +199,7 @@ if (!function_exists('cards_get_plans')) {
         // 2. Check dedicated pricing table (card_plans / plan_pricing) if present.
         foreach (['card_plans', 'plan_pricing'] as $pricingTable) {
             try {
-                $tblStmt = $pdo->prepare('SHOW TABLES LIKE :tbl');
+                $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
                 $tblStmt->execute([':tbl' => $pricingTable]);
                 if ($tblStmt->fetchColumn() === false) {
                     continue;

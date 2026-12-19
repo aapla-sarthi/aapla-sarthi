@@ -322,6 +322,7 @@ function cards_text(string $text): string
         'During internet/power outage, partner may verify using Membership ID, photo, and the latest printed Offline Member Register.' => ['इंटरनेट किंवा वीज नसल्यास भागीदार सदस्य क्रमांक, फोटो आणि अद्ययावत छापील सदस्य नोंदवही वापरून पडताळणी करू शकतात.', 'इंटरनेट या बिजली न होने पर भागीदार सदस्य आईडी, फोटो और नवीनतम मुद्रित सदस्य रजिस्टर से जाँच कर सकते हैं।'],
         'Terms & Support (' => ['अटी व मदत (', 'शर्तें और सहायता ('],
         'Non-transferable; valid only at participating Aapla Sarthi sticker outlets.' => ['हस्तांतरण करता येत नाही. फक्त आपला सारथीचा स्टिकर असलेल्या सहभागी केंद्रांवर वैध.', 'हस्तांतरण संभव नहीं है। केवल आपला सारथी के स्टिकर वाले सहभागी केंद्रों पर मान्य।'],
+        'Valid From' => ['वैधता सुरू', 'वैधता आरंभ'],
         'Registration Date' => ['नोंदणी तारीख', 'पंजीकरण तिथि'],
         'Payment Date' => ['भरणा तारीख', 'भुगतान तिथि'],
         'Activation Date' => ['सक्रिय होण्याची तारीख', 'सक्रिय होने की तारीख'],

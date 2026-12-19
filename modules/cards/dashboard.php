@@ -332,11 +332,11 @@ $fmtDate = static function (?string $dt): string {
                                                     <strong><?php echo $esc($member['member_code']); ?></strong>
                                                 </div>
                                                 <div>
-                                                    <span><?= cards_label('Issue Date') ?></span>
-                                                    <strong><?php echo $esc($fmtDate($actDateStr ?: $paymentDate)); ?></strong>
+                                                    <span><?= cards_label('Valid From') ?></span>
+                                                    <strong><?php echo $esc($fmtDate($card['valid_from'] ?? ($actDateStr ?: $paymentDate))); ?></strong>
                                                 </div>
                                                 <div>
-                                                    <span><?php echo cards_label($isDiagnostic ? 'Valid Till (6 Months)' : 'Valid Till (365 Days)'); ?></span>
+                                                    <span><?php echo cards_label('Expiry Date'); ?></span>
                                                     <strong><?php echo $esc($fmtDate($expDateStr)); ?></strong>
                                                 </div>
                                             </div>
@@ -409,8 +409,8 @@ $fmtDate = static function (?string $dt): string {
                                             <strong><?= cards_label('Benefit:') ?></strong> <?= cards_label('10% Discount on Home Diagnosis Only (Card Fee: ₹0) •') ?>
                                             <strong><?= cards_label('Waiting Period:') ?></strong> <?= cards_label('30 days •') ?>
                                             <strong><?= cards_label('Validity:') ?></strong> <?= cards_label('6 months •') ?>
-                                            <strong><?= cards_label('Card Registration:') ?></strong> <?= cards_label('1 Dec 2026 |') ?>
-                                            <strong><?= cards_label('Card Validity From:') ?></strong> <?= cards_label('1 Jan 2027 To 30 Jun 2027') ?>
+                                            <strong><?= cards_label('Card Registration:') ?></strong> <?= $esc(paid_date($card['registration_date'])) . ' |' ?>
+                                            <strong><?= cards_label('Card Validity From:') ?></strong> <?= $esc(paid_date($actDateStr) . ' – ' . paid_date($expDateStr)) ?>
                                         </div>
                                     <?php endif; ?>
 
@@ -472,7 +472,7 @@ $fmtDate = static function (?string $dt): string {
                                         <?php endif; ?>
 
                                         <?php if ($isActive): ?>
-                                            <button type="button" class="btn btn-outline" onclick="window.print()"><?= cards_label('Print Card') ?></button>
+                                            <a href="paid_card.php?card_id=<?= (int)$card['id'] ?>&amp;print=1" class="btn btn-outline"><?= cards_label('Print Card') ?></a>
                                             <a href="paid_card.php?card_id=<?= (int)$card['id'] ?>" class="btn btn-outline"><?= cards_label('Full Card View') ?></a>
                                             <a href="<?= $esc(getCardPdfDownloadUrl((int)$card['id'])) ?>" class="btn btn-primary">
                                                 <?= cards_label('Download Digital Card PDF') ?>
@@ -521,7 +521,12 @@ $fmtDate = static function (?string $dt): string {
                                                         <?php echo cards_label(ucfirst((string) $pay['status'])) . ' (' . cards_label((string) $pay['verification_status']) . ')'; ?>
                                                     </span>
                                                 </td>
-                                                <td><?php echo $esc($fmtDate($pay['payment_date'])); ?></td>
+                                                <td>
+                                                    <?= $esc($fmtDate($pay['payment_date'])) ?>
+                                                    <?php if (cards_receiptable($pay)): ?>
+                                                        <a href="receipt.php?payment_id=<?= (int)$pay['id'] ?>"><?= cards_label('Receipt') ?></a>
+                                                    <?php endif; ?>
+                                                </td>
                                             </tr>
                                         <?php endforeach; ?>
                                     </tbody>

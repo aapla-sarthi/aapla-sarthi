@@ -271,9 +271,6 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <span><?= cards_label('Waiting Period:') ?> <strong id="feeWaitRule"><?php echo cards_label($isDiagnosticSelected ? '30 Days' : '30 days after payment'); ?></strong></span>
                                 <span><?= cards_label('Validity:') ?> <strong id="feeValidityRule"><?php echo cards_label($isDiagnosticSelected ? '6 Months' : '365 Days (Unlimited Usage)'); ?></strong></span>
                             </div>
-                            <div id="diagnosticDatesSummary" class="as-diagnostic-note <?php echo $isDiagnosticSelected ? '' : 'as-hidden'; ?>" style="margin-top:10px;margin-bottom:0;">
-                                <strong><?= cards_label('Card Registration:') ?></strong> <?= cards_label('1 Dec 2026 •') ?> <strong><?= cards_label('Card Validity From:') ?></strong> <?= cards_label('1 Jan 2027 To 30 Jun 2027') ?>
-                            </div>
                         </div>
                         <div class="as-fee-summary-right">
                             <div id="feeTotalLabel" style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;"><?php echo cards_label($isDiagnosticSelected ? 'Card Registration Fee (Free)' : 'Final Payable Amount'); ?></div>
@@ -487,7 +484,6 @@ document.addEventListener('DOMContentLoaded', function () {
     var feeCategories = document.getElementById('feeCategories');
     var waitRule = document.getElementById('feeWaitRule');
     var validityRule = document.getElementById('feeValidityRule');
-    var diagDates = document.getElementById('diagnosticDatesSummary');
     var feeTotalLabel = document.getElementById('feeTotalLabel');
     var feeTotal = document.getElementById('feeTotal');
     var submitBtn = document.getElementById('registerSubmitBtn');
@@ -513,9 +509,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         if (validityRule) {
             validityRule.textContent = isDiag ? <?= json_encode(cards_text('6 Months'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('365 Days (Unlimited Usage)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
-        }
-        if (diagDates) {
-            diagDates.classList.toggle('as-hidden', !isDiag);
         }
         if (feeTotalLabel) {
             feeTotalLabel.textContent = isDiag ? <?= json_encode(cards_text('Card Registration Fee (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Final Payable Amount'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;

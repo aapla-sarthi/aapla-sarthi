@@ -6,7 +6,8 @@
     <title>Aapla Sarthi — Membership Card Design Showcase (8 Variations)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@600;700&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@500;600;700&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/card_faces.css">
     <style>
         :root {
             --page-bg: #eef2f7;
@@ -14,8 +15,6 @@
             --text-main: #0f172a;
             --text-muted: #475569;
             --border-soft: #cbd5e1;
-            --card-w: 440px;
-            --card-h: 277.6px; /* CR80 85.6mm x 54mm = 1.585:1 */
         }
 
         * {
@@ -246,689 +245,12 @@
             border-color: #a7f3d0;
         }
 
-        .cards-pair {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 28px;
-        }
-
-        .card-slot {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 9px;
-        }
-
-        .face-caption {
-            font-family: 'Poppins', sans-serif;
-            font-size: 11.5px;
-            font-weight: 700;
-            letter-spacing: 0.9px;
-            color: #475569;
-            text-transform: uppercase;
-        }
-
-        /* =========================================================
-           CR80 ID CARD BASE (85.6mm x 54mm Proportions)
-           ========================================================= */
-        .id-card {
-            width: var(--card-w);
-            height: var(--card-h);
-            border-radius: 14px;
-            position: relative;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            background: var(--card-bg, #ffffff);
-            color: var(--card-text, #0f172a);
-            border: 1.5px solid var(--card-border, rgba(15, 23, 42, 0.14));
-            box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-        }
-
-        /* Subtle security pattern overlay */
-        .id-card::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background-image: radial-gradient(var(--pattern-dot, rgba(15, 23, 42, 0.035)) 1px, transparent 1px);
-            background-size: 12px 12px;
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        /* Top Header Lockup + Curved Diagonal Banner */
-        .card-top {
-            position: relative;
-            height: 60px;
-            display: flex;
-            align-items: stretch;
-            z-index: 2;
-        }
-
-        .brand-left {
-            width: 39%;
-            padding: 7px 6px 6px 11px;
-            display: flex;
-            align-items: center;
-            gap: 7px;
-            background: var(--brand-left-bg, transparent);
-            z-index: 3;
-        }
-
-        .card-logo {
-            width: 38px;
-            height: 38px;
-            border-radius: 8px;
-            background: #ffffff;
-            padding: 2px;
-            object-fit: contain;
-            flex-shrink: 0;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
-            border: 1px solid rgba(255, 255, 255, 0.55);
-        }
-
-        .brand-titles {
-            display: flex;
-            flex-direction: column;
-            line-height: 1.12;
-        }
-
-        .brand-en {
-            font-family: 'Poppins', sans-serif;
-            font-size: 9.5px;
-            font-weight: 800;
-            letter-spacing: 0.45px;
-            color: var(--brand-en-color, #0f172a);
-            text-transform: uppercase;
-        }
-
-        .brand-mr {
-            font-family: 'Noto Sans Devanagari', sans-serif;
-            font-size: 12px;
-            font-weight: 700;
-            color: var(--brand-mr-color, #0369a1);
-            margin-top: 1px;
-        }
-
-        .header-banner {
-            flex: 1;
-            background: var(--banner-bg);
-            color: var(--banner-text, #ffffff);
-            padding: 6px 12px 6px 26px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%, 10px 55%);
-            position: relative;
-            z-index: 2;
-        }
-
-        .banner-title-wrap {
-            min-width: 0;
-            flex: 1;
-        }
-
-        .banner-title {
-            font-family: 'Poppins', sans-serif;
-            font-size: 12.2px;
-            font-weight: 800;
-            line-height: 1.14;
-            letter-spacing: 0.25px;
-            text-transform: uppercase;
-        }
-
-        .banner-sub {
-            font-family: 'Inter', sans-serif;
-            font-size: 8.6px;
-            font-weight: 600;
-            opacity: 0.94;
-            margin-top: 2px;
-            line-height: 1.15;
-        }
-
-        .header-seal {
-            width: 34px;
-            height: 34px;
-            border-radius: 50%;
-            background: var(--seal-bg, rgba(255, 255, 255, 0.2));
-            border: 1.5px solid var(--seal-border, rgba(255, 255, 255, 0.6));
-            color: var(--seal-text, #ffffff);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            font-family: 'Poppins', sans-serif;
-            font-size: 7px;
-            font-weight: 800;
-            line-height: 1.05;
-            text-align: center;
-            flex-shrink: 0;
-            text-transform: uppercase;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-        }
-
-        .header-seal strong {
-            font-size: 9px;
-            display: block;
-        }
-
-        /* Tagline Strip Below Header */
-        .tagline-strip {
-            position: relative;
-            z-index: 2;
-            background: var(--tagline-bg);
-            color: var(--tagline-color);
-            font-family: 'Inter', sans-serif;
-            font-size: 8.6px;
-            font-weight: 700;
-            text-align: center;
-            padding: 3.5px 10px;
-            letter-spacing: 0.25px;
-            border-top: 1px solid var(--strip-border, rgba(255, 255, 255, 0.18));
-            border-bottom: 1px solid var(--strip-border, rgba(15, 23, 42, 0.08));
-        }
-
-        /* Front Body: Photo (Left) | Details (Middle) | EMV Chip (Right) */
-        .card-body-front {
-            position: relative;
-            z-index: 2;
-            flex: 1;
-            display: grid;
-            grid-template-columns: 74px 1fr 48px;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 13px;
-        }
-
-        .photo-box {
-            width: 72px;
-            height: 88px;
-            border-radius: 7px;
-            background: var(--photo-bg, #f1f5f9);
-            border: 2px solid var(--photo-border, #cbd5e1);
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: flex-end;
-            position: relative;
-            box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.12);
-        }
-
-        .photo-tag {
-            position: absolute;
-            top: 4px;
-            font-size: 6.5px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: #64748b;
-        }
-
-        .details-table {
-            display: grid;
-            grid-template-columns: 60px 6px 1fr;
-            row-gap: 3px;
-            font-size: 8.6px;
-            line-height: 1.24;
-            color: var(--card-text);
-        }
-
-        .d-label {
-            font-weight: 600;
-            color: var(--label-color, #475569);
-        }
-
-        .d-colon {
-            font-weight: 700;
-            color: var(--label-color, #475569);
-            text-align: center;
-        }
-
-        .d-val {
-            font-weight: 700;
-            color: var(--val-color, #0f172a);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .d-val.highlight {
-            color: var(--highlight-color, #047857);
-        }
-
-        .chip-col {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-        }
-
-        .emv-chip {
-            width: 40px;
-            height: 30px;
-            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
-        }
-
-        .chip-caption {
-            font-family: 'Poppins', sans-serif;
-            font-size: 6.4px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: var(--label-color, #64748b);
-            text-align: center;
-        }
-
-        /* Footer Banner + Icons Row */
-        .card-footer-front {
-            position: relative;
-            z-index: 2;
-            height: 44px;
-            background: var(--footer-bg);
-            color: var(--footer-text, #ffffff);
-            padding: 5px 13px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-        }
-
-        .footer-tagline {
-            font-family: 'Poppins', sans-serif;
-            font-size: 8.8px;
-            font-weight: 700;
-            line-height: 1.18;
-            max-width: 145px;
-        }
-
-        .footer-icons {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-        }
-
-        .f-icon-item {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2px;
-        }
-
-        .f-icon-circle {
-            width: 21px;
-            height: 21px;
-            border-radius: 50%;
-            background: var(--icon-circle-bg, rgba(255, 255, 255, 0.2));
-            border: 1px solid var(--icon-circle-border, rgba(255, 255, 255, 0.45));
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .f-icon-circle svg {
-            width: 11px;
-            height: 11px;
-            stroke: currentColor;
-            fill: none;
-            stroke-width: 2.1;
-        }
-
-        .f-icon-label {
-            font-size: 6.4px;
-            font-weight: 700;
-            letter-spacing: 0.15px;
-            opacity: 0.95;
-        }
-
-        /* =========================================================
-           BACK CARD LAYOUT (English Content Only, Logo Top-Left)
-           ========================================================= */
-        .card-body-back {
-            position: relative;
-            z-index: 2;
-            flex: 1;
-            padding: 9px 14px 6px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            color: var(--card-text);
-        }
-
-        .back-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-        }
-
-        .back-section-title {
-            font-family: 'Poppins', sans-serif;
-            font-size: 8.6px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.35px;
-            color: var(--highlight-color, #0369a1);
-            margin-bottom: 4px;
-            border-bottom: 1px solid var(--back-divider, rgba(15, 23, 42, 0.14));
-            padding-bottom: 2px;
-        }
-
-        .back-list {
-            list-style: none;
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-            font-size: 7.7px;
-            line-height: 1.28;
-            color: var(--back-text-color, var(--card-text));
-        }
-
-        .back-list li {
-            position: relative;
-            padding-left: 10px;
-        }
-
-        .back-list li::before {
-            content: '•';
-            position: absolute;
-            left: 0;
-            top: 0;
-            font-weight: 800;
-            color: var(--highlight-color, #0284c7);
-        }
-
-        .back-contact-box {
-            margin-top: 6px;
-            padding-top: 6px;
-            border-top: 1px dashed var(--back-divider, rgba(15, 23, 42, 0.2));
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            gap: 2px;
-        }
-
-        .back-helpline {
-            font-family: 'Poppins', sans-serif;
-            font-size: 8.8px;
-            font-weight: 800;
-            color: var(--val-color, #0f172a);
-        }
-
-        .back-initiative {
-            font-size: 7.8px;
-            font-weight: 700;
-            color: var(--label-color, #334155);
-        }
-
-        .back-initiative .mr-inline {
-            font-family: 'Noto Sans Devanagari', sans-serif;
-            color: var(--brand-mr-color, #0369a1);
-        }
-
-        .card-footer-back {
-            position: relative;
-            z-index: 2;
-            height: 28px;
-            background: var(--footer-bg);
-            color: var(--footer-text, #ffffff);
-            padding: 0 14px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-size: 7.4px;
-            font-weight: 600;
-        }
-
-        /* =========================================================
-           8 DISTINCT VISUAL THEMES
-           ========================================================= */
-
-        /* HEALTH 1: Clean Mint/Teal & Green (Home Diagnosis 10% Discount - ₹0) */
-        .theme-health-1 {
-            --card-bg: linear-gradient(155deg, #ffffff 0%, #f0fdf8 70%, #dcfce7 100%);
-            --card-border: #10b981;
-            --card-text: #0f172a;
-            --brand-en-color: #065f46;
-            --brand-mr-color: #047857;
-            --banner-bg: linear-gradient(135deg, #10b981 0%, #0d9488 100%);
-            --banner-text: #ffffff;
-            --tagline-bg: #d1fae5;
-            --tagline-color: #065f46;
-            --strip-border: rgba(16, 185, 129, 0.25);
-            --photo-border: #34d399;
-            --label-color: #334155;
-            --val-color: #064e3b;
-            --highlight-color: #047857;
-            --footer-bg: linear-gradient(90deg, #047857 0%, #10b981 100%);
-            --footer-text: #ffffff;
-            --seal-bg: rgba(255, 255, 255, 0.18);
-            --seal-border: #a7f3d0;
-        }
-
-        /* HEALTH 2: Classic White & Blue Wave (Basic Facility) */
-        .theme-health-2 {
-            --card-bg: linear-gradient(160deg, #ffffff 0%, #f0f9ff 72%, #e0f2fe 100%);
-            --card-border: #0284c7;
-            --card-text: #0f172a;
-            --brand-en-color: #0369a1;
-            --brand-mr-color: #0284c7;
-            --banner-bg: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
-            --banner-text: #ffffff;
-            --tagline-bg: #e0f2fe;
-            --tagline-color: #075985;
-            --strip-border: rgba(2, 132, 199, 0.22);
-            --photo-border: #38bdf8;
-            --label-color: #334155;
-            --val-color: #0c4a6e;
-            --highlight-color: #0369a1;
-            --footer-bg: linear-gradient(90deg, #0369a1 0%, #0ea5e9 100%);
-            --footer-text: #ffffff;
-            --seal-bg: rgba(255, 255, 255, 0.18);
-            --seal-border: #bae6fd;
-        }
-
-        /* HEALTH 3: Deep Medical Navy & Cyan Gradient (₹100) */
-        .theme-health-3 {
-            --card-bg: linear-gradient(145deg, #081b33 0%, #0c2d52 60%, #0b3b63 100%);
-            --card-border: #22d3ee;
-            --card-text: #f8fafc;
-            --pattern-dot: rgba(34, 211, 238, 0.08);
-            --brand-left-bg: rgba(255, 255, 255, 0.04);
-            --brand-en-color: #e0f2fe;
-            --brand-mr-color: #38bdf8;
-            --banner-bg: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
-            --banner-text: #041b2d;
-            --tagline-bg: rgba(34, 211, 238, 0.16);
-            --tagline-color: #a5f3fc;
-            --strip-border: rgba(34, 211, 238, 0.3);
-            --photo-bg: #0f294a;
-            --photo-border: #22d3ee;
-            --label-color: #94a3b8;
-            --val-color: #ffffff;
-            --highlight-color: #38bdf8;
-            --back-divider: rgba(148, 163, 184, 0.25);
-            --back-text-color: #e2e8f0;
-            --footer-bg: linear-gradient(90deg, #06b6d4 0%, #0369a1 100%);
-            --footer-text: #ffffff;
-            --seal-bg: rgba(8, 27, 51, 0.24);
-            --seal-border: rgba(8, 27, 51, 0.55);
-            --seal-text: #041b2d;
-        }
-
-        /* HEALTH 4: Royal Blue & Silver Metallic Official ID Look (₹150) */
-        .theme-health-4 {
-            --card-bg: linear-gradient(145deg, #f8fafc 0%, #e2e8f0 55%, #cbd5e1 100%);
-            --card-border: #1e40af;
-            --card-text: #0f172a;
-            --brand-en-color: #1e3a8a;
-            --brand-mr-color: #1d4ed8;
-            --banner-bg: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 65%, #3b82f6 100%);
-            --banner-text: #ffffff;
-            --tagline-bg: linear-gradient(90deg, #cbd5e1, #e2e8f0);
-            --tagline-color: #1e3a8a;
-            --strip-border: rgba(30, 58, 138, 0.22);
-            --photo-border: #64748b;
-            --label-color: #334155;
-            --val-color: #0f172a;
-            --highlight-color: #1e40af;
-            --footer-bg: linear-gradient(90deg, #1e3a8a 0%, #475569 100%);
-            --footer-text: #ffffff;
-            --seal-bg: linear-gradient(135deg, #e2e8f0, #94a3b8);
-            --seal-border: #ffffff;
-            --seal-text: #1e3a8a;
-        }
-
-        /* HEALTH 5: Teal & Midnight Blue Executive Look (₹200) */
-        .theme-health-5 {
-            --card-bg: linear-gradient(145deg, #0b132b 0%, #102a43 60%, #134e4a 100%);
-            --card-border: #2dd4bf;
-            --card-text: #f8fafc;
-            --pattern-dot: rgba(45, 212, 191, 0.08);
-            --brand-en-color: #ccfbf1;
-            --brand-mr-color: #2dd4bf;
-            --banner-bg: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%);
-            --banner-text: #ffffff;
-            --tagline-bg: rgba(20, 184, 166, 0.18);
-            --tagline-color: #99f6e4;
-            --strip-border: rgba(45, 212, 191, 0.28);
-            --photo-bg: #102a43;
-            --photo-border: #2dd4bf;
-            --label-color: #94a3b8;
-            --val-color: #ffffff;
-            --highlight-color: #2dd4bf;
-            --back-divider: rgba(45, 212, 191, 0.24);
-            --back-text-color: #e2e8f0;
-            --footer-bg: linear-gradient(90deg, #0f766e 0%, #0284c7 100%);
-            --footer-text: #ffffff;
-            --seal-bg: rgba(255, 255, 255, 0.16);
-            --seal-border: #5eead4;
-        }
-
-        /* GOLD 1: Classic Navy & Gold Ribbon (All Partner Businesses) */
-        .theme-gold-1 {
-            --card-bg: linear-gradient(145deg, #0b1528 0%, #13223d 55%, #192b4c 100%);
-            --card-border: #d4af37;
-            --card-text: #f8fafc;
-            --pattern-dot: rgba(212, 175, 55, 0.08);
-            --brand-en-color: #fef3c7;
-            --brand-mr-color: #facc15;
-            --banner-bg: linear-gradient(135deg, #9a7414 0%, #d4af37 45%, #fde68a 75%, #b78a1e 100%);
-            --banner-text: #111827;
-            --tagline-bg: linear-gradient(90deg, #b78a1e 0%, #f3d778 50%, #b78a1e 100%);
-            --tagline-color: #111827;
-            --strip-border: rgba(253, 230, 138, 0.45);
-            --photo-bg: #162642;
-            --photo-border: #d4af37;
-            --label-color: #cbd5e1;
-            --val-color: #ffffff;
-            --highlight-color: #facc15;
-            --back-divider: rgba(212, 175, 55, 0.3);
-            --back-text-color: #e2e8f0;
-            --footer-bg: linear-gradient(90deg, #0b1528 0%, #b78a1e 42%, #f3d778 72%, #d4af37 100%);
-            --footer-text: #111827;
-            --icon-circle-bg: rgba(17, 24, 39, 0.12);
-            --icon-circle-border: rgba(17, 24, 39, 0.35);
-            --seal-bg: #111827;
-            --seal-border: #fde68a;
-            --seal-text: #fde68a;
-        }
-
-        .theme-gold-1 .footer-tagline {
-            color: #fef3c7;
-        }
-
-        /* GOLD 2: Deep Emerald/Teal & Brushed Gold (Resort Gold Card) */
-        .theme-gold-2 {
-            --card-bg: linear-gradient(145deg, #04241e 0%, #063d33 58%, #0a4d40 100%);
-            --card-border: #e5b84b;
-            --card-text: #f8fafc;
-            --pattern-dot: rgba(229, 184, 75, 0.08);
-            --brand-en-color: #fef3c7;
-            --brand-mr-color: #f59e0b;
-            --banner-bg: linear-gradient(135deg, #926c15 0%, #e5b84b 50%, #f6df8f 85%, #a1771b 100%);
-            --banner-text: #06211b;
-            --tagline-bg: rgba(229, 184, 75, 0.22);
-            --tagline-color: #fde68a;
-            --strip-border: rgba(229, 184, 75, 0.35);
-            --photo-bg: #05332a;
-            --photo-border: #e5b84b;
-            --label-color: #a7f3d0;
-            --val-color: #ffffff;
-            --highlight-color: #fcd34d;
-            --back-divider: rgba(229, 184, 75, 0.3);
-            --back-text-color: #ecfdf5;
-            --footer-bg: linear-gradient(90deg, #04241e 0%, #b58926 52%, #e5b84b 100%);
-            --footer-text: #04241e;
-            --icon-circle-bg: rgba(4, 36, 30, 0.14);
-            --icon-circle-border: rgba(4, 36, 30, 0.38);
-            --seal-bg: #04241e;
-            --seal-border: #fde68a;
-            --seal-text: #fde68a;
-        }
-
-        .theme-gold-2 .footer-tagline {
-            color: #fef3c7;
-        }
-
-        /* GOLD 3: Royal Plum/Rose-Gold & Matte Dark (Beauty Gold Card) */
-        .theme-gold-3 {
-            --card-bg: linear-gradient(145deg, #1b0c1f 0%, #2d1233 58%, #3c1842 100%);
-            --card-border: #e5a49b;
-            --card-text: #fdf4ff;
-            --pattern-dot: rgba(229, 164, 155, 0.08);
-            --brand-en-color: #ffe4e6;
-            --brand-mr-color: #f4b4aa;
-            --banner-bg: linear-gradient(135deg, #9d5c63 0%, #e5a49b 48%, #f8d5cf 78%, #b36b70 100%);
-            --banner-text: #220b24;
-            --tagline-bg: rgba(229, 164, 155, 0.2);
-            --tagline-color: #fecdd3;
-            --strip-border: rgba(229, 164, 155, 0.35);
-            --photo-bg: #260f2b;
-            --photo-border: #e5a49b;
-            --label-color: #e9d5ff;
-            --val-color: #ffffff;
-            --highlight-color: #fda4af;
-            --back-divider: rgba(229, 164, 155, 0.3);
-            --back-text-color: #fae8ff;
-            --footer-bg: linear-gradient(90deg, #1b0c1f 0%, #b36b70 50%, #e5a49b 100%);
-            --footer-text: #220b24;
-            --icon-circle-bg: rgba(34, 11, 36, 0.14);
-            --icon-circle-border: rgba(34, 11, 36, 0.38);
-            --seal-bg: #220b24;
-            --seal-border: #f8d5cf;
-            --seal-text: #f8d5cf;
-        }
-
-        .theme-gold-3 .footer-tagline {
-            color: #ffe4e6;
-        }
-
-        @media (max-width: 520px) {
-            :root {
-                --card-w: 100%;
-                --card-h: auto;
+        @media screen and (max-width: 560px) {
+            .variant-block {
+                padding: 14px 8px;
             }
-            .id-card {
-                min-height: 268px;
-            }
-            .card-body-front {
-                grid-template-columns: 62px 1fr 40px;
-                gap: 8px;
-            }
-            .photo-box {
-                width: 60px;
-                height: 76px;
-            }
-            .details-table {
-                font-size: 8px;
-                grid-template-columns: 52px 6px 1fr;
+            .variant-meta {
+                flex-wrap: wrap;
             }
         }
 
@@ -958,11 +280,6 @@
             .group-section.is-hidden {
                 display: block !important;
             }
-            .id-card {
-                width: 85.6mm;
-                height: 54mm;
-                box-shadow: none;
-            }
         }
     </style>
 </head>
@@ -974,7 +291,7 @@
                 <img src="../../assets/images/aapla_sarthi_logo.jpeg" alt="Aapla Sarthi Logo" class="toolbar-logo">
                 <div>
                     <div class="toolbar-title">Aapla Sarthi — Card Design Showcase</div>
-                    <div class="toolbar-sub">CR80 Print-Ready Preview • 5 Health Card Variations &amp; 3 Gold Card Variations</div>
+                    <div class="toolbar-sub">Sample data only • <a href="dashboard.php">View your issued cards</a></div>
                 </div>
             </div>
 
@@ -994,21 +311,6 @@
     <script>
         (function () {
             const LOGO_PATH = '../../assets/images/aapla_sarthi_logo.jpeg';
-
-            const EMV_CHIP_SVG = `
-                <svg class="emv-chip" viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <defs>
-                        <linearGradient id="chipGold" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stop-color="#f7e396"/>
-                            <stop offset="45%" stop-color="#d4af37"/>
-                            <stop offset="100%" stop-color="#9e7619"/>
-                        </linearGradient>
-                    </defs>
-                    <rect x="1" y="1" width="62" height="46" rx="8" fill="url(#chipGold)" stroke="#7c5d12" stroke-width="1.5"/>
-                    <path d="M22 1 V47 M42 1 V47 M1 16 H22 M42 16 H63 M1 32 H22 M42 32 H63 M22 24 H42" stroke="#7c5d12" stroke-width="1.4" fill="none"/>
-                    <rect x="24" y="17" width="16" height="14" rx="3" fill="none" stroke="#7c5d12" stroke-width="1.3"/>
-                </svg>
-            `;
 
             const PHOTO_AVATAR_SVG = `
                 <svg viewBox="0 0 64 72" width="58" height="66" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1031,28 +333,25 @@
                 {
                     id: 'health',
                     heading: 'Health Card — 5 Design Variations',
-                    sub: 'CR80 Front & Back • Same reference layout with Aapla Sarthi logo top-left and EMV chip graphic',
+                    sub: 'CR80 Front & Back • Same reference layout with Aapla Sarthi logo top-left',
                     pill: '5 Health Variations',
                     isGold: false,
                     cards: [
                         {
                             variantLabel: 'Health Variation 1 — Aapla Suvidha Health Card (10% Discount Card In Home Diagnosis)',
                             themeClass: 'theme-health-1',
-                            badges: ['10% Discount Card In Home Diagnosis', 'Category: 10% Diagnostics', 'Fee: ₹0 (Free)', 'Validity: 6 Months (1 Jan 2027 To 30 Jun 2027)'],
+                            badges: ['10% Discount Card In Home Diagnosis', 'Category: 10% Diagnostics', 'Fee: ₹0 (Free)', 'Validity: 6 Months from activation'],
                             headerTitle: 'Aapla Suvidha Health Card',
                             headerSub: '10% Discount Card In Home Diagnosis',
-                            backHeaderSub: '10% Discount Card In Home Diagnosis',
                             sealTop: 'FEE',
                             sealBottom: '₹0 FREE',
-                            taglineStrip: 'One Card, Multiple Health Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-DIAG-2026-0482',
                             memberName: 'GAURAV GOSWAMI',
                             category: '10% Diagnostics',
                             feeLabel: '₹0 (Free)',
                             area: 'Chembur, Mumbai',
-                            validity: '6 Months (1 Jan 2027 To 30 Jun 2027)',
+                            validity: '6 Months from activation',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\n10% Home Diagnosis',
                             footerIcons: [
                                 { icon: 'diagnostics', label: '10% Off' },
                                 { icon: 'health', label: 'Home Lab' },
@@ -1060,17 +359,20 @@
                                 { icon: 'safety', label: 'Safety' },
                                 { icon: 'welfare', label: 'Care' }
                             ],
+                            backTitle: 'आपला सुविधा आरोग्य कार्ड',
+                            backHeaderSub: 'घरपोच निदान सेवा',
+                            backSeal: ['शुल्क', '₹०'],
                             backBenefits: [
-                                '10% discount on home diagnosis & doorstep sample collection',
-                                'Category: 10% Diagnostics | Card Fee: ₹0 (Free)',
-                                'Validity: 6 Months (1 Jan 2027 To 30 Jun 2027)',
-                                'Valid at authorized Aapla Sarthi partner diagnostic labs'
+                                'घरपोच तपासणी व नमुना संकलनावर १०% सवलत.',
+                                'निदान सेवांसाठी कार्ड निःशुल्क.',
+                                'सक्रिय झाल्यापासून ६ महिने वैध.',
+                                'अधिकृत भागीदार प्रयोगशाळांत सेवा उपलब्ध.'
                             ],
                             backTerms: [
-                                'Valid strictly for the named cardholder with Aadhaar ID verification.',
-                                'Discount applies only at authorized Aapla Sarthi partner labs.',
-                                'This card provides diagnostic discounts only and is not an insurance policy.',
-                                'Subject to Aapla Sarthi membership guidelines and terms.'
+                                'फक्त नोंदणीकृत सदस्यासाठी. आधार पडताळणी आवश्यक.',
+                                'सवलत केवळ अधिकृत भागीदार प्रयोगशाळांत मिळेल.',
+                                'हे सवलत कार्ड आहे, विमा पॉलिसी नाही.',
+                                'आपला सारथीच्या सदस्यत्वाच्या अटी लागू.'
                             ]
                         },
                         {
@@ -1081,7 +383,6 @@
                             headerSub: 'Basic Facility • Healthcare Access',
                             sealTop: 'BASIC',
                             sealBottom: '1 YEAR',
-                            taglineStrip: 'One Card, Multiple Health Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-HLTH-2026-1054',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'Basic Facility (Clinics & Labs)',
@@ -1089,7 +390,6 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nMultiple Health Benefits',
                             footerIcons: [
                                 { icon: 'health', label: 'Health' },
                                 { icon: 'diagnostics', label: 'Labs' },
@@ -1097,17 +397,20 @@
                                 { icon: 'safety', label: 'Safety' },
                                 { icon: 'welfare', label: 'Welfare' }
                             ],
+                            backTitle: 'आपला सुविधा आरोग्य कार्ड',
+                            backHeaderSub: 'मूलभूत आरोग्य सेवा',
+                            backSeal: ['मूलभूत', '१ वर्ष'],
                             backBenefits: [
-                                'Discounts across partner clinics, pharmacies & diagnostic centers',
-                                'Covers basic OPD consultations & routine laboratory tests',
-                                'Validity Period: 12 Months from activation date',
-                                'Dedicated member support helpline across partner outlets'
+                                'दवाखाने, औषध दुकाने व प्रयोगशाळांत सवलत.',
+                                'बाह्यरुग्ण सल्ला व नियमित तपासण्यांचा समावेश.',
+                                'सक्रिय झाल्यापासून १२ महिने वैध.',
+                                'भागीदार केंद्रांवर सदस्यांना दूरध्वनीद्वारे मदत.'
                             ],
                             backTerms: [
-                                'Non-transferable; valid only for the registered member on the card.',
-                                'Benefits are redeemable exclusively at Aapla Sarthi sticker outlets.',
-                                'Cardholder must present valid government photo ID at partner centers.',
-                                'Aapla Suvidha Health Card is a privilege card, not an insurance plan.'
+                                'फक्त नोंदणीकृत सदस्यासाठी. हस्तांतरण करता येणार नाही.',
+                                'आपला सारथीचे चिन्ह असलेल्या केंद्रांवरच लाभ मिळेल.',
+                                'वैध शासकीय फोटो ओळखपत्र दाखवा.',
+                                'हे सवलत कार्ड आहे, आरोग्य विमा नाही.'
                             ]
                         },
                         {
@@ -1118,7 +421,6 @@
                             headerSub: 'Annual Membership — ₹100',
                             sealTop: 'PLAN',
                             sealBottom: '₹100',
-                            taglineStrip: 'One Card, Multiple Health Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-H100-2026-2218',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'Clinics, Medicals & Diagnostics',
@@ -1126,7 +428,6 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nMultiple Health Benefits',
                             footerIcons: [
                                 { icon: 'health', label: 'Clinics' },
                                 { icon: 'diagnostics', label: 'Labs' },
@@ -1134,17 +435,20 @@
                                 { icon: 'safety', label: 'Safety' },
                                 { icon: 'welfare', label: 'Welfare' }
                             ],
+                            backTitle: 'आपला सुविधा आरोग्य कार्ड',
+                            backHeaderSub: 'वार्षिक सदस्यत्व',
+                            backSeal: ['शुल्क', '₹१००'],
                             backBenefits: [
-                                'Privileged discounts at partner clinics, pharmacies & diagnostic labs',
-                                'Priority savings on pathology blood panels & medical supplies',
-                                'Annual Membership Fee: ₹100 (12 Months Validity)',
-                                'Pan-district network support via Aapla Sarthi partner directory'
+                                'दवाखाने, औषध दुकाने व प्रयोगशाळांत सवलत.',
+                                'रक्ततपासण्या व वैद्यकीय साहित्यावर बचत.',
+                                'वार्षिक शुल्क ₹१००. वैधता १२ महिने.',
+                                'जिल्हाभरातील भागीदारांची माहिती उपलब्ध.'
                             ],
                             backTerms: [
-                                'Valid solely for the named member; Aadhaar verification may be requested.',
-                                'Discounts apply at outlets displaying the official Aapla Sarthi sticker.',
-                                'Offers cannot be clubbed with external corporate or government schemes.',
-                                'This membership card is not a medical insurance policy.'
+                                'कार्ड फक्त नोंदणीकृत सदस्यासाठी. आधार पडताळणी लागू शकते.',
+                                'आपला सारथीचे चिन्ह असलेल्या केंद्रांवरच सवलत.',
+                                'कंपनीच्या किंवा सरकारी योजनेसह सवलत मिळणार नाही.',
+                                'हे कार्ड वैद्यकीय विमा देत नाही.'
                             ]
                         },
                         {
@@ -1155,7 +459,6 @@
                             headerSub: 'Annual Membership — ₹150',
                             sealTop: 'PLAN',
                             sealBottom: '₹150',
-                            taglineStrip: 'One Card, Multiple Health Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-H150-2026-3390',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'Clinics, Labs, Optical & Dental',
@@ -1163,7 +466,6 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nMultiple Health Benefits',
                             footerIcons: [
                                 { icon: 'health', label: 'Health' },
                                 { icon: 'diagnostics', label: 'Diagnostics' },
@@ -1171,17 +473,20 @@
                                 { icon: 'safety', label: 'Official' },
                                 { icon: 'welfare', label: 'Welfare' }
                             ],
+                            backTitle: 'आपला सुविधा आरोग्य कार्ड',
+                            backHeaderSub: 'वार्षिक सदस्यत्व',
+                            backSeal: ['शुल्क', '₹१५०'],
                             backBenefits: [
-                                'Expanded discounts across partner hospitals, dental & optical clinics',
-                                'Savings on diagnostic imaging, pathology & prescribed pharmacy bills',
-                                'Annual Membership Fee: ₹150 (12 Months Validity)',
-                                'Priority helpline assistance for appointments & partner lookup'
+                                'रुग्णालये, दंत व नेत्रचिकित्सा केंद्रांवर सवलत.',
+                                'निदान चाचण्या, स्कॅन व डॉक्टरांनी लिहिलेल्या औषधांवर बचत.',
+                                'वार्षिक शुल्क ₹१५०. वैधता १२ महिने.',
+                                'भेट ठरवण्यासाठी व भागीदार शोधण्यासाठी प्राधान्याने मदत.'
                             ],
                             backTerms: [
-                                'Strictly non-transferable and valid only for the registered cardholder.',
-                                'Benefits valid exclusively at authorized Aapla Sarthi partner centers.',
-                                'Show this card with a valid photo ID before billing to claim discounts.',
-                                'This privilege card does not represent health or life insurance coverage.'
+                                'फक्त नोंदणीकृत सदस्यासाठी. कार्ड हस्तांतरित करता येत नाही.',
+                                'अधिकृत भागीदार केंद्रांवरच लाभ मिळेल.',
+                                'बिल काढण्यापूर्वी कार्ड व वैध फोटो ओळखपत्र दाखवा.',
+                                'हे कार्ड आरोग्य किंवा जीवन विमा देत नाही.'
                             ]
                         },
                         {
@@ -1192,7 +497,6 @@
                             headerSub: 'Executive Annual Plan — ₹200',
                             sealTop: 'EXEC',
                             sealBottom: '₹200',
-                            taglineStrip: 'One Card, Multiple Health Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-H200-2026-4812',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'Full Healthcare & Hospital Network',
@@ -1200,25 +504,27 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nExecutive Health Care',
                             footerIcons: [
                                 { icon: 'health', label: 'Hospitals' },
                                 { icon: 'diagnostics', label: 'Labs' },
                                 { icon: 'support', label: '24x7 Help' },
-                                { icon: 'safety', label: 'Verified' },
+                                { icon: 'safety', label: 'Safety' },
                                 { icon: 'welfare', label: 'Welfare' }
                             ],
+                            backTitle: 'आपला सुविधा आरोग्य कार्ड',
+                            backHeaderSub: 'विशेष वार्षिक योजना',
+                            backSeal: ['शुल्क', '₹२००'],
                             backBenefits: [
-                                'Maximum tier healthcare discounts on hospitals, clinics & pharmacies',
-                                'Comprehensive coverage across diagnostics, home tests & specialist OPDs',
-                                'Annual Membership Fee: ₹200 (12 Months Validity)',
-                                'Dedicated executive care support & verified partner assistance'
+                                'रुग्णालये, दवाखाने व औषध दुकानांत सर्वोच्च श्रेणीची सवलत.',
+                                'निदान चाचण्या, घरपोच तपासणी व तज्ज्ञांचा सल्ला.',
+                                'वार्षिक शुल्क ₹२००. वैधता १२ महिने.',
+                                'विशेष सदस्य सेवा व अधिकृत भागीदारांचे साहाय्य.'
                             ],
                             backTerms: [
-                                'Issued exclusively to the named holder; strictly non-transferable.',
-                                'Present card prior to invoice generation at partner healthcare centers.',
-                                'Partner offers follow standard Aapla Sarthi terms & availability.',
-                                'Not an insurance policy; offers member privilege discounts only.'
+                                'फक्त नोंदणीकृत सदस्यासाठी. कार्ड हस्तांतरित करता येत नाही.',
+                                'भागीदार केंद्रावर बिल काढण्यापूर्वी कार्ड दाखवा.',
+                                'सवलती उपलब्धता व आपला सारथीच्या अटींनुसार मिळतील.',
+                                'हे सवलत कार्ड आहे, विमा पॉलिसी नाही.'
                             ]
                         }
                     ]
@@ -1226,7 +532,7 @@
                 {
                     id: 'gold',
                     heading: 'Gold Card — 3 Design Variations',
-                    sub: 'CR80 Front & Back • Premium Gold themes matching reference layout with Aapla Sarthi logo top-left and EMV chip graphic',
+                    sub: 'CR80 Front & Back • Premium Gold themes matching reference layout with Aapla Sarthi logo top-left',
                     pill: '3 Gold Variations',
                     isGold: true,
                     cards: [
@@ -1238,7 +544,6 @@
                             headerSub: 'All Partner Businesses • Privilege Membership',
                             sealTop: 'GOLD',
                             sealBottom: 'MEMBER',
-                            taglineStrip: 'One Card, Multiple Health & General Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-GOLD-2026-8941',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'All Healthcare + Partner Businesses',
@@ -1246,7 +551,6 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nMultiple Benefits',
                             footerIcons: [
                                 { icon: 'health', label: 'Health' },
                                 { icon: 'support', label: 'Support' },
@@ -1254,17 +558,20 @@
                                 { icon: 'welfare', label: 'Retail' },
                                 { icon: 'diagnostics', label: 'Partners' }
                             ],
+                            backTitle: 'आपला सुविधा गोल्ड कार्ड',
+                            backHeaderSub: 'सर्व भागीदारांकडील विशेष लाभ',
+                            backSeal: ['गोल्ड', 'सदस्य'],
                             backBenefits: [
-                                'All healthcare benefits plus discounts across general partner businesses',
-                                'Covers retail, dining, lifestyle, travel, diagnostics & medical services',
-                                'Card Validity: 12 Months from activation across all Gold partners',
-                                'Priority assistance through the Aapla Sarthi Member Helpline'
+                                'आरोग्य सेवा व इतर भागीदार व्यवसायांत सवलत.',
+                                'खरेदी, भोजन, जीवनशैली, प्रवास व वैद्यकीय तपासण्यांचा समावेश.',
+                                'सक्रिय झाल्यापासून सर्व गोल्ड भागीदारांकडे १२ महिने वैध.',
+                                'सदस्य मदत क्रमांकावर प्राधान्याने साहाय्य.'
                             ],
                             backTerms: [
-                                'Valid solely for the named cardholder with valid photo ID verification.',
-                                'Discounts redeemable at all outlets bearing the Aapla Sarthi Gold sticker.',
-                                'Offers cannot be exchanged for cash or combined with seasonal clearances.',
-                                'Aapla Suvidha Gold Card is a discount privilege card, not insurance.'
+                                'फक्त नोंदणीकृत सदस्यासाठी. वैध फोटो ओळखपत्र दाखवा.',
+                                'आपला सारथी गोल्डचे चिन्ह असलेल्या ठिकाणीच सवलत.',
+                                'सवलतीऐवजी रोख रक्कम मिळणार नाही. हंगामी सवलतींसह वापरता येणार नाही.',
+                                'हे सवलत कार्ड आहे, विमा नाही.'
                             ]
                         },
                         {
@@ -1275,7 +582,6 @@
                             headerSub: 'Luxury Stays, Resorts & Hospitality Privileges',
                             sealTop: 'RESORT',
                             sealBottom: 'GOLD',
-                            taglineStrip: 'One Card, Multiple Hospitality & General Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-RSRT-2026-5503',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'Resorts, Stays, Dining & Leisure',
@@ -1283,25 +589,27 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nResort & Stay Privileges',
                             footerIcons: [
                                 { icon: 'resort', label: 'Resorts' },
                                 { icon: 'health', label: 'Wellness' },
                                 { icon: 'support', label: 'Concierge' },
-                                { icon: 'safety', label: 'Verified' },
+                                { icon: 'safety', label: 'Safety' },
                                 { icon: 'welfare', label: 'Family' }
                             ],
+                            backTitle: 'आपला सुविधा रिसॉर्ट गोल्ड कार्ड',
+                            backHeaderSub: 'निवास व आदरातिथ्य सेवा',
+                            backSeal: ['रिसॉर्ट', 'गोल्ड'],
                             backBenefits: [
-                                'Exclusive member rates on partner resorts, holiday stays & weekend villas',
-                                'Privilege discounts on resort dining, wellness spas & family day packages',
-                                'Card Validity: 12 Months across Aapla Sarthi Resort Gold partners',
-                                'Dedicated hospitality desk support for booking verification'
+                                'भागीदार रिसॉर्ट, सुट्टीतील निवास व व्हिलांसाठी विशेष दर.',
+                                'भोजन, स्पा व कुटुंबासाठी एकदिवसीय सहलींवर सवलत.',
+                                'रिसॉर्ट गोल्ड भागीदारांकडे १२ महिने वैध.',
+                                'आरक्षणाच्या खात्रीसाठी विशेष साहाय्य.'
                             ],
                             backTerms: [
-                                'Card is personal and non-transferable; ID proof required at check-in.',
-                                'Advance booking recommended at participating resort & hospitality venues.',
-                                'Blackout dates may apply during peak public holidays per resort policy.',
-                                'Subject to Aapla Sarthi Resort Gold Card program terms.'
+                                'कार्ड हस्तांतरित करता येत नाही. प्रवेशावेळी ओळखपत्र दाखवा.',
+                                'भागीदार रिसॉर्टमध्ये आगाऊ आरक्षण करावे.',
+                                'गर्दीच्या सुट्टीच्या दिवशी रिसॉर्टच्या नियमानुसार सवलत लागू नसेल.',
+                                'रिसॉर्ट गोल्ड योजनेच्या अटी लागू.'
                             ]
                         },
                         {
@@ -1312,7 +620,6 @@
                             headerSub: 'Salon, Skincare, Spa & Grooming Privileges',
                             sealTop: 'BEAUTY',
                             sealBottom: 'GOLD',
-                            taglineStrip: 'One Card, Multiple Beauty & Wellness Benefits • Har Kadam Aapke Saath',
                             idNo: 'AS-BTYG-2026-7129',
                             memberName: 'GAURAV GOSWAMI',
                             category: 'Salons, Skin Clinics, Spa & Wellness',
@@ -1320,7 +627,6 @@
                             area: 'Chembur, Mumbai',
                             validity: '12 Months (1 Year)',
                             support: '+91 7400491393',
-                            footerTagline: 'One Card,\nBeauty & Wellness Care',
                             footerIcons: [
                                 { icon: 'beauty', label: 'Beauty' },
                                 { icon: 'health', label: 'Spa' },
@@ -1328,17 +634,20 @@
                                 { icon: 'safety', label: 'Trusted' },
                                 { icon: 'welfare', label: 'Glow' }
                             ],
+                            backTitle: 'आपला सुविधा ब्युटी गोल्ड कार्ड',
+                            backHeaderSub: 'सौंदर्य व त्वचेची निगा',
+                            backSeal: ['ब्युटी', 'गोल्ड'],
                             backBenefits: [
-                                'Exclusive privileges at partner beauty salons, skin clinics & grooming studios',
-                                'Member discounts on haircare, facials, bridal packages & spa therapies',
-                                'Card Validity: 12 Months at authorized Beauty Gold partner studios',
-                                'Priority appointment support via Aapla Sarthi helpline'
+                                'भागीदार सलून, त्वचा केंद्रे व सौंदर्य स्टुडिओंमध्ये विशेष लाभ.',
+                                'केशसेवा, फेशियल, वधूसज्जा व स्पा सेवांवर सवलत.',
+                                'ब्युटी गोल्ड भागीदारांकडे १२ महिने वैध.',
+                                'भेट ठरवण्यासाठी मदत क्रमांकावर प्राधान्याने साहाय्य.'
                             ],
                             backTerms: [
-                                'Valid exclusively for the named cardholder with photo ID confirmation.',
-                                'Applicable on standard service menus at Beauty Gold partner salons.',
-                                'Cannot be combined with pre-discounted promotional salon combos.',
-                                'This is a lifestyle & wellness discount card, not an insurance plan.'
+                                'फक्त नोंदणीकृत सदस्यासाठी. फोटो ओळखपत्र दाखवा.',
+                                'भागीदार सलूनच्या नियमित सेवांवरच सवलत.',
+                                'आधीच सवलत असलेल्या सेवा संचांसह वापरता येणार नाही.',
+                                'हे सौंदर्य व आरोग्य सेवांचे सवलत कार्ड आहे, विमा नाही.'
                             ]
                         }
                     ]
@@ -1356,17 +665,20 @@
                 `).join('');
             }
 
+            function renderBrand() {
+                return `
+                    <div class="brand-left" lang="mr">
+                        <img src="${LOGO_PATH}" alt="" class="card-logo">
+                        <div class="brand-titles">आपला सारथी<span>आपला सारथी</span></div>
+                    </div>
+                `;
+            }
+
             function renderFrontCard(card) {
                 return `
                     <div class="id-card ${card.themeClass}">
                         <div class="card-top">
-                            <div class="brand-left">
-                                <img src="${LOGO_PATH}" alt="Aapla Sarthi Logo" class="card-logo">
-                                <div class="brand-titles">
-                                    <span class="brand-en">AAPLA SUVIDHA</span>
-                                    <span class="brand-mr">आपला सारथी</span>
-                                </div>
-                            </div>
+                            ${renderBrand()}
                             <div class="header-banner">
                                 <div class="banner-title-wrap">
                                     <div class="banner-title">${card.headerTitle}</div>
@@ -1379,7 +691,7 @@
                             </div>
                         </div>
 
-                        <div class="tagline-strip">${card.taglineStrip}</div>
+                        <div class="tagline-strip">One Card, Multiple Benefits — Har Kadam Aapke Saath</div>
 
                         <div class="card-body-front">
                             <div class="photo-box">
@@ -1397,14 +709,10 @@
                                 <span class="d-label">Support</span><span class="d-colon">:</span><span class="d-val">${card.support}</span>
                             </div>
 
-                            <div class="chip-col">
-                                ${EMV_CHIP_SVG}
-                                <span class="chip-caption">VERIFIED</span>
-                            </div>
                         </div>
 
                         <div class="card-footer-front">
-                            <div class="footer-tagline">${card.footerTagline.replace('\n', '<br>')}</div>
+                            <div class="footer-site">www.aaplasarthi.in</div>
                             <div class="footer-icons">${renderIcons(card.footerIcons)}</div>
                         </div>
                     </div>
@@ -1413,23 +721,17 @@
 
             function renderBackCard(card) {
                 return `
-                    <div class="id-card ${card.themeClass}">
+                    <div lang="mr" class="id-card ${card.themeClass}">
                         <div class="card-top">
-                            <div class="brand-left">
-                                <img src="${LOGO_PATH}" alt="Aapla Sarthi Logo" class="card-logo">
-                                <div class="brand-titles">
-                                    <span class="brand-mr">आपला सारथी</span>
-                                    <span class="brand-en">AAPLA SUVIDHA</span>
-                                </div>
-                            </div>
+                            ${renderBrand()}
                             <div class="header-banner">
                                 <div class="banner-title-wrap">
-                                    <div class="banner-title">${card.headerTitle}</div>
-                                    <div class="banner-sub">${card.backHeaderSub || 'Member Benefits &amp; Terms of Use'}</div>
+                                    <div class="banner-title">${card.backTitle}</div>
+                                    <div class="banner-sub">${card.backHeaderSub}</div>
                                 </div>
                                 <div class="header-seal">
-                                    <span>${card.sealTop}</span>
-                                    <strong>${card.sealBottom}</strong>
+                                    <span>${card.backSeal[0]}</span>
+                                    <strong>${card.backSeal[1]}</strong>
                                 </div>
                             </div>
                         </div>
@@ -1437,13 +739,13 @@
                         <div class="card-body-back">
                             <div class="back-grid">
                                 <div>
-                                    <div class="back-section-title">Benefits &amp; Coverage</div>
+                                    <div class="back-section-title">सदस्यांचे लाभ</div>
                                     <ul class="back-list">
                                         ${card.backBenefits.map(line => `<li>${line}</li>`).join('')}
                                     </ul>
                                 </div>
                                 <div>
-                                    <div class="back-section-title">Terms &amp; Conditions</div>
+                                    <div class="back-section-title">अटी व शर्ती</div>
                                     <ul class="back-list">
                                         ${card.backTerms.map(line => `<li>${line}</li>`).join('')}
                                     </ul>
@@ -1451,13 +753,17 @@
                             </div>
 
                             <div class="back-contact-box">
-                                <div class="back-helpline">Helpline No.: 7400491393 &nbsp;|&nbsp; www.aaplasarthi.in</div>
-                                <div class="back-initiative">An Initiative by <span class="mr-inline">आपला सारथी</span> (AAPLA SARTHI)</div>
+                                <div><strong>कार्यालय:</strong> दुकान क्र. २, छत्रपती शिवाजी मंडई, वडाळा पुलाखाली, वडाळा पूर्व, मुंबई – ४०००३७.</div>
+                                <div class="back-emails">
+                                    <span><strong>मदत:</strong> support.aaplasarthi@gmail.com</span>
+                                    <span><strong>इतर पत्रव्यवहार:</strong> aaplasarthi@gmail.com</span>
+                                </div>
                             </div>
                         </div>
 
                         <div class="card-footer-back">
-                            <span>Email: support.aaplasarthi@gmail.com</span>
+                            <span>मदत क्रमांक: ७४००४९१३९३</span>
+                            <span>www.aaplasarthi.in</span>
                             <span>${card.idNo}</span>
                         </div>
                     </div>
@@ -1490,7 +796,7 @@
                                 </div>
                                 <div class="card-slot">
                                     ${renderBackCard(card)}
-                                    <span class="face-caption">Back (English + आपला सारथी)</span>
+                                    <span class="face-caption">मागील बाजू (मराठी)</span>
                                 </div>
                             </div>
                         </article>
