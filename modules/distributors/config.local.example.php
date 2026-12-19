@@ -2,10 +2,10 @@
 /**
  * Local Team E configuration template.
  *
- * Copy to modules/distributors/config.local.php (git-ignored) if your local
- * MySQL, mail, or app settings differ from the defaults.
- * Once Team G merges config/db.php and config/mail.php into main, central
- * config files take precedence for DB and SMTP settings.
+ * Copy to modules/distributors/config.local.php (git-ignored) only for local
+ * compatibility settings. Prefer the root .env for DB/SMTP configuration.
+ * When root DB settings are absent, this file's DB settings are passed through
+ * the shared config/db.php connector; it does not create a second PDO setup.
  */
 declare(strict_types=1);
 
