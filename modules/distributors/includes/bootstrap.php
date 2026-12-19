@@ -74,7 +74,7 @@ function dist_config(): array
             'admin_email' => (string) (getenv('AAPLA_ADMIN_EMAIL') ?: 'aaplasarthi@gmail.com'),
             'from_email'  => (string) (getenv('MAIL_FROM_ADDRESS') ?: 'no-reply@aaplasarthi.in'),
             'from_name'   => 'Aapla Sarthi Distributor Portal',
-            'transport'   => (string) (getenv('AAPLA_MAIL_TRANSPORT') ?: 'log'),
+            'transport'   => (string) (getenv('AAPLA_MAIL_TRANSPORT') ?: 'auto'),
         ],
     ];
 

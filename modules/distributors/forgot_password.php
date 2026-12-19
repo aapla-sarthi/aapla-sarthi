@@ -21,8 +21,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         && ($distSchema->hasTable('distributor_tokens') || $distSchema->hasTable('password_resets'))
     ) {
         if ($distSchema->userSchemaMode() === 'rbac_tables') {
+            $distMap = $distSchema->distributorMap();
+            $distNameCol = $distMap['name_col'];
             $stmt = $pdo->prepare(
-                "SELECT u.id AS user_id, d.id AS dist_id, d.distributor_code, d.name AS dist_name
+                "SELECT u.id AS user_id, d.id AS dist_id, d.distributor_code, d.{$distNameCol} AS dist_name
                  FROM users u
                  INNER JOIN user_roles ur ON ur.user_id = u.id
                  INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'

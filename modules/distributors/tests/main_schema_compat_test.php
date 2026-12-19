@@ -73,10 +73,18 @@ $loadSqlStatements = static function (string $rawSql): array {
 };
 
 foreach ($loadSqlStatements((string) file_get_contents($mainSchemaPath)) as $sql) {
-    $pdo->exec($sql);
+    $stmt = $pdo->query($sql);
+    if ($stmt instanceof PDOStatement) {
+        $stmt->fetchAll();
+        $stmt->closeCursor();
+    }
 }
 foreach ($loadSqlStatements((string) file_get_contents($mainSeedPath)) as $sql) {
-    $pdo->exec($sql);
+    $stmt = $pdo->query($sql);
+    if ($stmt instanceof PDOStatement) {
+        $stmt->fetchAll();
+        $stmt->closeCursor();
+    }
 }
 
 $distSchema = new SchemaAdapter($pdo);
@@ -481,9 +489,14 @@ mt_assert(
 );
 
 $emailLogCount = (int) $pdo->query(
-    "SELECT COUNT(*) FROM email_logs WHERE email_type IN ('distributor_application', 'application_approved', 'application_rejected', 'vendor_application')"
+    "SELECT COUNT(*) FROM email_logs WHERE email_type IN ('distributor_application', 'application_approved', 'application_rejected', 'vendor_application', 'commission_paid')"
 )->fetchColumn();
-mt_assert($emailLogCount >= 4, 'Central email_logs captures templated distributor notifications');
+mt_assert($emailLogCount >= 5, 'Central email_logs captures templated distributor & commission paid notifications');
+
+$notifCount = (int) $pdo->query(
+    "SELECT COUNT(*) FROM notifications WHERE related_reference LIKE 'distributor_%' OR related_reference LIKE 'commission_%' OR related_reference LIKE 'vendor_application:%'"
+)->fetchColumn();
+mt_assert($notifCount >= 7, 'Central in-app notifications capture distributor applications, approvals, status transitions, activation & commissions');
 
 $pdo->prepare(
     "INSERT INTO videos (title, description, video_url, category, display_order, is_active)
