@@ -201,15 +201,14 @@ function dist_send_notification(
         return $ok;
     }
 
-    // Safe development log transport (do not log activation URLs in production).
-    $redactedBody = dist_is_dev() ? $body : '[redacted in non-development mode]';
-    error_log(sprintf("[aapla-distributors mail:log] to=%s subject=%s\n%s", $to, $cleanSubject, $redactedBody));
-
-    if (dist_is_dev()) {
-        $logFile = DIST_ROOT . '/mail_dev.log';
-        $entry = sprintf("[%s] TO: %s | SUBJECT: %s\n%s\n%s\n", date('c'), $to, $cleanSubject, $redactedBody, str_repeat('-', 50));
-        @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
-    }
+    // Safe development fallback: log delivery metadata only.
+    // Activation/reset links and message bodies must never be persisted in a webroot log.
+    error_log(sprintf(
+        '[aapla-distributors mail:log] to=%s subject=%s email_type=%s body_redacted=true',
+        $to,
+        $cleanSubject,
+        mb_substr($emailType, 0, 100)
+    ));
 
     dist_log_email_record($pdo, $schema, $to, $cleanSubject, $emailType, 'sent', null, $userId);
     return true;

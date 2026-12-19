@@ -55,7 +55,7 @@ function dist_config(): array
     }
 
     $defaults = [
-        'app_env' => (string) (getenv('APP_ENV') ?: 'development'),
+        'app_env' => (string) (getenv('APP_ENV') ?: 'production'),
         'db' => [
             'host' => (string) (getenv('DB_HOST') ?: '127.0.0.1'),
             'port' => (int) (getenv('DB_PORT') ?: 3306),
