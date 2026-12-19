@@ -14,10 +14,42 @@ CREATE TABLE IF NOT EXISTS roles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(30) NOT NULL UNIQUE,
   display_name VARCHAR(60) NOT NULL,
+  access_scope ENUM('public','internal','hybrid') NOT NULL DEFAULT 'internal',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_roles_access_scope (access_scope)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'roles'
+    AND COLUMN_NAME = 'access_scope'
+);
+SET @sql = IF(@column_exists = 0,
+  'ALTER TABLE roles ADD COLUMN access_scope ENUM(''public'',''internal'',''hybrid'') NOT NULL DEFAULT ''internal'' AFTER display_name',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @index_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'roles'
+    AND INDEX_NAME = 'idx_roles_access_scope'
+);
+SET @sql = IF(@index_exists = 0,
+  'ALTER TABLE roles ADD INDEX idx_roles_access_scope (access_scope)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -39,6 +71,27 @@ CREATE TABLE IF NOT EXISTS user_roles (
   INDEX idx_user_roles_role (role_id),
   CONSTRAINT fk_user_roles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS permissions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(100) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  access_scope ENUM('public','internal') NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_permissions_scope_active (access_scope, is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+  role_id BIGINT UNSIGNED NOT NULL,
+  permission_id BIGINT UNSIGNED NOT NULL,
+  assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (role_id, permission_id),
+  INDEX idx_role_permissions_permission (permission_id),
+  CONSTRAINT fk_role_permissions_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_role_permissions_permission FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS distributors (
@@ -232,7 +285,9 @@ CREATE TABLE IF NOT EXISTS member_registrations (
   vendor_id BIGINT UNSIGNED NULL,
   distributor_id BIGINT UNSIGNED NULL,
   registration_type ENUM('self','vendor','health_awareness') NOT NULL,
-  card_type ENUM('none','health','gold','diagnostic') NOT NULL,
+  card_type ENUM('none','health','gold','diagnostic','addon_resort') NOT NULL,
+  process_scope ENUM('public','internal') NOT NULL DEFAULT 'public',
+  created_by BIGINT UNSIGNED NULL,
   status ENUM('pending','successful','failed','cancelled','refunded') NOT NULL DEFAULT 'pending',
   amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   registration_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -245,17 +300,83 @@ CREATE TABLE IF NOT EXISTS member_registrations (
   INDEX idx_registrations_vendor (vendor_id),
   INDEX idx_registrations_distributor (distributor_id),
   INDEX idx_registrations_status_date (status, registration_date),
+  INDEX idx_registrations_scope_status (process_scope, status),
   CONSTRAINT chk_registration_amount CHECK (amount >= 0),
   CONSTRAINT fk_registrations_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_registrations_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT fk_registrations_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE SET NULL ON UPDATE CASCADE
+  CONSTRAINT fk_registrations_distributor FOREIGN KEY (distributor_id) REFERENCES distributors(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_registrations_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_registrations'
+    AND COLUMN_NAME = 'process_scope'
+);
+SET @sql = IF(@column_exists = 0,
+  'ALTER TABLE member_registrations ADD COLUMN process_scope ENUM(''public'',''internal'') NOT NULL DEFAULT ''public'' AFTER card_type',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_registrations'
+    AND COLUMN_NAME = 'created_by'
+);
+SET @sql = IF(@column_exists = 0,
+  'ALTER TABLE member_registrations ADD COLUMN created_by BIGINT UNSIGNED NULL AFTER process_scope',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+ALTER TABLE member_registrations
+  MODIFY COLUMN card_type ENUM('none','health','gold','addon_resort') NOT NULL,
+  MODIFY COLUMN process_scope ENUM('public','internal') NOT NULL DEFAULT 'public';
+
+SET @index_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_registrations'
+    AND INDEX_NAME = 'idx_registrations_scope_status'
+);
+SET @sql = IF(@index_exists = 0,
+  'ALTER TABLE member_registrations ADD INDEX idx_registrations_scope_status (process_scope, status)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @constraint_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.TABLE_CONSTRAINTS
+  WHERE CONSTRAINT_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_registrations'
+    AND CONSTRAINT_NAME = 'fk_registrations_created_by'
+);
+SET @sql = IF(@constraint_exists = 0,
+  'ALTER TABLE member_registrations ADD CONSTRAINT fk_registrations_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS member_cards (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   registration_id BIGINT UNSIGNED NOT NULL UNIQUE,
   member_id BIGINT UNSIGNED NOT NULL,
-  card_type ENUM('health','gold','diagnostic') NOT NULL,
+  card_type ENUM('health','gold','diagnostic','addon_resort') NOT NULL,
   card_number VARCHAR(40) NOT NULL UNIQUE,
   verification_token VARCHAR(128) NOT NULL UNIQUE,
   qr_code_path VARCHAR(500) NULL,
@@ -278,10 +399,39 @@ CREATE TABLE IF NOT EXISTS member_cards (
     (card_type = 'gold' AND card_number LIKE 'G%')
     OR
     (card_type = 'diagnostic' AND card_number LIKE 'D%')
+    OR
+    (card_type = 'addon_resort' AND card_number LIKE 'A%')
   ),
   CONSTRAINT fk_member_cards_registration FOREIGN KEY (registration_id) REFERENCES member_registrations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_member_cards_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE member_cards
+  MODIFY COLUMN card_type ENUM('health','gold','addon_resort') NOT NULL;
+
+SET @constraint_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.TABLE_CONSTRAINTS
+  WHERE CONSTRAINT_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'member_cards'
+    AND CONSTRAINT_NAME = 'chk_card_prefix'
+);
+SET @sql = IF(@constraint_exists > 0,
+  'ALTER TABLE member_cards DROP CHECK chk_card_prefix',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+ALTER TABLE member_cards
+  ADD CONSTRAINT chk_card_prefix CHECK (
+    (card_type = 'health' AND card_number LIKE 'H%')
+    OR
+    (card_type = 'gold' AND card_number LIKE 'G%')
+    OR
+    (card_type = 'addon_resort' AND card_number LIKE 'A%')
+  );
 
 CREATE TABLE IF NOT EXISTS card_renewals (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -762,6 +912,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   user_id BIGINT UNSIGNED NULL,
   action VARCHAR(100) NOT NULL,
   module VARCHAR(100) NOT NULL,
+  access_scope ENUM('public','internal') NOT NULL DEFAULT 'internal',
   record_id VARCHAR(100) NULL,
   previous_values JSON NULL,
   new_values JSON NULL,
@@ -772,8 +923,59 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   INDEX idx_audit_module_record (module, record_id),
   INDEX idx_audit_user_date (user_id, created_at),
   INDEX idx_audit_action_date (action, created_at),
+  INDEX idx_audit_scope_action_date (access_scope, action, created_at),
   CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Team G authentication: one database record per PHP login session.
+CREATE TABLE IF NOT EXISTS login_instances (
+  login_instance_id CHAR(64) NOT NULL PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  role VARCHAR(30) NOT NULL,
+  session_id_hash CHAR(64) NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  user_agent VARCHAR(500) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_activity_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  revoked_at DATETIME NULL,
+  INDEX idx_login_instances_user_revoked (user_id, revoked_at),
+  INDEX idx_login_instances_role_revoked (role, revoked_at),
+  INDEX idx_login_instances_activity (last_activity_at),
+  CONSTRAINT fk_login_instances_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'audit_logs'
+    AND COLUMN_NAME = 'access_scope'
+);
+SET @sql = IF(@column_exists = 0,
+  'ALTER TABLE audit_logs ADD COLUMN access_scope ENUM(''public'',''internal'') NOT NULL DEFAULT ''internal'' AFTER module',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+ALTER TABLE audit_logs
+  MODIFY COLUMN access_scope ENUM('public','internal') NOT NULL DEFAULT 'internal';
+
+SET @index_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'audit_logs'
+    AND INDEX_NAME = 'idx_audit_scope_action_date'
+);
+SET @sql = IF(@index_exists = 0,
+  'ALTER TABLE audit_logs ADD INDEX idx_audit_scope_action_date (access_scope, action, created_at)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS database_backup_logs (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -850,6 +1052,43 @@ CREATE TABLE IF NOT EXISTS support_requests (
   CONSTRAINT fk_support_req_email_log FOREIGN KEY (email_log_id) REFERENCES email_logs(id) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT fk_support_req_updated_by FOREIGN KEY (status_updated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- Card plans (Admin -> Card Plans). Every paid membership plan: name and texts per language,
+-- price, renewal price, activation and validity, and which partner categories it covers.
+-- card_type is the card series used for card numbers (health = H, gold = G).
+CREATE TABLE IF NOT EXISTS card_plans (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  plan_key VARCHAR(50) NOT NULL UNIQUE,
+  card_type VARCHAR(20) NOT NULL,
+  card_prefix VARCHAR(5) NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  texts JSON NULL,
+  price DECIMAL(10,2) NOT NULL,
+  renewal_price DECIMAL(10,2) NULL,
+  activation_days SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+  validity_months SMALLINT UNSIGNED NOT NULL DEFAULT 12,
+  all_categories BOOLEAN NOT NULL DEFAULT FALSE,
+  display_order INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_card_plans_active_order (is_active, display_order),
+  INDEX idx_card_plans_type (card_type),
+  CONSTRAINT chk_card_plan_price CHECK (price >= 0 AND (renewal_price IS NULL OR renewal_price >= 0)),
+  CONSTRAINT chk_card_plan_validity CHECK (validity_months > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS card_plan_categories (
+  plan_id BIGINT UNSIGNED NOT NULL,
+  category_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (plan_id, category_id),
+  INDEX idx_card_plan_categories_category (category_id),
+  CONSTRAINT fk_card_plan_categories_plan FOREIGN KEY (plan_id) REFERENCES card_plans(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_card_plan_categories_category FOREIGN KEY (category_id) REFERENCES business_categories(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
 
 DELIMITER //
 
