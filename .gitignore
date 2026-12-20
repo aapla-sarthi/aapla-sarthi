@@ -1,6 +1,12 @@
 # Local DB/SMTP credentials (never push passwords)
 config/db_local.php
 .env
+.env.*
+!.env.example
+/modules/*/config.local.php
+/modules/asp/logs/*.log
+/modules/asp/logs/*.jsonl
+/modules/distributors/mail_dev.log
 
 # User-uploaded images and private documents
 assets/uploads/*

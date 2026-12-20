@@ -39,7 +39,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flashes = cards_take_flashes();
 
 $basePath  = '../../';
-$pageTitle = 'Member Login';
+require_once __DIR__ . '/includes/card_language.php';
+$pageTitle = cards_text('Member Login');
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
@@ -49,9 +50,9 @@ require_once __DIR__ . '/../../includes/header.php';
     <div class="container as-cards-page-auth">
         <div class="as-auth-card">
             <div class="as-auth-header">
-                <span class="as-badge as-badge-blue">Member Portal</span>
-                <h1>Member Login</h1>
-                <p>Sign in with your registered email, mobile number, or Member ID.</p>
+                <span class="as-badge as-badge-blue"><?= cards_label('Member Portal') ?></span>
+                <h1><?= cards_label('Member Login') ?></h1>
+                <p><?= cards_label('Sign in with your registered email, mobile number, or Member ID.') ?></p>
             </div>
 
             <?php foreach ($flashes as $flash): ?>
@@ -67,14 +68,14 @@ require_once __DIR__ . '/../../includes/header.php';
                 ?>
                 <div class="as-alert <?php echo $alertClass; ?>" role="status">
                     <span class="as-alert-icon" aria-hidden="true"><?php echo $alertIcon; ?></span>
-                    <div class="as-alert-body"><?php echo e($flash['message']); ?></div>
+                    <div class="as-alert-body"><?php echo cards_label($flash['message']); ?></div>
                 </div>
             <?php endforeach; ?>
 
             <?php if ($error !== ''): ?>
                 <div class="as-alert as-alert-error" role="alert">
                     <span class="as-alert-icon" aria-hidden="true">!</span>
-                    <div class="as-alert-body"><?php echo e($error); ?></div>
+                    <div class="as-alert-body"><?php echo cards_label($error); ?></div>
                 </div>
             <?php endif; ?>
 
@@ -82,7 +83,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <?php echo csrf_input(); ?>
 
                 <div class="as-field">
-                    <label class="as-label" for="identifier">Email, Mobile Number, or Member ID</label>
+                    <label class="as-label" for="identifier"><?= cards_label('Email, Mobile Number, or Member ID') ?></label>
                     <input
                         class="as-input"
                         id="identifier"
@@ -92,12 +93,12 @@ require_once __DIR__ . '/../../includes/header.php';
                         autofocus
                         autocomplete="username"
                         value="<?php echo e($identifier); ?>"
-                        placeholder="e.g. 9876543210 or member@example.com"
+                        placeholder="<?= cards_label('e.g. 9876543210 or member@example.com') ?>"
                     >
                 </div>
 
                 <div class="as-field" style="margin-bottom:20px;">
-                    <label class="as-label" for="password">Password</label>
+                    <label class="as-label" for="password"><?= cards_label('Password') ?></label>
                     <div class="as-password-wrap">
                         <input
                             class="as-input"
@@ -106,34 +107,34 @@ require_once __DIR__ . '/../../includes/header.php';
                             type="password"
                             required
                             autocomplete="current-password"
-                            placeholder="Enter your password"
+                            placeholder="<?= cards_label('Enter your password') ?>"
                         >
-                        <button type="button" class="as-toggle-pw" data-toggle-password="password" aria-pressed="false">Show</button>
+                        <button type="button" class="as-toggle-pw" data-toggle-password="password" aria-pressed="false"><?= cards_label('Show') ?></button>
                     </div>
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-block btn-lg">
-                    Log In to Dashboard
+                    <?= cards_label('Log In to Dashboard') ?>
                 </button>
             </form>
 
             <div class="as-auth-footer">
-                <p style="margin:0 0 8px;">Don&rsquo;t have a card yet?</p>
+                <p style="margin:0 0 8px;"><?= cards_label('Don’t have a card yet?') ?></p>
                 <div class="as-auth-links">
-                    <a href="index.php?card=health">Health Card (&#8377;120)</a>
+                    <a href="index.php?card=health"><?= cards_label('Health Card (₹120)') ?></a>
                     <span>&middot;</span>
-                    <a href="index.php?card=gold">Gold Card (&#8377;200)</a>
+                    <a href="index.php?card=gold"><?= cards_label('Gold Card (₹200)') ?></a>
                     <span>&middot;</span>
-                    <a href="index.php?card=free">Free Awareness</a>
+                    <a href="index.php?card=free"><?= cards_label('Free Awareness') ?></a>
                 </div>
                 <div style="margin-top:10px;">
-                    <a href="index.php" style="font-size:13px;font-weight:700;">&larr; View All Card Options</a>
+                    <a href="index.php" style="font-size:13px;font-weight:700;"><?= cards_label('← View All Card Options') ?></a>
                 </div>
             </div>
         </div>
     </div>
 </section>
 
-<script src="assets/js/cards.js" defer></script>
+<script src="assets/js/cards.js" data-labels="<?= cards_js_labels() ?>" defer></script>
 <?php
 require_once __DIR__ . '/../../includes/footer.php';

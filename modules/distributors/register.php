@@ -51,11 +51,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->beginTransaction();
         }
         try {
-            $result = dist_register_application($pdo, $validation['data'], $distSchema);
+            $result = dist_register_application($pdo, $validation['data'], $distSchema, true);
             if ($result['success']) {
                 dist_store_kyc_record($pdo, (int) $result['id'], $kycValidation['data'], $_FILES['aadhaar_doc'] ?? null, $distSchema);
                 if ($startedTx && $pdo->inTransaction()) {
                     $pdo->commit();
+                }
+                if (!empty($result['notification']) && is_array($result['notification'])) {
+                    $notif = $result['notification'];
+                    dist_send_templated_notification(
+                        $pdo,
+                        $distSchema,
+                        (string) $notif['admin_email'],
+                        (string) $notif['template_event'],
+                        (array) $notif['values'],
+                        (string) $notif['subject'],
+                        (string) $notif['body']
+                    );
+                    if (!empty($notif['in_app']) && function_exists('notifications_safe_notify_admins')) {
+                        notifications_safe_notify_admins(
+                            $pdo,
+                            (string) $notif['in_app']['title'],
+                            (string) $notif['in_app']['message'],
+                            (string) $notif['in_app']['type'],
+                            (string) $notif['in_app']['reference']
+                        );
+                    }
                 }
                 dist_flash(
                     'success',

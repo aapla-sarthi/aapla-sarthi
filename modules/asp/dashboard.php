@@ -54,6 +54,10 @@ asp_render_public_top('Service Provider Dashboard', 'dashboard');
         <a class="asp-btn asp-btn-light" href="provider.php?id=<?= (int) $provider['id'] ?>">Public Listing</a>
       <?php endif; ?>
       <a class="asp-btn asp-btn-light" href="../notifications/index.php">Notifications</a>
+      <form method="post" action="logout.php">
+        <?= csrf_field() ?>
+        <button class="asp-btn asp-btn-light" type="submit">Log Out</button>
+      </form>
     </div>
   </div>
 </section>

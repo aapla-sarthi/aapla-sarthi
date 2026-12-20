@@ -268,21 +268,25 @@ if (!$editing): ?>
 
   <section class="card">
     <h2>Card series</h2>
-    <p class="hint">The letter that starts the card number. Plans of the same series share it.</p>
+    <p class="hint">Every card number starts with its series letter, for example H for Health. Plans of the same series share it.</p>
     <div class="form-grid">
       <div><label for="series">Series</label>
-        <select id="series" name="series">
+        <select id="series" name="series" data-new-series-toggle>
           <?php foreach ($series as $t => $prefix): ?>
-            <option value="<?= e($t) ?>" <?= $chosenSeries === $t ? 'selected' : '' ?>><?= e(ucfirst($t)) ?> (<?= e($prefix) ?>…)</option>
+            <option value="<?= e($t) ?>" <?= $chosenSeries === $t ? 'selected' : '' ?>><?= e(ucfirst($t)) ?> – card numbers start with <?= e($prefix) ?></option>
           <?php endforeach; ?>
-          <option value="__new" <?= $chosenSeries === '__new' ? 'selected' : '' ?>>New series…</option>
+          <option value="__new" <?= $chosenSeries === '__new' ? 'selected' : '' ?>>+ New series…</option>
         </select></div>
-      <div><label for="new_series">New series name</label>
-        <input id="new_series" name="new_series" type="text" maxlength="20" value="<?= e(post('new_series')) ?>" placeholder="for example platinum"></div>
-      <div><label for="new_prefix">New series letter</label>
-        <input id="new_prefix" name="new_prefix" type="text" maxlength="5" value="<?= e(post('new_prefix')) ?>" placeholder="for example P"></div>
     </div>
-    <p class="hint">Only needed for a new series. Cards of a new series can be sold once the registration module supports it.</p>
+    <div data-new-series <?= $chosenSeries === '__new' ? '' : 'hidden' ?>>
+      <div class="form-grid">
+        <div><label for="new_series">New series name</label>
+          <input id="new_series" name="new_series" type="text" maxlength="20" value="<?= e(post('new_series')) ?>" placeholder="for example platinum"></div>
+        <div><label for="new_prefix">Card number letter</label>
+          <input id="new_prefix" name="new_prefix" type="text" maxlength="5" value="<?= e(post('new_prefix')) ?>" placeholder="for example P"></div>
+      </div>
+      <p class="hint">Cards of a new series can be sold once the registration module supports it.</p>
+    </div>
   </section>
 
   <section class="card">

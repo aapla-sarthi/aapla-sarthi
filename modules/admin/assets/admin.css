@@ -106,6 +106,15 @@
 .admin-area .btn-bad:hover { background: #fbe3e1; }
 .admin-area .btn-ghost { background: transparent; color: inherit; border-color: currentColor; }
 .admin-area .btn-light { background: #fff; color: var(--ink); border-color: #c5ccd8; }
+.admin-area .btn-danger { background: var(--bad); color: #fff; }
+.admin-area .btn-danger:hover { filter: brightness(.92); }
+
+/* Confirm box for delete / reject / close actions (admin.js) */
+.admin-area .confirm-box { width: min(440px, calc(100vw - 2rem)); padding: 1.4rem 1.5rem 1.2rem; border: 0; border-top: 5px solid var(--yellow); border-radius: 12px; box-shadow: 0 18px 50px rgba(15, 40, 98, .28); color: var(--ink); }
+.admin-area .confirm-box::backdrop { background: rgba(15, 40, 98, .45); }
+.admin-area .confirm-box h2 { margin: 0 0 .5rem; font-size: 1.15rem; color: var(--blue); }
+.admin-area .confirm-box .confirm-text { margin: 0 0 1.2rem; line-height: 1.55; color: var(--muted); }
+.admin-area .confirm-box .confirm-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .admin-area .btn-sm { padding: .25rem .6rem; font-size: .82rem; }
 .admin-area .actions { display: flex; flex-wrap: wrap; gap: .3rem; }
 .admin-area form.inline { display: inline; margin: 0; }
