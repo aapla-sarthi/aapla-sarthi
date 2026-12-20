@@ -18,8 +18,8 @@ header('Referrer-Policy: no-referrer');
 $role=current_user_role();$result=null;$error=null;$f=filters([]);
 try {
     $f=filters($_GET);
-    $result=loadHistory(get_db_connection(),(string)$role,current_user_id(),$f,
-        \AaplaSarthi\Discounts\discount_activation_ready('reporting'));
+    $withClearance=\AaplaSarthi\Discounts\discount_activation_ready('reporting');
+    $result=loadHistory(get_db_connection(),(string)$role,current_user_id(),$f,$withClearance);
 } catch(HistoryDenied $e){http_response_code(403);$error='Discount history is not available for this account.';}
 catch(InvalidArgumentException $e){http_response_code(400);$error='Please check your filter values and try again.';}
 catch(Throwable $e){http_response_code(503);error_log('[Discount history] '.get_class($e));$error='Discount history is temporarily unavailable. Please try again later.';}

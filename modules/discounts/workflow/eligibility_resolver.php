@@ -140,10 +140,16 @@ function approved_discount_dependencies(): DiscountDependencies
         return new DiscountDependencies();
     }
     $settings = discount_activation_settings();
+    $captureNotices = discount_feature_approved($settings, 'notices');
     [, $notice] = discount_notification_policy($settings);
+    if ($captureNotices && $notice === null) {
+        // An approved notification stream must not accept a submission without its durable event.
+        return new DiscountDependencies();
+    }
     $evidence = new PdoDiscountEvidence($notice?->scope ?? DiscountSubmissionNoticeScope::Submission);
     return new DiscountDependencies($evidence,
         static fn (PDO $pdo, array $verified, string $date, array $requested): array|false|null =>
             discount_approved_offer_facts($pdo, $verified, $date, $requested, $settings),
-        $notice !== null && discount_activation_ready('notices') ? $evidence : null);
+        // The submission probe covers the event table. SMTP and email logs are dispatch dependencies.
+        $captureNotices ? $evidence : null);
 }

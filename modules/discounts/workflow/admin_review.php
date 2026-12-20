@@ -233,6 +233,10 @@ function discount_admin_data(PDO $pdo, int $page, string $reference, bool $remin
 /** Apply report filters in the same snapshot as totals and page rows, with bounded batches. */
 function discount_admin_report(PDO $pdo, int $page, array $filters, array $report, ?DiscountStorageEvidence $evidence): array
 {
+    $clearedOnly = ($report['financial_scope'] ?? 'all') === 'cleared';
+    if ($clearedOnly && $evidence === null) {
+        throw new RuntimeException('The cleared financial scope requires reconciliation evidence.');
+    }
     if ($report['date'] !== '') {
         $filters += ['from_date'=>$report['date'], 'to_date'=>$report['date']];
     }
@@ -249,6 +253,10 @@ function discount_admin_report(PDO $pdo, int $page, array $filters, array $repor
             }
             $purchase['reconciliation_required'] = discount_reconciliation_for_review($pdo, $evidence, $purchase['purchase_id']);
             $record = discount_admin_record($purchase);
+            $countsAsVerified = $record['review'] === 'Verified' && $record['clearance'] === false;
+            if ($clearedOnly && !$countsAsVerified) {
+                continue;
+            }
             if ($report['status'] !== 'all' && strtolower($record['review']) !== $report['status']) {
                 continue;
             }
@@ -265,7 +273,7 @@ function discount_admin_report(PDO $pdo, int $page, array $filters, array $repor
             if ($record['review'] === 'Verified' && $record['clearance'] === null) {
                 $financialReportingAvailable = false;
             }
-            if ($record['review'] === 'Verified' && $record['clearance'] === false) {
+            if ($countsAsVerified) {
                 $verified++;
                 $bill = discount_report_add($bill, $record['member_entry']['bill']);
                 $discount = discount_report_add($discount, $record['member_entry']['discount']);

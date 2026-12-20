@@ -33,13 +33,15 @@ try {
         $date = $_GET['date'] ?? '';
         $status = $_GET['status'] ?? 'all';
         $group = $_GET['group'] ?? 'all';
+        $financialScope = $_GET['financial_scope'] ?? 'all';
         if (!is_string($query) || strlen($query) > 120 || preg_match('/\A[^\x00-\x1f\x7f]*\z/u', $query) !== 1
             || !is_string($date) || ($date !== '' && !D\discount_list_date($date))
             || !in_array($status, ['all','verified','held','pending','rejected','incomplete','disputed'], true)
-            || !in_array($group, ['all','member','asp','date'], true)) {
+            || !in_array($group, ['all','member','asp','date'], true)
+            || !in_array($financialScope, ['all', 'cleared'], true)) {
             throw new InvalidArgumentException();
         }
-        $reportFilters = ['q'=>trim($query), 'date'=>$date, 'status'=>$status, 'group'=>$group];
+        $reportFilters = ['q'=>trim($query), 'date'=>$date, 'status'=>$status, 'group'=>$group, 'financial_scope'=>$financialScope];
     }
     $reviewWriter = null;
     $reviewActions = [];

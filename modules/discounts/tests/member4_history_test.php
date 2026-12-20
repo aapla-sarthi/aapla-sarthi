@@ -25,6 +25,13 @@ test('date end exclusive',fn()=>queryPlan('asp',1,filters(['period'=>'custom','f
 test('summary not paginated',fn()=>!str_contains(queryPlan('member',1,filters([]))['summary'],'LIMIT'));
 test('no private token in query',fn()=>!str_contains(queryPlan('asp',1,filters([]))['page'],'form_token'));
 test('ASP omits member name',fn()=>str_contains(queryPlan('asp',1,filters([]))['page'],'NULL AS counterparty_name'));
+test('invalid financial scope is refused',fn()=>rejects(fn()=>filters(['financial_scope'=>'unchecked'])));
+test('cleared financial scope needs reconciliation access',fn()=>rejects(fn()=>queryPlan('member',1,filters(['financial_scope'=>'cleared']))));
+test('cleared financial scope filters both totals and history rows',function () {
+    $plan=queryPlan('asp',1,filters(['financial_scope'=>'cleared']),true);
+    $predicate="scoped WHERE review='verified' AND clearance='clear'";
+    return str_contains($plan['summary'],$predicate) && str_contains($plan['page'],$predicate);
+});
 test('money exact large decimal',fn()=>displayMoney('9999999999999999.99')==='₹9,999,999,999,999,999.99');
 test('missing money not zero',fn()=>displayMoney(null)==='—');
 test('float rejected',fn()=>rejects(fn()=>displayMoney(0.1)));

@@ -26,7 +26,7 @@ function dateValue(mixed $v): string {
 }
 function filters(array $input, ?DateTimeImmutable $now = null): array {
     $now ??= new DateTimeImmutable('today');
-    $f = ['period'=>'all','from'=>'','to'=>'','q'=>'','progress'=>'all','review'=>'all','page'=>1];
+    $f = ['period'=>'all','from'=>'','to'=>'','q'=>'','progress'=>'all','review'=>'all','financial_scope'=>'all','page'=>1];
     foreach ($f as $k=>$default) {
         if (!array_key_exists($k,$input)) continue;
         if (!is_string($input[$k]) && !is_int($input[$k])) throw new InvalidArgumentException('Invalid filter.');
@@ -36,6 +36,9 @@ function filters(array $input, ?DateTimeImmutable $now = null): array {
         } else $f[$k]=trim((string)$input[$k]);
     }
     if (!isset(STATUSES[$f['progress']], REVIEWS[$f['review']]) || strlen($f['q'])>100 || !preg_match('//u',$f['q']) || preg_match('/[\x00-\x1f\x7f]/',$f['q'])) throw new InvalidArgumentException('Invalid search or status.');
+    if (!in_array($f['financial_scope'], ['all', 'cleared'], true)) {
+        throw new InvalidArgumentException('Invalid financial scope.');
+    }
     $today=$now->format('Y-m-d');
     switch ($f['period']) {
         case 'all': $f['from']=$f['to']=''; break;
@@ -56,6 +59,10 @@ function profileSql(string $role): string {
 }
 /** Build one row per purchase. Opposite-side financial values are used only for comparison, never returned. */
 function queryPlan(string $role, mixed $account, array $f, bool $withClearance = false): array {
+    $clearedOnly = ($f['financial_scope'] ?? 'all') === 'cleared';
+    if ($clearedOnly && !$withClearance) {
+        throw new RuntimeException('The cleared financial scope requires reconciliation evidence.');
+    }
     $account=id($account);
     $profile=profileSql($role);
     $own=$role==='member'?'m':'a'; $party=$role==='member'?'member_id':'asp_id';
@@ -89,8 +96,11 @@ function queryPlan(string $role, mixed $account, array $f, bool $withClearance =
     }
     if ($f['progress']!=='all') {$where[]='progress=:progress';$params['progress']=$f['progress'];}
     if ($f['review']!=='all') {$where[]='review=:review';$params['review']=$f['review'];}
-    $source=" FROM ($base) scoped".($where?' WHERE '.implode(' AND ',$where):'');
     $include = $withClearance ? "review='verified' AND clearance='clear'" : "review='verified'";
+    if ($clearedOnly) {
+        $where[] = $include;
+    }
+    $source=" FROM ($base) scoped".($where?' WHERE '.implode(' AND ',$where):'');
     $availability = $withClearance ? ", COUNT(CASE WHEN review='verified' AND (clearance IS NULL OR clearance <> 'clear') THEN 1 END) = 0 AS financial_reporting_available" : '';
     $summary="SELECT COUNT(*) AS purchases,COALESCE(SUM(CASE WHEN $include THEN 1 ELSE 0 END),0) AS verified_count,COALESCE(SUM(CASE WHEN $include THEN bill_amount ELSE 0 END),0) AS bill_total,COALESCE(SUM(CASE WHEN $include THEN discount_amount ELSE 0 END),0) AS discount_total,COALESCE(SUM(CASE WHEN $include THEN payable_amount ELSE 0 END),0) AS payable_total".$availability.$source;
     $page="SELECT purchase_reference,purchase_date,counterparty_name,counterparty_code,submission_reference,submission_date,invoice_number,bill_amount,discount_amount,discount_percent,payable_amount,own_verification,progress,review,clearance".$source.' ORDER BY purchase_date DESC,purchase_id DESC LIMIT :lim OFFSET :off';

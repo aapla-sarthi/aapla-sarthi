@@ -179,7 +179,9 @@ td:first-child {color:var(--blue);font-weight:750;}
 </section>
 
 <div class="notice">
-    <?php if ($financialReportingAvailable): ?>
+    <?php if ($reportFilters['financial_scope'] === 'cleared'): ?>
+        This view includes only cleared, verified purchases. Held and unresolved purchases remain available in the full report.
+    <?php elseif ($financialReportingAvailable): ?>
         Totals cover all pages for the selected filters. Each purchase counts once when both submissions match and share the same recorded Admin verification.
     <?php else: ?>
         <p role="status">Financial totals and CSV export are unavailable until reconciliation holds can be checked. Purchase records remain available for review.</p>
@@ -217,6 +219,12 @@ td:first-child {color:var(--blue);font-weight:750;}
                 <option value="<?= h($value) ?>"<?= $reportFilters['status'] === $value ? ' selected' : '' ?>><?= h($label) ?></option>
             <?php endforeach; ?>
         </select>
+        <?php if ($reviewStorage !== null): ?>
+        <select name="financial_scope" aria-label="Financial report scope">
+            <option value="all">All purchase records</option>
+            <option value="cleared"<?= $reportFilters['financial_scope'] === 'cleared' ? ' selected' : '' ?>>Cleared, verified purchases only</option>
+        </select>
+        <?php endif; ?>
 
         <button type="submit">Apply filters</button>
         <?php if ($financialReportingAvailable): ?>
