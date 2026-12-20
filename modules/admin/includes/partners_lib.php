@@ -221,11 +221,27 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
             }
             $email = strtolower(trim((string) ($p['email'] ?? '')));
             if ($linkedUserId === null && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
-                $uStmt = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1 FOR UPDATE');
+                $uStmt = $pdo->prepare('SELECT id, status FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1 FOR UPDATE');
                 $uStmt->execute([$email]);
-                $uId = $uStmt->fetchColumn();
-                if ($uId !== false) {
-                    $linkedUserId = (int) $uId;
+                $existingUserRow = $uStmt->fetch();
+                if ($existingUserRow) {
+                    $candidateUid = (int) $existingUserRow['id'];
+                    if (in_array((string) $existingUserRow['status'], ['blocked', 'rejected'], true)) {
+                        throw new RuntimeException('Cannot approve: the matching user account is blocked or rejected.');
+                    }
+                    $otherPartner = $pdo->prepare('SELECT id FROM service_providers WHERE user_id = ? AND id <> ? LIMIT 1');
+                    $otherPartner->execute([$candidateUid, $id]);
+                    if ($otherPartner->fetchColumn() !== false) {
+                        throw new RuntimeException('Cannot approve: an Authorised Service Provider is already linked to this email account.');
+                    }
+                    $otherRole = $pdo->prepare(
+                        "SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.name <> 'asp' LIMIT 1"
+                    );
+                    $otherRole->execute([$candidateUid]);
+                    if ($otherRoleName = $otherRole->fetchColumn()) {
+                        throw new RuntimeException('Cannot approve: this email belongs to an existing ' . $otherRoleName . ' account.');
+                    }
+                    $linkedUserId = $candidateUid;
                 } else {
                     $pwHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
                     $pdo->prepare("INSERT INTO users (email, mobile, password_hash, status) VALUES (?, ?, ?, 'pending')")
@@ -243,14 +259,35 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
                 $cols[] = 'user_id = ?';
                 $vals[] = $linkedUserId;
             } elseif ($linkedUserId !== null) {
-                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ? AND status IN ('pending','inactive','blocked')")->execute([$linkedUserId]);
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ? AND status IN ('pending','inactive')")->execute([$linkedUserId]);
             }
         } elseif ($action === 'reject' && $linkedUserId !== null) {
-            $pdo->prepare("UPDATE users SET status = 'rejected' WHERE id = ?")->execute([$linkedUserId]);
+            $hasOtherRole = $pdo->prepare("SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.name <> 'asp' LIMIT 1");
+            $hasOtherRole->execute([$linkedUserId]);
+            if ($hasOtherRole->fetchColumn() === false) {
+                $pdo->prepare("UPDATE users SET status = 'rejected' WHERE id = ?")->execute([$linkedUserId]);
+                if (function_exists('revoke_all_user_login_instances')) {
+                    revoke_all_user_login_instances($linkedUserId, null, $pdo);
+                }
+            }
         } elseif ($action === 'suspend' && $linkedUserId !== null) {
-            $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = ?")->execute([$linkedUserId]);
+            $hasOtherRole = $pdo->prepare("SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.name <> 'asp' LIMIT 1");
+            $hasOtherRole->execute([$linkedUserId]);
+            if ($hasOtherRole->fetchColumn() === false) {
+                $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = ?")->execute([$linkedUserId]);
+                if (function_exists('revoke_all_user_login_instances')) {
+                    revoke_all_user_login_instances($linkedUserId, null, $pdo);
+                }
+            }
         } elseif ($action === 'cancel' && $linkedUserId !== null) {
-            $pdo->prepare("UPDATE users SET status = 'inactive' WHERE id = ?")->execute([$linkedUserId]);
+            $hasOtherRole = $pdo->prepare("SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.name <> 'asp' LIMIT 1");
+            $hasOtherRole->execute([$linkedUserId]);
+            if ($hasOtherRole->fetchColumn() === false) {
+                $pdo->prepare("UPDATE users SET status = 'inactive' WHERE id = ?")->execute([$linkedUserId]);
+                if (function_exists('revoke_all_user_login_instances')) {
+                    revoke_all_user_login_instances($linkedUserId, null, $pdo);
+                }
+            }
         } elseif ($action === 'reactivate' && $linkedUserId !== null) {
             $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$linkedUserId]);
         }

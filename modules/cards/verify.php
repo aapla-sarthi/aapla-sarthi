@@ -75,7 +75,14 @@ if ($searched) {
         }
 
         $baseSelect = "SELECT mc.*, m.member_code, m.full_name, m.status AS member_status, m.photograph_path,
-                              mr.amount, mr.status AS registration_status{$extraPlanCols}
+                              mr.amount, mr.status AS registration_status{$extraPlanCols},
+                              EXISTS(
+                                  SELECT 1 FROM payments pr
+                                  WHERE pr.registration_id = mc.registration_id
+                                    AND pr.gateway IN ('Razorpay', 'Razorpay-renewal')
+                                    AND pr.verification_status = 'verified'
+                                    AND pr.status = 'refunded'
+                              ) AS has_full_refund
                        FROM member_cards mc
                        INNER JOIN members m ON m.id = mc.member_id
                        LEFT JOIN member_registrations mr ON mr.id = mc.registration_id AND mr.member_id=mc.member_id AND mr.card_type=mc.card_type";
@@ -109,33 +116,65 @@ if ($searched) {
                     'message' => 'Please enter a Unique Membership ID (e.g. H-2026-... or AS-...) or a 10-digit Registered Mobile Number.',
                 ];
             } else {
-                $normalizedMobile = verify_normalize_mobile($lookupRaw);
-                if ($normalizedMobile !== null) {
-                    $stmt = $db->prepare(
-                        $baseSelect . " WHERE REPLACE(REPLACE(REPLACE(m.mobile, '+91', ''), ' ', ''), '-', '') = :mobile
-                                        ORDER BY (mc.status = 'active') DESC, mc.id DESC
-                                        LIMIT 1"
+                $verifyIp = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+                $nowTs = time();
+                $verifyWindow = array_values(array_filter(
+                    is_array($_SESSION['cards_verify_rl'] ?? null) ? $_SESSION['cards_verify_rl'] : [],
+                    static fn (mixed $ts): bool => is_int($ts) && ($nowTs - $ts) <= 300
+                ));
+                $dbVerifyLimited = false;
+                if ($verifyIp !== '') {
+                    $rlCheck = $db->prepare(
+                        "SELECT COUNT(*) FROM audit_logs
+                         WHERE module = 'verify_rate_limit'
+                           AND action = 'verify_lookup'
+                           AND ip_address = ?
+                           AND created_at > (NOW() - INTERVAL 5 MINUTE)"
                     );
-                    $stmt->execute([':mobile' => $normalizedMobile]);
-                    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-                } else {
-                    $cleanId = strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw);
-                    $stmt = $db->prepare(
-                        $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid
-                                        ORDER BY mc.id DESC
-                                        LIMIT 1'
-                    );
-                    $stmt->execute([':cid' => $cleanId, ':mid' => $cleanId]);
-                    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                    $rlCheck->execute([$verifyIp]);
+                    $dbVerifyLimited = ((int) $rlCheck->fetchColumn()) >= 15;
                 }
-
-                if (!$row) {
+                if (count($verifyWindow) >= 15 || $dbVerifyLimited) {
+                    http_response_code(429);
                     $errorState = [
-                        'title'   => 'No Membership Found',
-                        'message' => 'No Aapla Suvidha membership matched "' . $lookupRaw . '". Check the Membership ID or Mobile Number and try again.',
+                        'title'   => 'Too Many Verification Attempts',
+                        'message' => 'You have reached the verification lookup limit. Please wait a few minutes and try again.',
                     ];
                 } else {
-                    $card = $row;
+                    $verifyWindow[] = $nowTs;
+                    $_SESSION['cards_verify_rl'] = $verifyWindow;
+                    if (function_exists('log_audit')) {
+                        log_audit($db, 'verify_lookup', 'verify_rate_limit', 'post', 'Card verify lookup');
+                    }
+                    $normalizedMobile = verify_normalize_mobile($lookupRaw);
+                    if ($normalizedMobile !== null) {
+                        $stmt = $db->prepare(
+                            $baseSelect . " WHERE REPLACE(REPLACE(REPLACE(m.mobile, '+91', ''), ' ', ''), '-', '') = :mobile
+                                            ORDER BY (mc.status = 'active') DESC, mc.id DESC
+                                            LIMIT 1"
+                        );
+                        $stmt->execute([':mobile' => $normalizedMobile]);
+                        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                    } else {
+                        $cleanId = strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw);
+                        $stmt = $db->prepare(
+                            $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid
+                                            ORDER BY mc.id DESC
+                                            LIMIT 1'
+                        );
+                        $stmt->execute([':cid' => $cleanId, ':mid' => $cleanId]);
+                        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                    }
+
+                    if (!$row) {
+                        $errorState = [
+                            'title'   => 'No Membership Found',
+                            'message' => 'No Aapla Suvidha membership matched "' . $lookupRaw . '". Check the Membership ID or Mobile Number and try again.',
+                        ];
+                    } else {
+                        $card = $row;
+                        $card['_mobile_only_lookup'] = ($normalizedMobile !== null);
+                    }
                 }
             }
         }
@@ -191,6 +230,7 @@ if ($card !== null) {
         $categories = ['Home Diagnosis Only'];
     }
     $eligible = $card['registration_status'] === 'successful'
+        && empty($card['has_full_refund'])
         && in_array($card['member_status'], ['approved','active'], true)
         && ($diagnostic ? (float)$card['amount'] === 0.0 : (!empty($card['payment_date']) && $card['amount'] > 0))
         && !empty($card['activation_date']) && !empty($expiryDate);
@@ -200,9 +240,9 @@ if ($card !== null) {
     $photoRelClean = $photoRaw;
     $memberInitials = mb_strtoupper(mb_substr(trim((string) ($card['full_name'] ?? 'AS')), 0, 2) ?: 'AS');
 
-    if (in_array($rawStatus, ['blocked', 'suspended', 'cancelled', 'canceled', 'revoked'], true)) {
+    if (!empty($card['has_full_refund']) || in_array($rawStatus, ['blocked', 'suspended', 'cancelled', 'canceled', 'revoked'], true)) {
         $statusKey   = 'suspended';
-        $statusLabel = ucfirst($rawStatus);
+        $statusLabel = !empty($card['has_full_refund']) ? 'Cancelled (Refunded)' : ucfirst($rawStatus);
         $statusDesc  = 'This membership card is suspended/cancelled and must NOT be accepted for discounts.';
     } elseif ($rawStatus === 'expired' || ($expiryDate !== '' && $expiryDate !== '0000-00-00' && $expiryDate < $today)) {
         $statusKey   = 'expired';
@@ -223,6 +263,12 @@ if ($card !== null) {
     if ($statusKey !== 'active' || $token === '') {
         $hasPhoto = false;
         $card['full_name'] = $memberInitials . '…';
+        if (!empty($card['_mobile_only_lookup'])) {
+            $rawCardNo = (string) ($card['card_number'] ?? '');
+            $card['card_number'] = strlen($rawCardNo) > 6
+                ? substr($rawCardNo, 0, 3) . str_repeat('*', strlen($rawCardNo) - 5) . substr($rawCardNo, -2)
+                : ($rawCardNo !== '' ? '****' : 'N/A');
+        }
     }
     if ($statusKey !== 'active') {
         $categories = [];

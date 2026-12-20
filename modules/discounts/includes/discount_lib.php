@@ -27,18 +27,44 @@ function discounts_resolve_actor(PDO $pdo, int $userId, string $role): array
 {
     if ($role === 'member') {
         $stmt = $pdo->prepare(
-            "SELECT id, user_id, member_code AS actor_code, full_name AS actor_name, mobile, email, status
-             FROM members
-             WHERE user_id = ?
-             ORDER BY id DESC
+            "SELECT m.id, m.user_id, m.member_code AS actor_code, m.full_name AS actor_name, m.mobile, m.email, m.status
+             FROM members m
+             INNER JOIN users u ON u.id = m.user_id AND u.status = 'active'
+             WHERE m.user_id = ?
+             ORDER BY m.id DESC
              LIMIT 1"
         );
         $stmt->execute([$userId]);
         $row = $stmt->fetch();
         if (!$row) {
-            return ['ok' => false, 'mode' => 'member', 'error' => 'No member profile is linked to your account yet.'];
+            return ['ok' => false, 'mode' => 'member', 'error' => 'No active member profile is linked to your account yet.'];
         }
-        $eligible = in_array((string) $row['status'], ['active', 'approved'], true);
+        $memberStatusOk = in_array((string) $row['status'], ['active', 'approved'], true);
+        $cardChk = $pdo->prepare(
+            "SELECT 1
+             FROM member_cards mc
+             INNER JOIN member_registrations r ON r.id = mc.registration_id AND r.member_id = mc.member_id
+             WHERE mc.member_id = ?
+               AND r.status = 'successful'
+               AND r.registration_type <> 'health_awareness'
+               AND (
+                   (mc.card_type IN ('health', 'gold') AND mc.status = 'active' AND mc.payment_date IS NOT NULL AND r.amount > 0)
+                   OR (mc.card_type = 'diagnostic' AND mc.status IN ('pending', 'inactive', 'active') AND r.amount = 0)
+               )
+               AND DATE(mc.activation_date) <= CURDATE()
+               AND (mc.expiry_date IS NULL OR mc.expiry_date >= CURDATE())
+               AND NOT EXISTS (
+                   SELECT 1 FROM payments pr
+                   WHERE pr.registration_id = r.id
+                     AND pr.gateway IN ('Razorpay', 'Razorpay-renewal')
+                     AND pr.verification_status = 'verified'
+                     AND pr.status = 'refunded'
+               )
+             LIMIT 1"
+        );
+        $cardChk->execute([(int) $row['id']]);
+        $hasEligibleCard = ($cardChk->fetchColumn() !== false);
+        $eligible = $memberStatusOk && $hasEligibleCard;
         return [
             'ok' => $eligible,
             'mode' => 'member',
@@ -49,17 +75,18 @@ function discounts_resolve_actor(PDO $pdo, int $userId, string $role): array
             'actor_name' => (string) $row['actor_name'],
             'email' => (string) ($row['email'] ?? ''),
             'status' => (string) $row['status'],
-            'error' => $eligible ? '' : 'Your member card must be active before you can submit discount claims.',
+            'error' => $eligible ? '' : 'Your member card must be paid, activated (past any waiting period), and within validity dates before submitting discount claims.',
         ];
     }
 
     if ($role === 'asp') {
         $stmt = $pdo->prepare(
-            "SELECT id, user_id, asp_code AS actor_code, business_name AS actor_name, contact_number AS mobile, email,
-                    approval_status, activation_status
-             FROM service_providers
-             WHERE user_id = ?
-             ORDER BY id DESC
+            "SELECT sp.id, sp.user_id, sp.asp_code AS actor_code, sp.business_name AS actor_name,
+                    sp.contact_number AS mobile, sp.email, sp.approval_status, sp.activation_status
+             FROM service_providers sp
+             INNER JOIN users u ON u.id = sp.user_id AND u.status = 'active'
+             WHERE sp.user_id = ?
+             ORDER BY sp.id DESC
              LIMIT 1"
         );
         $stmt->execute([$userId]);
@@ -178,20 +205,12 @@ function discounts_submit_entry(PDO $pdo, array $actor, array $input): array
             $dpAspId = $existingPurchase['asp_id'] !== null ? (int) $existingPurchase['asp_id'] : null;
 
             if ($entryMode === 'member') {
-                if ($dpMemberId !== null && $dpMemberId !== $actorId) {
-                    throw new RuntimeException('You cannot submit a confirmation for another member\'s purchase.');
-                }
-                if ($dpMemberId === null) {
-                    $pdo->prepare('UPDATE discount_purchases SET member_id = ? WHERE purchase_id = ?')->execute([$actorId, $purchaseId]);
-                    $dpMemberId = $actorId;
+                if ($dpMemberId === null || $dpMemberId !== $actorId) {
+                    throw new RuntimeException('You cannot submit a confirmation for another member\'s or unassigned purchase.');
                 }
             } else {
-                if ($dpAspId !== null && $dpAspId !== $actorId) {
-                    throw new RuntimeException('You cannot submit a confirmation for another service provider\'s purchase.');
-                }
-                if ($dpAspId === null) {
-                    $pdo->prepare('UPDATE discount_purchases SET asp_id = ? WHERE purchase_id = ?')->execute([$actorId, $purchaseId]);
-                    $dpAspId = $actorId;
+                if ($dpAspId === null || $dpAspId !== $actorId) {
+                    throw new RuntimeException('You cannot submit a confirmation for another service provider\'s or unassigned purchase.');
                 }
             }
 
@@ -233,6 +252,32 @@ function discounts_submit_entry(PDO $pdo, array $actor, array $input): array
                 }
                 if (!in_array((string) $memRow['status'], ['active', 'approved'], true)) {
                     throw new RuntimeException('That member account is not active (status: ' . $memRow['status'] . ').');
+                }
+                $memCardChk = $pdo->prepare(
+                    "SELECT 1
+                     FROM member_cards mc
+                     INNER JOIN member_registrations r ON r.id = mc.registration_id AND r.member_id = mc.member_id
+                     WHERE mc.member_id = ?
+                       AND r.status = 'successful'
+                       AND r.registration_type <> 'health_awareness'
+                       AND (
+                           (mc.card_type IN ('health', 'gold') AND mc.status = 'active' AND mc.payment_date IS NOT NULL AND r.amount > 0)
+                           OR (mc.card_type = 'diagnostic' AND mc.status IN ('pending', 'inactive', 'active') AND r.amount = 0)
+                       )
+                       AND DATE(mc.activation_date) <= CURDATE()
+                       AND (mc.expiry_date IS NULL OR mc.expiry_date >= CURDATE())
+                       AND NOT EXISTS (
+                           SELECT 1 FROM payments pr
+                           WHERE pr.registration_id = r.id
+                             AND pr.gateway IN ('Razorpay', 'Razorpay-renewal')
+                             AND pr.verification_status = 'verified'
+                             AND pr.status = 'refunded'
+                       )
+                     LIMIT 1"
+                );
+                $memCardChk->execute([(int) $memRow['id']]);
+                if ($memCardChk->fetchColumn() === false) {
+                    throw new RuntimeException('This member does not have an active, paid, and currently valid membership card.');
                 }
                 $counterpartyMemberId = (int) $memRow['id'];
             }
