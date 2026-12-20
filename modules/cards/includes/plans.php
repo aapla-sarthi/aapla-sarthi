@@ -131,7 +131,43 @@ if (!function_exists('cards_get_plans')) {
 
         $planKeys = array_keys($plans);
 
-        // 1. Check website_settings / settings key-value tables safely.
+        // 1. Check dedicated pricing table (card_plans / plan_pricing) if present.
+        foreach (['card_plans', 'plan_pricing'] as $pricingTable) {
+            try {
+                $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
+                $tblStmt->execute([':tbl' => $pricingTable]);
+                if ($tblStmt->fetchColumn() === false) {
+                    continue;
+                }
+
+                $colsStmt = $pdo->query("SHOW COLUMNS FROM `{$pricingTable}`");
+                $cols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN, 0) : [];
+                $colSet = array_flip(array_map('strtolower', $cols));
+
+                $keyCol = isset($colSet['plan_key']) ? 'plan_key' : (isset($colSet['code']) ? 'code' : (isset($colSet['slug']) ? 'slug' : null));
+                $priceCol = isset($colSet['price']) ? 'price' : (isset($colSet['amount']) ? 'amount' : (isset($colSet['fee']) ? 'fee' : null));
+
+                if ($keyCol === null || $priceCol === null) {
+                    continue;
+                }
+
+                $whereActive = isset($colSet['is_active']) ? ' WHERE is_active = 1' : '';
+                $q = $pdo->query("SELECT `{$keyCol}` AS k, `{$priceCol}` AS p FROM `{$pricingTable}`{$whereActive}");
+                if ($q) {
+                    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                        $pk = strtolower(trim((string) ($row['k'] ?? '')));
+                        $pv = $row['p'] ?? null;
+                        if (isset($plans[$pk]) && is_numeric($pv) && (float) $pv > 0) {
+                            $plans[$pk]['price'] = round((float) $pv, 2);
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                // Safe fallback to defaults.
+            }
+        }
+
+        // 2. Check website_settings / settings key-value overrides safely (highest precedence).
         foreach (['website_settings', 'settings'] as $settingsTable) {
             try {
                 $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
@@ -193,42 +229,6 @@ if (!function_exists('cards_get_plans')) {
                 }
             } catch (Throwable $e) {
                 // Never fail registration or landing page if settings table/columns differ.
-            }
-        }
-
-        // 2. Check dedicated pricing table (card_plans / plan_pricing) if present.
-        foreach (['card_plans', 'plan_pricing'] as $pricingTable) {
-            try {
-                $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
-                $tblStmt->execute([':tbl' => $pricingTable]);
-                if ($tblStmt->fetchColumn() === false) {
-                    continue;
-                }
-
-                $colsStmt = $pdo->query("SHOW COLUMNS FROM `{$pricingTable}`");
-                $cols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN, 0) : [];
-                $colSet = array_flip(array_map('strtolower', $cols));
-
-                $keyCol = isset($colSet['plan_key']) ? 'plan_key' : (isset($colSet['code']) ? 'code' : (isset($colSet['slug']) ? 'slug' : null));
-                $priceCol = isset($colSet['price']) ? 'price' : (isset($colSet['amount']) ? 'amount' : (isset($colSet['fee']) ? 'fee' : null));
-
-                if ($keyCol === null || $priceCol === null) {
-                    continue;
-                }
-
-                $whereActive = isset($colSet['is_active']) ? ' WHERE is_active = 1' : '';
-                $q = $pdo->query("SELECT `{$keyCol}` AS k, `{$priceCol}` AS p FROM `{$pricingTable}`{$whereActive}");
-                if ($q) {
-                    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                        $pk = strtolower(trim((string) ($row['k'] ?? '')));
-                        $pv = $row['p'] ?? null;
-                        if (isset($plans[$pk]) && is_numeric($pv) && (float) $pv > 0) {
-                            $plans[$pk]['price'] = round((float) $pv, 2);
-                        }
-                    }
-                }
-            } catch (Throwable $e) {
-                // Safe fallback to defaults.
             }
         }
 
