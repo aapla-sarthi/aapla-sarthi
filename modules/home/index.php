@@ -137,6 +137,8 @@ $tutorialGroups = [
                         <h3><?php echo as_e(t('health_card')); ?></h3>
                         <p class="plan-save"><?php echo as_e(t('health_save')); ?></p>
                         <p class="plan-save-label"><?php echo as_e(t('health_save_label')); ?></p>
+                        <!-- Sir, 18 Dec: this line goes under every amount shown -->
+                        <p class="plan-disclaimer"><?php echo as_e(t('discount_terms')); ?></p>
                     </div>
                 </div>
                 <ul class="cat-list">
@@ -154,6 +156,8 @@ $tutorialGroups = [
                         <h3><?php echo as_e(t('gold_card')); ?></h3>
                         <p class="plan-save"><?php echo as_e(t('gold_save')); ?></p>
                         <p class="plan-save-label"><?php echo as_e(t('gold_save_label')); ?></p>
+                        <!-- Sir, 18 Dec: this line goes under every amount shown -->
+                        <p class="plan-disclaimer"><?php echo as_e(t('discount_terms')); ?></p>
                     </div>
                 </div>
                 <p class="plan-includes"><?php echo as_e(t('gold_includes')); ?></p>
