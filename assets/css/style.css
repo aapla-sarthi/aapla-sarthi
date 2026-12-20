@@ -687,3 +687,6 @@ a.hero-slide-label strong { color: var(--yellow); }
 .footer-address { line-height: 1.6; }
 .footer-address strong { color: #fff; }
 .footer-office-phone { margin-top: -4px; }
+
+/* Terms line under amounts (sir, 18 Dec) */
+.plan-disclaimer { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); font-style: italic; }
