@@ -123,7 +123,7 @@ $footerGroups = [
                 $footerSettings = [];
             }
             $fSiteName = trim((string) ($footerSettings['site_name'] ?? 'AAPLA SARTHI')) ?: 'AAPLA SARTHI';
-            $fPhone    = trim((string) ($footerSettings['contact_phone'] ?? '')) ?: '+91 7400491393';
+            $fPhone    = trim((string) ($footerSettings['contact_phone'] ?? '')) ?: '+91  86899 57655';
             $fEmail    = trim((string) ($footerSettings['contact_email'] ?? '')) ?: 'aaplasarthi@gmail.com';
             $fSupport  = trim((string) ($footerSettings['asp_support_email'] ?? '')) ?: 'support.aaplasarthi@gmail.com';
             // Office address (sir, 18 Dec). Admin → Settings → Office address can change it.
