@@ -102,6 +102,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$newStatus, $uid]);
+                if ($newStatus !== 'active') {
+                    revoke_all_user_login_instances($uid, null, $pdo);
+                }
                 admin_audit($pdo, 'update_user_status', 'users', $uid,
                     ($u['email'] ?: $u['mobile'] ?: ('User #' . $uid)),
                     ['Status' => $u['status']], ['Status' => $newStatus]);
@@ -147,6 +150,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($validRoleIds as $rid) {
                     $ins->execute([$uid, $rid]);
                 }
+
+                revoke_all_user_login_instances($uid, null, $pdo);
 
                 admin_audit($pdo, 'update_user_roles', 'user_roles', $uid,
                     ($u['email'] ?: $u['mobile'] ?: ('User #' . $uid)),

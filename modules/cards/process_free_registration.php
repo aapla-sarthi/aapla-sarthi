@@ -335,12 +335,19 @@ if (function_exists('log_audit')) {
     );
 }
 
+$dlToken = bin2hex(random_bytes(16));
+if (!isset($_SESSION['cards_awareness_downloads']) || !is_array($_SESSION['cards_awareness_downloads'])) {
+    $_SESSION['cards_awareness_downloads'] = [];
+}
+$_SESSION['cards_awareness_downloads'][$surveyCode] = $dlToken;
+
 $_SESSION['cards_last_awareness'] = [
-    'id'          => $awarenessId,
-    'survey_code' => $surveyCode,
-    'full_name'   => $fullName,
-    'email'       => $email,
-    'pdf_path'    => $hookResult['pdf_path'] ?? null,
+    'id'             => $awarenessId,
+    'survey_code'    => $surveyCode,
+    'full_name'      => $fullName,
+    'email'          => $email,
+    'pdf_path'       => $hookResult['pdf_path'] ?? null,
+    'download_token' => $dlToken,
 ];
 
 cards_set_flash(

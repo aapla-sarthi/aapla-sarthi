@@ -229,6 +229,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 
     regenerate_session_safely();
+    $keepInstanceId = is_string($_SESSION['auth_user']['login_instance_id'] ?? null)
+        ? $_SESSION['auth_user']['login_instance_id']
+        : null;
+    revoke_all_user_login_instances($userId, $keepInstanceId, $pdo);
     unset($_SESSION['vendor_cp_throttle'], $_SESSION['_csrf_token']);
     generate_csrf_token();
 

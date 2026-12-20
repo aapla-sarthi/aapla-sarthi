@@ -13,15 +13,24 @@ require_role(['asp'], 'login.php');
 
 $userId = (int) current_user_id();
 $stmt = $pdo->prepare(
-    'SELECT sp.*, bc.name AS category_name, bsc.name AS subcategory_name
+    "SELECT sp.*, bc.name AS category_name, bsc.name AS subcategory_name, u.status AS user_status
      FROM service_providers sp
+     INNER JOIN users u ON u.id = sp.user_id
      LEFT JOIN business_categories bc ON bc.id = sp.category_id
      LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
      WHERE sp.user_id = ?
-     LIMIT 1'
+     LIMIT 1"
 );
 $stmt->execute([$userId]);
 $provider = $stmt->fetch() ?: null;
+
+if ($provider && (
+    ($provider['user_status'] ?? '') !== 'active'
+    || ($provider['approval_status'] ?? '') !== 'approved'
+    || ($provider['activation_status'] ?? '') !== 'active'
+)) {
+    deny_unauthorized_access(403, 'Your Authorised Service Provider account is not approved or is currently suspended.');
+}
 
 $discountSummary = ['total_entries' => 0, 'verified_entries' => 0, 'pending_entries' => 0, 'total_discount' => 0.0];
 if ($provider) {

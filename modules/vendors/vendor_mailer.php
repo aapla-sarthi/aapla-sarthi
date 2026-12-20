@@ -471,7 +471,7 @@ if (!function_exists('vendor_send_status_email')) {
             $vendorId = (string) ($extra['vendor_id'] ?? $extra['vendor_code'] ?? $vendor['vendor_code'] ?? '');
             $loginUrl = (string) ($extra['login_url'] ?? 'login.php');
             $reason = trim((string) ($extra['reason'] ?? $vendor['rejection_reason'] ?? ''));
-            $tempPassword = (string) ($extra['temp_password'] ?? '');
+            $activationUrl = trim((string) ($extra['activation_url'] ?? ''));
 
             switch ($normalizedStatus) {
                 case 'approved':
@@ -479,14 +479,15 @@ if (!function_exists('vendor_send_status_email')) {
                     $vendorIdHtml = $vendorId !== '' ? '<p><strong>Vendor ID:</strong> ' . e($vendorId) . '</p>' : '';
                     $vendorIdText = $vendorId !== '' ? "Vendor ID: {$vendorId}\n" : '';
 
-                    if ($tempPassword !== '') {
-                        $passHtml = '<p><strong>Temporary Password:</strong> <code>' . e($tempPassword) . '</code></p>'
-                            . '<p><strong>Important:</strong> Please log in using this temporary password and <strong>change your password after logging in</strong> for your account security.</p>';
-                        $passText = "Temporary Password: {$tempPassword}\n"
-                            . "Important: Please log in using this temporary password and change your password after logging in for your account security.\n\n";
+                    if ($activationUrl !== '') {
+                        $passHtml = '<p><strong>Activate Your Account (Set Password, valid 48 hours):</strong> '
+                            . '<a href="' . e($activationUrl) . '">' . e($activationUrl) . '</a></p>'
+                            . '<p>Use this single-use link to choose your password before signing in to the Vendor Portal.</p>';
+                        $passText = "Activate Your Account (Set Password, valid 48 hours): {$activationUrl}\n"
+                            . "Use this single-use link to choose your password before signing in to the Vendor Portal.\n\n";
                     } else {
-                        $passHtml = '<p>Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.</p>';
-                        $passText = "Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.\n\n";
+                        $passHtml = '<p>You may sign in to the Vendor Portal using your existing account credentials.</p>';
+                        $passText = "You may sign in to the Vendor Portal using your existing account credentials.\n\n";
                     }
 
                     $htmlBody = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"></head><body>'

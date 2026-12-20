@@ -13,6 +13,7 @@ assets/uploads/*
 !assets/uploads/.gitkeep
 storage/private_docs/*
 !storage/private_docs/.gitkeep
+!storage/private_docs/.htaccess
 storage/vendor_member_photos/*
 !storage/vendor_member_photos/.htaccess
 

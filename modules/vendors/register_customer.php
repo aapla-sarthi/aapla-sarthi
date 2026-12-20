@@ -623,8 +623,10 @@ function vp_settle_registration_payment(
                 ':rid' => $regId,
             ]);
 
-            $pdo->prepare('UPDATE members SET status = "active" WHERE id = :mid')
-                ->execute([':mid' => (int) $regRow['member_id']]);
+            $todayIst = (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+            $nextMemberStatus = ($sched && $sched['act_ymd'] > $todayIst) ? 'approved' : 'active';
+            $pdo->prepare('UPDATE members SET status = :st WHERE id = :mid')
+                ->execute([':st' => $nextMemberStatus, ':mid' => (int) $regRow['member_id']]);
 
             if ($payRow) {
                 $paymentId = (int) $payRow['id'];

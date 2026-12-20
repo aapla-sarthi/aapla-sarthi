@@ -374,7 +374,7 @@ function cards_record_refund(PDO $db, string $transaction, string $refundId, int
     $db->beginTransaction();
     try {
         // Serialize all refunds of the same payment, including distinct partial refunds.
-        $payment = cards_query($db, "SELECT id, amount, refunded_amount FROM payments
+        $payment = cards_query($db, "SELECT id, registration_id, gateway, amount, refunded_amount FROM payments
             WHERE gateway_transaction_id=? AND gateway IN ('Razorpay','Razorpay-renewal')
             AND verification_status='verified' AND status IN ('successful','partially_refunded','refunded')
             FOR UPDATE", [$transaction])->fetch(PDO::FETCH_ASSOC);
@@ -422,6 +422,40 @@ function cards_record_refund(PDO $db, string $transaction, string $refundId, int
         $summary = $pending ? 'pending' : ($totalPaise > 0 ? 'completed' : 'failed');
         cards_query($db, 'UPDATE payments SET status=?,refund_status=?,refunded_amount=? WHERE id=?',
             [$status,$summary,$total,$payment['id']]);
+        if ($status === 'refunded' && $summary === 'completed') {
+            $hasNewerNonRefunded = cards_query(
+                $db,
+                "SELECT 1 FROM payments
+                 WHERE registration_id=? AND id>? AND verification_status='verified'
+                   AND status IN ('successful','partially_refunded')
+                 LIMIT 1",
+                [$payment['registration_id'], $payment['id']]
+            )->fetchColumn();
+
+            if ($payment['gateway'] === 'Razorpay' || !$hasNewerNonRefunded) {
+                cards_query(
+                    $db,
+                    "UPDATE member_cards SET status='cancelled'
+                     WHERE registration_id=? AND status IN ('pending','inactive','active')",
+                    [$payment['registration_id']]
+                );
+                if ($payment['gateway'] === 'Razorpay') {
+                    cards_query(
+                        $db,
+                        "UPDATE member_registrations SET status='refunded'
+                         WHERE id=? AND status='successful'",
+                        [$payment['registration_id']]
+                    );
+                }
+            }
+
+            cards_query(
+                $db,
+                "UPDATE commission_ledger SET status='cancelled', payment_status='cancelled'
+                 WHERE source_payment_id=? AND status IN ('pending','approved') AND paid_amount=0",
+                [$payment['id']]
+            );
+        }
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) {

@@ -560,7 +560,7 @@ function os_process_offline_discount_entry(
         $partnerRow = null;
         if ($aspIdInput > 0) {
             $spStmt = $pdo->prepare(
-                'SELECT id, asp_code, business_name
+                'SELECT id, asp_code, business_name, discount_percent
                  FROM service_providers
                  WHERE id = :id AND approval_status = "approved" AND activation_status = "active"' . $tieupSql . '
                  LIMIT 1'
@@ -570,13 +570,24 @@ function os_process_offline_discount_entry(
         }
         if ($partnerRow === null && $partnerRef !== '') {
             $spStmt2 = $pdo->prepare(
-                'SELECT id, asp_code, business_name
+                'SELECT id, asp_code, business_name, discount_percent
                  FROM service_providers
                  WHERE UPPER(asp_code) = :code AND approval_status = "approved" AND activation_status = "active"' . $tieupSql . '
                  LIMIT 1'
             );
             $spStmt2->execute([':code' => strtoupper($partnerRef), ':txn_from' => $txnDateYmd, ':txn_to' => $txnDateYmd]);
             $partnerRow = $spStmt2->fetch() ?: null;
+        }
+
+        if ($partnerRow !== null && $partnerRow['discount_percent'] !== null && (float) $partnerRow['discount_percent'] > 0.0) {
+            $maxAspPct = (float) $partnerRow['discount_percent'];
+            if ($discountPercent > ($maxAspPct + 0.01)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Discount percentage (%.2f%%) exceeds the partner\'s authorised limit (%.2f%%).',
+                    $discountPercent,
+                    $maxAspPct
+                ));
+            }
         }
 
         // 2. Resolve Member strictly scoped to this vendor and active/approved status
@@ -612,10 +623,21 @@ function os_process_offline_discount_entry(
                  WHERE mc.member_id = :mid
                    AND (:is_member_code = 1 OR UPPER(mc.card_number) = :card_no)
                    AND r.status = "successful"
-                   AND mc.status NOT IN ("blocked", "cancelled")
+                   AND r.registration_type <> "health_awareness"
+                   AND (
+                       (mc.card_type IN ("health", "gold") AND mc.status = "active" AND mc.payment_date IS NOT NULL AND r.amount > 0)
+                       OR (mc.card_type = "diagnostic" AND mc.status IN ("pending", "inactive", "active") AND r.amount = 0)
+                   )
                    AND DATE(mc.activation_date) <= :txn_from
                    AND (COALESCE(mc.expiry_date, r.expiry_date) IS NULL
                         OR COALESCE(mc.expiry_date, r.expiry_date) >= :txn_to)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM payments pr
+                       WHERE pr.registration_id = r.id
+                         AND pr.gateway IN ("Razorpay", "Razorpay-renewal")
+                         AND pr.verification_status = "verified"
+                         AND pr.status = "refunded"
+                   )
                  LIMIT 1'
             );
             $cardStmt->execute([

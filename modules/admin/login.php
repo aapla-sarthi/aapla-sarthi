@@ -26,11 +26,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $identifier = post('identifier');
     $password   = (string) ($_POST['password'] ?? '');
 
-    // Admin accounts: users linked to the 'admin' role, found by email or mobile.
+    // Admin accounts: users linked to the active 'admin' role, found by email or mobile.
     $stmt = $pdo->prepare(
         "SELECT u.* FROM users u
          JOIN user_roles ur ON ur.user_id = u.id
-         JOIN roles r ON r.id = ur.role_id AND r.name = 'admin'
+         JOIN roles r ON r.id = ur.role_id AND r.name = 'admin' AND r.is_active = 1
          WHERE u.email = ? OR u.mobile = ?
          LIMIT 1"
     );

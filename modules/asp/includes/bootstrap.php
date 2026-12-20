@@ -198,33 +198,24 @@ function csrf_check(): void
 // ---------------------------------------------------------------- Admin Auth
 function current_asp_admin(): ?array
 {
-    if (isset($_SESSION['auth_user']) && is_array($_SESSION['auth_user']) && ($_SESSION['auth_user']['role'] ?? '') === 'admin') {
-        return [
-            'id' => $_SESSION['auth_user']['id'] ?? null,
-            'role' => 'admin',
-            'name' => $_SESSION['auth_user']['display_name'] ?? '',
-            'email' => $_SESSION['auth_user']['email'] ?? '',
-        ];
+    if (!function_exists('is_logged_in') || !function_exists('current_user')) {
+        return null;
     }
-    if (isset($_SESSION['user']) && is_array($_SESSION['user']) && ($_SESSION['user']['role'] ?? '') === 'admin') {
-        return $_SESSION['user'];
+    $user = current_user();
+    if (!is_array($user) || strtolower((string) ($user['role'] ?? '')) !== 'admin') {
+        return null;
     }
-    if (isset($_SESSION['admin']) && is_array($_SESSION['admin'])) {
-        return $_SESSION['admin'];
-    }
-    return null;
+    return [
+        'id' => $user['id'] ?? null,
+        'role' => 'admin',
+        'name' => $user['display_name'] ?? '',
+        'email' => $user['email'] ?? '',
+    ];
 }
 
 function require_asp_admin(): array
 {
-    if (function_exists('require_role')) {
-        require_role(['admin'], 'login.php');
-        $u = current_asp_admin();
-        if ($u) {
-            return $u;
-        }
-    }
-
+    require_role(['admin'], 'login.php');
     $admin = current_asp_admin();
     if (!$admin) {
         redirect('login.php');
@@ -232,9 +223,7 @@ function require_asp_admin(): array
 
     $lastSeen = (int) ($_SESSION['admin_last_seen'] ?? 0);
     if ($lastSeen > 0 && (time() - $lastSeen) > ASP_SESSION_IDLE_SECONDS) {
-        session_unset();
-        session_regenerate_id(true);
-        flash('info', 'Your admin session expired due to inactivity. Please log in again.');
+        logout_user();
         redirect('login.php');
     }
     $_SESSION['admin_last_seen'] = time();

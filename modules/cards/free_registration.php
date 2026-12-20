@@ -101,7 +101,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 </p>
                 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
                     <?php if (!empty($lastAwareness['pdf_path'])): ?>
-                        <a href="<?php echo e($basePath . ltrim((string) $lastAwareness['pdf_path'], '/')); ?>" class="btn btn-primary" download>
+                        <a href="<?php echo e('download_awareness.php?code=' . urlencode((string) $lastAwareness['survey_code']) . '&token=' . urlencode((string) ($lastAwareness['download_token'] ?? ''))); ?>" class="btn btn-primary" download>
                             <?= cards_label('Download Health Awareness Card (PDF)') ?>
                         </a>
                     <?php else: ?>

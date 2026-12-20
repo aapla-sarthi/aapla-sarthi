@@ -30,6 +30,13 @@ $cards = cards_query($db, "SELECT c.id, c.verification_token, c.card_type, c.car
     AND ((c.card_type IN ('health','gold') AND c.status='active' AND c.payment_date IS NOT NULL AND r.amount>0)
       OR (c.card_type='diagnostic' AND r.amount=0 AND c.status IN ('pending','inactive','active')
           AND c.activation_date<=NOW()))
+    AND NOT EXISTS (
+        SELECT 1 FROM payments pr
+        WHERE pr.registration_id = r.id
+          AND pr.gateway IN ('Razorpay', 'Razorpay-renewal')
+          AND pr.verification_status = 'verified'
+          AND pr.status = 'refunded'
+    )
     AND m.status IN ('approved','active') AND DATE(c.activation_date)<=CURDATE() AND c.expiry_date>=CURDATE()",
     [(int) filter_input(INPUT_GET, 'card_id', FILTER_VALIDATE_INT), $user])->fetchAll(PDO::FETCH_ASSOC);
 
