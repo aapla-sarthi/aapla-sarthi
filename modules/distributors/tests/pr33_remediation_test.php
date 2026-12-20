@@ -9,11 +9,26 @@
  */
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only.');
+}
+
+ob_start();
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+$_SERVER['REQUEST_METHOD'] = 'CLI';
+
 $dbName = (string) (getenv('DB_NAME') ?: '');
 if ($dbName === '' || !str_ends_with($dbName, '_test') || !preg_match('/^[A-Za-z0-9_]+$/', $dbName)) {
     fwrite(STDERR, "SAFETY ABORT: DB_NAME must be set to a disposable database ending with '_test'. Got: '{$dbName}'\n");
     exit(2);
 }
+
+// Keep in-process notification calls (F2b, F5, F7c) isolated from external SMTP; F4a/F4b/F4c test transports explicitly via subprocesses.
+putenv('AAPLA_MAIL_TRANSPORT=log');
+putenv('MAIL_MAILER=log');
+$_SERVER['AAPLA_MAIL_TRANSPORT'] = 'log';
+$_SERVER['MAIL_MAILER'] = 'log';
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
@@ -24,8 +39,40 @@ if ($actualDb !== $dbName) {
     exit(2);
 }
 
+// Bootstrap central schema + seed automatically if executed standalone against a fresh empty *_test DB.
+if (!$distSchema->hasTable('users') || !$distSchema->hasTable('commission_ledger')) {
+    $mainSchemaPath = DIST_PROJECT_ROOT . '/database/schema.sql';
+    $mainSeedPath   = DIST_PROJECT_ROOT . '/database/seed.sql';
+    if (!is_file($mainSchemaPath) || !is_file($mainSeedPath)) {
+        fwrite(STDERR, "Central database/schema.sql or database/seed.sql not found.\n");
+        exit(2);
+    }
+    $loadSql = static function (string $rawSql): array {
+        $withoutTriggers = preg_replace('/DELIMITER\s+\/\/.*?(?:DELIMITER\s*;|\z)/si', '', $rawSql) ?? $rawSql;
+        $withoutDbSelect = preg_replace('/^\s*(?:CREATE\s+DATABASE\b.*?;|USE\s+`?aapla_sarthi`?\s*;)/ims', '', $withoutTriggers) ?? $withoutTriggers;
+        $clean = preg_replace('/^\s*--.*$/m', '', $withoutDbSelect) ?? $withoutDbSelect;
+        return array_values(array_filter(array_map('trim', explode(';', $clean)), static fn (string $s): bool => $s !== ''));
+    };
+    foreach ($loadSql((string) file_get_contents($mainSchemaPath)) as $sql) {
+        $st = $pdo->query($sql);
+        if ($st instanceof PDOStatement) {
+            $st->fetchAll();
+            $st->closeCursor();
+        }
+    }
+    foreach ($loadSql((string) file_get_contents($mainSeedPath)) as $sql) {
+        $st = $pdo->query($sql);
+        if ($st instanceof PDOStatement) {
+            $st->fetchAll();
+            $st->closeCursor();
+        }
+    }
+    $distSchema = new SchemaAdapter($pdo);
+}
+
 $passed = 0;
 $failed = 0;
+$skipped = 0;
 $failures = [];
 $runId = bin2hex(random_bytes(4));
 
@@ -44,6 +91,104 @@ function t_assert(bool $cond, string $name, string $detail = ''): void
         $failures[] = $msg;
         echo "[FAIL] {$msg}\n";
     }
+}
+
+function t_skip(string $name, string $reason): void
+{
+    global $skipped;
+    $skipped++;
+    echo "[SKIP] {$name} -- {$reason}\n";
+}
+
+function t_is_create_db_denied(Throwable $e): bool
+{
+    $msg = strtolower($e->getMessage());
+    return str_contains($msg, '1044') || str_contains($msg, 'access denied for user') && str_contains($msg, 'to database');
+}
+
+/**
+ * Resolve effective DB connection details using shared config/db.php + active test DB name.
+ *
+ * @return array{host: string, port: int, username: string, password: string, database: string}
+ */
+function t_resolved_db_params(string $dbOverride): array
+{
+    $cfg = function_exists('db_config') ? db_config() : [];
+    $host = (string) ($cfg['host'] ?? getenv('DB_HOST') ?: '127.0.0.1');
+    $port = (int) ($cfg['port'] ?? getenv('DB_PORT') ?: 3306);
+    $user = (string) ($cfg['username'] ?? (getenv('DB_USERNAME') ?: getenv('DB_USER') ?: 'root'));
+    $pass = array_key_exists('password', $cfg)
+        ? (string) $cfg['password']
+        : (string) (getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : (getenv('DB_PASS') ?: ''));
+    return [
+        'host'     => $host !== '' ? $host : '127.0.0.1',
+        'port'     => $port > 0 ? $port : 3306,
+        'username' => $user !== '' ? $user : 'root',
+        'password' => $pass,
+        'database' => $dbOverride,
+    ];
+}
+
+/**
+ * Build a clean OS child environment inheriting host vars plus resolved DB credentials.
+ *
+ * @param array<string, string> $overrides
+ * @return array<string, string>
+ */
+function t_child_env(string $dbName, array $overrides = []): array
+{
+    $raw = getenv();
+    $env = is_array($raw) ? $raw : [];
+    $db = t_resolved_db_params($dbName);
+    $env['DB_HOST'] = $db['host'];
+    $env['DB_PORT'] = (string) $db['port'];
+    $env['DB_NAME'] = $db['database'];
+    $env['DB_USERNAME'] = $db['username'];
+    $env['DB_PASSWORD'] = $db['password'];
+    $env['DB_USER'] = $db['username'];
+    $env['DB_PASS'] = $db['password'];
+    foreach ($overrides as $k => $v) {
+        if ($v === null) {
+            unset($env[$k]);
+        } else {
+            $env[$k] = (string) $v;
+        }
+    }
+    return $env;
+}
+
+/**
+ * Execute an inline PHP script in a clean subprocess without a shell wrapper.
+ *
+ * @param list<string>          $args
+ * @param array<string, string> $env
+ * @return array{out: string, err: string}
+ */
+function t_run_php_snippet(string $runId, string $tag, string $code, array $args, array $env): array
+{
+    $script = sys_get_temp_dir() . "/aapla_{$tag}_{$runId}.php";
+    file_put_contents($script, $code);
+    $cmd = array_merge([PHP_BINARY, $script], $args);
+    $proc = proc_open(
+        $cmd,
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        $env,
+        ['bypass_shell' => true]
+    );
+    $out = '';
+    $err = '';
+    if (is_resource($proc)) {
+        fclose($pipes[0]);
+        $out = trim((string) stream_get_contents($pipes[1]));
+        $err = trim((string) stream_get_contents($pipes[2]));
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($proc);
+    }
+    @unlink($script);
+    return ['out' => $out, 'err' => $err];
 }
 
 /**
@@ -70,15 +215,16 @@ function t_create_temp_db(PDO $adminPdo, string $label, string $runId): array
     $adminPdo->exec("CREATE DATABASE `{$tmpName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     $createdTempDbs[] = $tmpName;
 
+    $db = t_resolved_db_params($tmpName);
     $tmpPdo = new PDO(
         sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-            (string) (getenv('DB_HOST') ?: '127.0.0.1'),
-            (int) (getenv('DB_PORT') ?: 3306),
+            $db['host'],
+            $db['port'],
             $tmpName
         ),
-        (string) (getenv('DB_USER') ?: 'root'),
-        (string) (getenv('DB_PASS') ?: ''),
+        $db['username'],
+        $db['password'],
         [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -267,59 +413,80 @@ try {
         $ledger = $cRow->fetch();
         $dupRes = dist_admin_record_commission_for_payment($pdo, $payId, $adminUid2, $distSchema, dist_config());
 
-        $vregTmp = t_create_temp_db($pdo, 'vreg', $runId);
+        $vRes = null;
+        $vLedger = null;
+        $vregSkipped = false;
         try {
-            $vPdo = $vregTmp['pdo'];
-            $vPdo->exec('CREATE TABLE distributors (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, distributor_code VARCHAR(30) NOT NULL, name VARCHAR(150) NOT NULL)');
-            $vPdo->exec("CREATE TABLE payments (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, registration_type VARCHAR(40) NOT NULL, vendor_id BIGINT UNSIGNED NULL, distributor_id BIGINT UNSIGNED NULL, amount DECIMAL(12,2) NOT NULL, commissionable_amount DECIMAL(12,2) NOT NULL, status VARCHAR(30) NOT NULL, verification_status VARCHAR(30) NOT NULL, refund_status VARCHAR(30) NOT NULL DEFAULT 'none', gateway VARCHAR(40) NULL, gateway_transaction_id VARCHAR(100) NULL, payment_date DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-            $vPdo->exec("CREATE TABLE commission_ledger (
-                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                recipient_type ENUM('distributor','vendor') NOT NULL,
-                distributor_id BIGINT UNSIGNED NULL,
-                vendor_id BIGINT UNSIGNED NULL,
-                source_type VARCHAR(40) NOT NULL,
-                source_payment_id BIGINT UNSIGNED NULL,
-                commission_rule_id BIGINT UNSIGNED NULL,
-                commission_key VARCHAR(120) NOT NULL UNIQUE,
-                commission_percent DECIMAL(5,2) NOT NULL,
-                commissionable_amount DECIMAL(12,2) NOT NULL,
-                commission_amount DECIMAL(12,2) NOT NULL,
-                status VARCHAR(30) NOT NULL,
-                payment_status VARCHAR(30) NOT NULL,
-                calculation_date DATETIME NOT NULL,
-                paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-                pending_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-                calculated_by BIGINT UNSIGNED NULL,
-                CONSTRAINT chk_commission_recipient CHECK (
-                    (recipient_type = 'distributor' AND distributor_id IS NOT NULL AND vendor_id IS NULL)
-                    OR (recipient_type = 'vendor' AND vendor_id IS NOT NULL AND distributor_id IS NULL)
-                )
-            )");
-            $vPdo->exec("INSERT INTO distributors (id, distributor_code, name) VALUES (1, 'DIS0001', 'VReg Dist')");
-            $vPdo->exec("INSERT INTO payments (id, registration_type, vendor_id, distributor_id, amount, commissionable_amount, status, verification_status, gateway, gateway_transaction_id, payment_date) VALUES (10, 'vendor_registration', 77, 1, 299.00, 299.00, 'successful', 'verified', 'mock', 'TXN_VREG', NOW())");
-            $vSchema = new SchemaAdapter($vPdo);
-            $vRes = dist_admin_record_commission_for_payment($vPdo, 10, 1, $vSchema, dist_config());
-            $vLedger = $vPdo->query('SELECT recipient_type, distributor_id, vendor_id, commission_percent, commission_amount FROM commission_ledger WHERE id = ' . (int) $vRes['ledger_id'])->fetch();
-        } finally {
-            t_drop_temp_db($pdo, $vregTmp['name']);
+            $vregTmp = t_create_temp_db($pdo, 'vreg', $runId);
+            try {
+                $vPdo = $vregTmp['pdo'];
+                $vPdo->exec('CREATE TABLE distributors (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, distributor_code VARCHAR(30) NOT NULL, name VARCHAR(150) NOT NULL)');
+                $vPdo->exec("CREATE TABLE payments (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, registration_type VARCHAR(40) NOT NULL, vendor_id BIGINT UNSIGNED NULL, distributor_id BIGINT UNSIGNED NULL, amount DECIMAL(12,2) NOT NULL, commissionable_amount DECIMAL(12,2) NOT NULL, status VARCHAR(30) NOT NULL, verification_status VARCHAR(30) NOT NULL, refund_status VARCHAR(30) NOT NULL DEFAULT 'none', gateway VARCHAR(40) NULL, gateway_transaction_id VARCHAR(100) NULL, payment_date DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+                $vPdo->exec("CREATE TABLE commission_ledger (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    recipient_type ENUM('distributor','vendor') NOT NULL,
+                    distributor_id BIGINT UNSIGNED NULL,
+                    vendor_id BIGINT UNSIGNED NULL,
+                    source_type VARCHAR(40) NOT NULL,
+                    source_payment_id BIGINT UNSIGNED NULL,
+                    commission_rule_id BIGINT UNSIGNED NULL,
+                    commission_key VARCHAR(120) NOT NULL UNIQUE,
+                    commission_percent DECIMAL(5,2) NOT NULL,
+                    commissionable_amount DECIMAL(12,2) NOT NULL,
+                    commission_amount DECIMAL(12,2) NOT NULL,
+                    status VARCHAR(30) NOT NULL,
+                    payment_status VARCHAR(30) NOT NULL,
+                    calculation_date DATETIME NOT NULL,
+                    paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                    pending_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                    calculated_by BIGINT UNSIGNED NULL,
+                    CONSTRAINT chk_commission_recipient CHECK (
+                        (recipient_type = 'distributor' AND distributor_id IS NOT NULL AND vendor_id IS NULL)
+                        OR (recipient_type = 'vendor' AND vendor_id IS NOT NULL AND distributor_id IS NULL)
+                    )
+                )");
+                $vPdo->exec("INSERT INTO distributors (id, distributor_code, name) VALUES (1, 'DIS0001', 'VReg Dist')");
+                $vPdo->exec("INSERT INTO payments (id, registration_type, vendor_id, distributor_id, amount, commissionable_amount, status, verification_status, gateway, gateway_transaction_id, payment_date) VALUES (10, 'vendor_registration', 77, 1, 299.00, 299.00, 'successful', 'verified', 'mock', 'TXN_VREG', NOW())");
+                $vSchema = new SchemaAdapter($vPdo);
+                $vRes = dist_admin_record_commission_for_payment($vPdo, 10, 1, $vSchema, dist_config());
+                $vLedger = $vPdo->query('SELECT recipient_type, distributor_id, vendor_id, commission_percent, commission_amount FROM commission_ledger WHERE id = ' . (int) $vRes['ledger_id'])->fetch();
+            } finally {
+                t_drop_temp_db($pdo, $vregTmp['name']);
+            }
+        } catch (Throwable $tmpErr) {
+            if (!t_is_create_db_denied($tmpErr)) {
+                throw $tmpErr;
+            }
+            $vregSkipped = true;
         }
 
-        t_assert(
-            $cRes['created'] === true
-                && $ledger
-                && $ledger['recipient_type'] === 'distributor'
-                && (int) $ledger['distributor_id'] === $distId
-                && $ledger['vendor_id'] === null
-                && (string) $ledger['commission_percent'] === '10.00'
-                && (string) $ledger['commission_amount'] === '29.90'
-                && $dupRes['created'] === false
-                && $vRes['created'] === true
-                && $vLedger
-                && $vLedger['vendor_id'] === null
-                && (string) $vLedger['commission_amount'] === '29.90',
-            'F3: distributor commission (direct member + vendor_registration) inserts vendor_id=NULL with 10% (29.90) and prevents duplicates',
-            json_encode(['cRes' => $cRes, 'vRes' => $vRes, 'vLedger' => $vLedger])
-        );
+        $centralF3Ok = $cRes['created'] === true
+            && $ledger
+            && $ledger['recipient_type'] === 'distributor'
+            && (int) $ledger['distributor_id'] === $distId
+            && $ledger['vendor_id'] === null
+            && (string) $ledger['commission_percent'] === '10.00'
+            && (string) $ledger['commission_amount'] === '29.90'
+            && $dupRes['created'] === false;
+
+        if ($vregSkipped) {
+            t_assert(
+                $centralF3Ok,
+                'F3: distributor commission (central chk_commission_recipient) inserts vendor_id=NULL with 10% (29.90) and prevents duplicates',
+                json_encode(['cRes' => $cRes, 'ledger' => $ledger])
+            );
+            t_skip('F3b: vendor_registration isolated temp-DB CHECK test', 'MySQL user lacks CREATE DATABASE privilege');
+        } else {
+            t_assert(
+                $centralF3Ok
+                    && ($vRes['created'] ?? false) === true
+                    && $vLedger
+                    && $vLedger['vendor_id'] === null
+                    && (string) $vLedger['commission_amount'] === '29.90',
+                'F3: distributor commission (direct member + vendor_registration) inserts vendor_id=NULL with 10% (29.90) and prevents duplicates',
+                json_encode(['cRes' => $cRes, 'vRes' => $vRes, 'vLedger' => $vLedger])
+            );
+        }
     } catch (Throwable $e) {
         t_assert(false, 'F3: distributor commission constraint/recording failed', $e->getMessage());
     }
@@ -328,23 +495,46 @@ try {
     // Finding 4: Deterministic SMTP auto-selection vs dev-log fallback
     // ------------------------------------------------------------------
     try {
-        $transportDefault = strtolower((string) (dist_config()['mail']['transport'] ?? ''));
+        $bootstrapPath = dirname(__DIR__) . '/includes/bootstrap.php';
+
+        // F4a: Check default mail.transport in an isolated child PHP process without forced AAPLA_MAIL_TRANSPORT/MAIL_MAILER.
+        $f4aRes = t_run_php_snippet(
+            $runId,
+            'f4a',
+            "<?php\ndeclare(strict_types=1);\n\$_SERVER['REQUEST_METHOD'] = 'CLI';\nrequire_once " . var_export($bootstrapPath, true) . ";\necho strtolower((string) (dist_config()['mail']['transport'] ?? ''));\n",
+            [],
+            t_child_env($actualDb, ['AAPLA_MAIL_TRANSPORT' => null, 'MAIL_MAILER' => null])
+        );
+        $transportDefault = $f4aRes['out'];
+        $f4aErr = $f4aRes['err'];
+        $bootstrapSrcMail = (string) file_get_contents($bootstrapPath);
+        $bootstrapDefaultAuto = str_contains($bootstrapSrcMail, "env_value('MAIL_MAILER', 'auto')")
+            && !str_contains($bootstrapSrcMail, "env_value('MAIL_MAILER', 'log')");
         t_assert(
-            $transportDefault === 'auto',
+            $transportDefault === 'auto' && $bootstrapDefaultAuto,
             'F4a: default mail.transport is auto (allows SMTP when configured)',
-            "transport='{$transportDefault}'"
+            "transport='{$transportDefault}', bootstrapAuto=" . var_export($bootstrapDefaultAuto, true) . ($f4aErr !== '' ? " err={$f4aErr}" : '')
         );
 
-        // F4b: Dev-log fallback must return false and never record status='sent'.
+        // F4b: Dev-log fallback isolated cleanly from live SMTP config must return false and record status='pending'.
         $testTo = "mailcheck_{$sfx}@example.test";
-        $sentLog = dist_send_notification($testTo, 'PR33 DevLog Check', 'Hello', $pdo, $distSchema, 'pr33_devlog', null);
+        $f4bRes = t_run_php_snippet(
+            $runId,
+            'f4b',
+            "<?php\ndeclare(strict_types=1);\n\$_SERVER['REQUEST_METHOD'] = 'CLI';\nrequire_once " . var_export($bootstrapPath, true) . ";\n\$ok = dist_send_notification(\$argv[1], 'PR33 DevLog Check', 'Hello', \$pdo, \$distSchema, 'pr33_devlog', null);\necho json_encode(['ok' => \$ok]);\n",
+            [$testTo],
+            t_child_env($actualDb, ['AAPLA_MAIL_TRANSPORT' => 'log', 'MAIL_MAILER' => 'log'])
+        );
+        $f4bOut = $f4bRes['out'];
+        $f4bJson = json_decode($f4bOut, true);
+        $sentLog = $f4bJson['ok'] ?? null;
         $logStmt = $pdo->prepare('SELECT status, sent_at, error_message FROM email_logs WHERE recipient_email = ? ORDER BY id DESC LIMIT 1');
         $logStmt->execute([$testTo]);
         $logRow = $logStmt->fetch();
         t_assert(
             $sentLog === false && $logRow && $logRow['status'] === 'pending' && $logRow['sent_at'] === null,
             'F4b: dev-log fallback returns false and logs email_logs.status=pending (sent_at=NULL)',
-            json_encode(['sent' => $sentLog, 'logRow' => $logRow])
+            json_encode(['sent' => $sentLog, 'out' => $f4bOut, 'logRow' => $logRow])
         );
 
         // F4c: Local fake SMTP server on 127.0.0.1 ephemeral port (zero external network).
@@ -415,7 +605,10 @@ PHP
         $srvProc = null;
         try {
             $srvDesc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-            $srvProc = proc_open([PHP_BINARY, $fakeSmtpScript, $fakeSmtpPortFile, $fakeSmtpCaptFile], $srvDesc, $srvPipes);
+            $srvProc = proc_open([PHP_BINARY, $fakeSmtpScript, $fakeSmtpPortFile, $fakeSmtpCaptFile], $srvDesc, $srvPipes, null, t_child_env($actualDb), ['bypass_shell' => true]);
+            if (is_resource($srvProc) && isset($srvPipes[0]) && is_resource($srvPipes[0])) {
+                fclose($srvPipes[0]);
+            }
             $smtpPort = 0;
             for ($i = 0; $i < 40; $i++) {
                 if (is_file($fakeSmtpPortFile) && (int) file_get_contents($fakeSmtpPortFile) > 0) {
@@ -448,16 +641,12 @@ require_once ' . var_export($mailerPath, true) . ';
 $ok = dist_send_notification($argv[2], "PR33 FakeSMTP Subject", "Deterministic SMTP body", $pdo, $distSchema, "pr33_smtp", null);
 echo json_encode(["ok" => $ok]);
 ');
-            $env = array_merge(getenv() ?: [], [
-                'DB_HOST'              => (string) (getenv('DB_HOST') ?: '127.0.0.1'),
-                'DB_PORT'              => (string) (getenv('DB_PORT') ?: '3306'),
-                'DB_NAME'              => $actualDb,
-                'DB_USER'              => (string) (getenv('DB_USER') ?: 'root'),
-                'DB_PASS'              => (string) (getenv('DB_PASS') ?: ''),
+            $env = t_child_env($actualDb, [
                 'AAPLA_MAIL_TRANSPORT' => 'auto',
+                'MAIL_MAILER'          => 'auto',
             ]);
             $cliDesc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-            $cliProc = proc_open([PHP_BINARY, $clientScript, (string) $smtpPort, $smtpTo], $cliDesc, $cliPipes, null, $env);
+            $cliProc = proc_open([PHP_BINARY, $clientScript, (string) $smtpPort, $smtpTo], $cliDesc, $cliPipes, null, $env, ['bypass_shell' => true]);
             $cliOut = (string) stream_get_contents($cliPipes[1]);
             $cliErr = (string) stream_get_contents($cliPipes[2]);
             fclose($cliPipes[0]);
@@ -537,21 +726,30 @@ echo json_encode(["ok" => $ok]);
     // Finding 6: hasTable('commission_ledger') guard
     // ------------------------------------------------------------------
     try {
-        $noclTmp = t_create_temp_db($pdo, 'nocl', $runId);
+        $noclSkipped = false;
         try {
-            $noclPdo = $noclTmp['pdo'];
-            $noclPdo->exec('CREATE TABLE distributors (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, distributor_code VARCHAR(30) NOT NULL, name VARCHAR(150) NOT NULL)');
-            $noclPdo->exec('CREATE TABLE payments (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, distributor_id BIGINT UNSIGNED NULL, amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, status VARCHAR(20) NOT NULL DEFAULT "successful", verification_status VARCHAR(20) NOT NULL DEFAULT "verified", gateway_transaction_id VARCHAR(100) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)');
-            $noLedgerSchema = new SchemaAdapter($noclPdo);
-            $pendingRows = dist_fetch_pending_distributor_payments($noclPdo, $noLedgerSchema, 10);
-        } finally {
-            t_drop_temp_db($pdo, $noclTmp['name']);
+            $noclTmp = t_create_temp_db($pdo, 'nocl', $runId);
+            try {
+                $noclPdo = $noclTmp['pdo'];
+                $noclPdo->exec('CREATE TABLE distributors (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, distributor_code VARCHAR(30) NOT NULL, name VARCHAR(150) NOT NULL)');
+                $noclPdo->exec('CREATE TABLE payments (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, distributor_id BIGINT UNSIGNED NULL, amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, status VARCHAR(20) NOT NULL DEFAULT "successful", verification_status VARCHAR(20) NOT NULL DEFAULT "verified", gateway_transaction_id VARCHAR(100) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+                $noLedgerSchema = new SchemaAdapter($noclPdo);
+                $pendingRows = dist_fetch_pending_distributor_payments($noclPdo, $noLedgerSchema, 10);
+            } finally {
+                t_drop_temp_db($pdo, $noclTmp['name']);
+            }
+            t_assert(
+                $pendingRows === [],
+                'F6: dist_fetch_pending_distributor_payments returns [] when commission_ledger table is absent',
+                'Returned non-empty result'
+            );
+        } catch (Throwable $tmpErr) {
+            if (!t_is_create_db_denied($tmpErr)) {
+                throw $tmpErr;
+            }
+            $noclSkipped = true;
+            t_skip('F6: dist_fetch_pending_distributor_payments without commission_ledger', 'MySQL user lacks CREATE DATABASE privilege');
         }
-        t_assert(
-            $pendingRows === [],
-            'F6: dist_fetch_pending_distributor_payments returns [] when commission_ledger table is absent',
-            'Returned non-empty result'
-        );
     } catch (Throwable $e) {
         t_assert(false, 'F6: threw when commission_ledger missing', $e->getMessage());
     }
@@ -574,7 +772,16 @@ echo json_encode(["ok" => $ok]);
         );
 
         // F7c: Alternate full_name-only schema with email_logs + notifications tables -> payout + email + in-app notification.
-        $altTmp = t_create_temp_db($pdo, 'altname', $runId);
+        try {
+            $altTmp = t_create_temp_db($pdo, 'altname', $runId);
+        } catch (Throwable $tmpErr) {
+            if (!t_is_create_db_denied($tmpErr)) {
+                throw $tmpErr;
+            }
+            $altTmp = null;
+            t_skip('F7c/F7d: alternate full_name isolated schema checks', 'MySQL user lacks CREATE DATABASE privilege');
+        }
+        if ($altTmp !== null) {
         try {
             $aPdo = $altTmp['pdo'];
             $aPdo->exec("CREATE TABLE distributors (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NULL, distributor_code VARCHAR(30) NOT NULL, full_name VARCHAR(150) NOT NULL, contact_number VARCHAR(20) NOT NULL, email VARCHAR(190) NULL, status VARCHAR(30) NOT NULL DEFAULT 'approved')");
@@ -628,6 +835,7 @@ echo json_encode(["ok" => $ok]);
         } finally {
             t_drop_temp_db($pdo, $altTmp['name']);
         }
+        }
     } catch (Throwable $e) {
         t_assert(false, 'F7: exception', $e->getMessage());
     }
@@ -642,7 +850,9 @@ echo json_encode(["ok" => $ok]);
     }
 }
 
-echo "\n=== Summary: {$passed} passed, {$failed} failed ===\n";
+ob_end_flush();
+$skipNote = $skipped > 0 ? ", {$skipped} skipped" : '';
+echo "\n=== Summary: {$passed} passed, {$failed} failed{$skipNote} ===\n";
 if ($failed > 0) {
     exit(1);
 }

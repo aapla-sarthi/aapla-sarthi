@@ -75,7 +75,7 @@ function dist_config(): array
             'admin_email' => (string) (env_value('AAPLA_ADMIN_EMAIL') ?: env_value('MAIL_ADMIN_ADDRESS', 'aaplasarthi@gmail.com')),
             'from_email'  => (string) env_value('MAIL_FROM_ADDRESS', 'no-reply@aaplasarthi.in'),
             'from_name'   => 'Aapla Sarthi Distributor Portal',
-            'transport'   => (string) env_value('AAPLA_MAIL_TRANSPORT', env_value('MAIL_MAILER', 'log')),
+            'transport'   => (string) env_value('AAPLA_MAIL_TRANSPORT', env_value('MAIL_MAILER', 'auto')),
         ],
     ];
 
@@ -233,7 +233,7 @@ if (!function_exists('e')) {
     }
 }
 
-function dist_redirect(string $to): never
+function dist_redirect(string $to): void
 {
     header('Location: ' . $to, true, 303);
     exit;

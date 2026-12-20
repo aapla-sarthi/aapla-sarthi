@@ -27,6 +27,10 @@ if (PHP_SAPI !== 'cli') {
 ob_start();
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 $_SERVER['REQUEST_METHOD'] = 'CLI';
+putenv('AAPLA_MAIL_TRANSPORT=log');
+putenv('MAIL_MAILER=log');
+$_SERVER['AAPLA_MAIL_TRANSPORT'] = 'log';
+$_SERVER['MAIL_MAILER'] = 'log';
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
 $activeDb = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
@@ -68,7 +72,7 @@ function http_call(
     if (!$sock) {
         throw new RuntimeException("HTTP connect failed ({$errno}): {$errstr}");
     }
-    stream_set_timeout($sock, 5);
+    stream_set_timeout($sock, 10);
 
     $bodyPayload = $method === 'POST' ? http_build_query($postFields) : '';
     $req  = "{$method} {$path} HTTP/1.1\r\n";
@@ -89,8 +93,9 @@ function http_call(
 
     fwrite($sock, $req);
     $raw = stream_get_contents($sock);
+    $meta = stream_get_meta_data($sock);
     fclose($sock);
-    if ($raw === false) {
+    if ($raw === false || !empty($meta['timed_out'])) {
         throw new RuntimeException("Failed reading HTTP response for {$method} {$path}");
     }
 
@@ -161,6 +166,86 @@ function find_free_port(string $host = '127.0.0.1'): int
     return (int) end($parts);
 }
 
+/**
+ * Start a built-in PHP HTTP server directly (bypassing shell wrappers so Windows/Linux terminate cleanly).
+ *
+ * @param array<string, string> $env
+ * @return array{proc: resource, port: int, errFile: string}
+ */
+function sec_start_php_server(string $sessDir, array $env, string $logPrefix = 'server'): array
+{
+    $port = find_free_port();
+    $cmd = [
+        PHP_BINARY,
+        '-d',
+        'session.save_path=' . $sessDir,
+        '-S',
+        "127.0.0.1:{$port}",
+        '-t',
+        DIST_PROJECT_ROOT,
+    ];
+    $logFile = $sessDir . '/' . $logPrefix . '.log';
+    $errFile = $sessDir . '/' . $logPrefix . '.err';
+    $spec = [
+        0 => ['pipe', 'r'],
+        1 => ['file', $logFile, 'a'],
+        2 => ['file', $errFile, 'a'],
+    ];
+    $proc = proc_open($cmd, $spec, $pipes, DIST_PROJECT_ROOT, $env, ['bypass_shell' => true]);
+    if (!is_resource($proc)) {
+        throw new RuntimeException("Failed to start local PHP test server ({$logPrefix}).");
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) {
+        fclose($pipes[0]);
+    }
+
+    $ready = false;
+    for ($i = 0; $i < 60; $i++) {
+        $st = proc_get_status($proc);
+        if (!$st['running']) {
+            break;
+        }
+        $s = @stream_socket_client("tcp://127.0.0.1:{$port}", $en, $es, 0.2);
+        if ($s) {
+            fclose($s);
+            $ready = true;
+            break;
+        }
+        usleep(50000);
+    }
+
+    if (!$ready) {
+        $errOut = is_file($errFile) ? trim((string) file_get_contents($errFile)) : '';
+        proc_terminate($proc);
+        proc_close($proc);
+        throw new RuntimeException("Local PHP server ({$logPrefix}) did not become ready on port {$port}" . ($errOut !== '' ? ": {$errOut}" : '.'));
+    }
+
+    return ['proc' => $proc, 'port' => $port, 'errFile' => $errFile];
+}
+
+/**
+ * Stop a built-in PHP HTTP server without hanging on process cleanup.
+ *
+ * @param array{proc: resource, port: int, errFile: string} $server
+ */
+function sec_stop_php_server(array $server): void
+{
+    $proc = $server['proc'] ?? null;
+    if (!is_resource($proc)) {
+        return;
+    }
+    proc_terminate($proc);
+    for ($i = 0; $i < 20; $i++) {
+        $st = proc_get_status($proc);
+        if (!$st['running']) {
+            break;
+        }
+        usleep(25000);
+    }
+    proc_close($proc);
+}
+
 // Re-initialize schema cleanly inside *_test using main_schema_compat_test schema loader approach.
 $mainSchemaPath = DIST_PROJECT_ROOT . '/database/schema.sql';
 $mainSeedPath   = DIST_PROJECT_ROOT . '/database/seed.sql';
@@ -183,12 +268,23 @@ foreach ($loadSqlStatements((string) file_get_contents($mainSchemaPath)) as $sql
         $st->closeCursor();
     }
 }
-foreach ($loadSqlStatements((string) file_get_contents($mainSeedPath)) as $sql) {
-    $st = $pdo->query($sql);
-    if ($st instanceof PDOStatement) {
-        $st->fetchAll();
-        $st->closeCursor();
+$pdo->beginTransaction();
+try {
+    foreach ($loadSqlStatements((string) file_get_contents($mainSeedPath)) as $sql) {
+        $st = $pdo->query($sql);
+        if ($st instanceof PDOStatement) {
+            $st->fetchAll();
+            $st->closeCursor();
+        }
     }
+    if ($pdo->inTransaction()) {
+        $pdo->commit();
+    }
+} catch (Throwable $seedErr) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    throw $seedErr;
 }
 
 $distSchema = new SchemaAdapter($pdo);
@@ -230,45 +326,32 @@ $pdo->prepare(
 
 $sessDir = sys_get_temp_dir() . '/aapla_sec_sess_' . bin2hex(random_bytes(4));
 mkdir($sessDir, 0700, true);
-$port = find_free_port();
 
-$cmd = sprintf(
-    'php -d session.save_path=%s -S 127.0.0.1:%d -t %s',
-    escapeshellarg($sessDir),
-    $port,
-    escapeshellarg(DIST_PROJECT_ROOT)
-);
-$env = $_ENV;
-foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS', 'DB_USERNAME', 'DB_PASSWORD'] as $k) {
-    $v = getenv($k);
-    if ($v !== false) {
-        $env[$k] = $v;
-    }
+$rawEnv = getenv();
+$env = is_array($rawEnv) ? $rawEnv : [];
+$resolvedDb = function_exists('db_config') ? db_config() : [];
+if (!empty($resolvedDb['host'])) {
+    $env['DB_HOST'] = (string) $resolvedDb['host'];
 }
-$env['DB_USERNAME'] = $env['DB_USERNAME'] ?? ($env['DB_USER'] ?? 'aapla_dev');
-$env['DB_PASSWORD'] = $env['DB_PASSWORD'] ?? ($env['DB_PASS'] ?? 'local_dev_only');
+if (!empty($resolvedDb['port'])) {
+    $env['DB_PORT'] = (string) $resolvedDb['port'];
+}
+$env['DB_NAME'] = $activeDb;
+if (isset($resolvedDb['username']) && $resolvedDb['username'] !== '') {
+    $env['DB_USERNAME'] = (string) $resolvedDb['username'];
+    $env['DB_USER']     = (string) $resolvedDb['username'];
+}
+if (array_key_exists('password', $resolvedDb)) {
+    $env['DB_PASSWORD'] = (string) $resolvedDb['password'];
+    $env['DB_PASS']     = (string) $resolvedDb['password'];
+}
+$env['AAPLA_MAIL_TRANSPORT'] = 'log';
+$env['MAIL_MAILER']          = 'log';
 
-$proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $sessDir . '/server.log', 'a'], 2 => ['file', $sessDir . '/server.err', 'a']], $pipes, DIST_PROJECT_ROOT, $env);
-if (!is_resource($proc)) {
-    fwrite(STDERR, "Failed to start local PHP test server.\n");
-    exit(2);
-}
+$mainServer = sec_start_php_server($sessDir, $env, 'server');
+$port = $mainServer['port'];
 
 try {
-    // Wait briefly until server socket listens.
-    $ready = false;
-    for ($i = 0; $i < 30; $i++) {
-        $s = @stream_socket_client("tcp://127.0.0.1:{$port}", $en, $es, 0.2);
-        if ($s) {
-            fclose($s);
-            $ready = true;
-            break;
-        }
-        usleep(100000);
-    }
-    if (!$ready) {
-        throw new RuntimeException('Local PHP server did not become ready in time.');
-    }
 
     // 1. Session cookie names: both distributor and admin login pages use central aapla_sarthi_session
     $distLoginPage  = http_call('127.0.0.1', $port, 'GET', '/modules/distributors/login.php');
@@ -512,44 +595,23 @@ try {
     $prodFallbackOk = str_contains($bootstrapSrc, "env_value('APP_ENV', 'production')")
         && !str_contains($bootstrapSrc, "env_value('APP_ENV', 'development')")
         && (!is_file($distModuleDir . '/config.local.php') && (getenv('APP_ENV') === false || getenv('APP_ENV') === '') ? !dist_is_dev() : true);
-    $prodPort = find_free_port();
     $prodEnv  = $env;
     $prodEnv['APP_ENV'] = 'production';
-    $prodCmd = sprintf(
-        'php -d session.save_path=%s -S 127.0.0.1:%d -t %s',
-        escapeshellarg($sessDir),
-        $prodPort,
-        escapeshellarg(DIST_PROJECT_ROOT)
-    );
-    $prodProc = proc_open($prodCmd, [0 => ['pipe', 'r'], 1 => ['file', $sessDir . '/prod_server.log', 'a'], 2 => ['file', $sessDir . '/prod_server.err', 'a']], $prodPipes, DIST_PROJECT_ROOT, $prodEnv);
+    $prodServer = sec_start_php_server($sessDir, $prodEnv, 'prod_server');
+    $prodPort = $prodServer['port'];
     $prodLinkHidden = false;
-    if (is_resource($prodProc)) {
-        try {
-            $prodReady = false;
-            for ($i = 0; $i < 30; $i++) {
-                $s = @stream_socket_client("tcp://127.0.0.1:{$prodPort}", $en, $es, 0.2);
-                if ($s) {
-                    fclose($s);
-                    $prodReady = true;
-                    break;
-                }
-                usleep(100000);
-            }
-            if ($prodReady) {
-                $fpGet = http_call('127.0.0.1', $prodPort, 'GET', '/modules/distributors/forgot_password.php');
-                $fpPost = http_call('127.0.0.1', $prodPort, 'POST', '/modules/distributors/forgot_password.php', $fpGet['cookies'], [
-                    'csrf_token' => extract_csrf($fpGet['body']),
-                    'email'      => 'secdist@example.com',
-                ]);
-                $prodLinkHidden = $fpPost['status'] === 200
-                    && str_contains($fpPost['body'], 'If an approved Distributor account matches that email')
-                    && !str_contains($fpPost['body'], 'Development mode helper')
-                    && !str_contains($fpPost['body'], 'activate.php?token=');
-            }
-        } finally {
-            proc_terminate($prodProc);
-            proc_close($prodProc);
-        }
+    try {
+        $fpGet = http_call('127.0.0.1', $prodPort, 'GET', '/modules/distributors/forgot_password.php');
+        $fpPost = http_call('127.0.0.1', $prodPort, 'POST', '/modules/distributors/forgot_password.php', $fpGet['cookies'], [
+            'csrf_token' => extract_csrf($fpGet['body']),
+            'email'      => 'secdist@example.com',
+        ]);
+        $prodLinkHidden = $fpPost['status'] === 200
+            && str_contains($fpPost['body'], 'If an approved Distributor account matches that email')
+            && !str_contains($fpPost['body'], 'Development mode helper')
+            && !str_contains($fpPost['body'], 'activate.php?token=');
+    } finally {
+        sec_stop_php_server($prodServer);
     }
     sec_assert(
         $prodFallbackOk && $prodLinkHidden,
@@ -619,8 +681,7 @@ try {
     );
 } finally {
     $pdo->prepare("UPDATE roles SET is_active = 1 WHERE name IN ('admin', 'distributor')")->execute();
-    proc_terminate($proc);
-    proc_close($proc);
+    sec_stop_php_server($mainServer);
     if (is_dir($sessDir)) {
         foreach (glob($sessDir . '/*') ?: [] as $f) {
             @unlink($f);
