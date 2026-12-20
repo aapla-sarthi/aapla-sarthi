@@ -7,7 +7,8 @@
 
 declare(strict_types=1);
 
-require_once PROJECT_ROOT . '/config/mail.php';
+$cardsMailerRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 3);
+require_once $cardsMailerRoot . '/config/mail.php';
 
 if (!function_exists('cards_smtp_read_response')) {
     function cards_smtp_read_response($socket): string
@@ -41,7 +42,8 @@ if (!function_exists('cards_smtp_command')) {
 
 if (!function_exists('cards_send_smtp_email_with_pdf')) {
     /**
-     * Send an email (with optional PDF attachment) using SMTP settings from config/mail.php.
+     * Send an email (with optional PDF attachment) using central send_logged_email() + config/mail.php
+     * and record the outcome in email_logs.
      */
     function cards_send_smtp_email_with_pdf(
         string $toEmail,
@@ -49,9 +51,40 @@ if (!function_exists('cards_send_smtp_email_with_pdf')) {
         string $subject,
         string $bodyText,
         ?string $pdfAbsolutePath = null,
-        string $attachmentName = 'Aapla-Sarthi-Card.pdf'
+        string $attachmentName = 'Aapla-Sarthi-Card.pdf',
+        string $emailType = 'card_notification',
+        ?int $userId = null
     ): bool {
         $toEmail = trim($toEmail);
+        $cardsRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 3);
+        $notifLib = $cardsRoot . '/modules/notifications/includes/notifications_lib.php';
+        if (is_file($notifLib)) {
+            require_once $notifLib;
+            if (function_exists('send_logged_email') && function_exists('get_db_connection')) {
+                try {
+                    $attachments = [];
+                    if ($pdfAbsolutePath !== null && is_file($pdfAbsolutePath) && is_readable($pdfAbsolutePath)) {
+                        $safeAttach = preg_replace('/[^A-Za-z0-9._-]/', '_', $attachmentName) ?: 'card.pdf';
+                        $attachments[] = ['path' => $pdfAbsolutePath, 'name' => $safeAttach];
+                    }
+                    return send_logged_email(
+                        get_db_connection(),
+                        $toEmail,
+                        $toName,
+                        $subject,
+                        $bodyText,
+                        $emailType,
+                        $userId,
+                        null,
+                        $attachments
+                    );
+                } catch (Throwable $e) {
+                    error_log('[Cards Mailer] Central send_logged_email error: ' . $e->getMessage());
+                    return false;
+                }
+            }
+        }
+
         if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
             return false;
         }
@@ -163,5 +196,50 @@ if (!function_exists('cards_send_smtp_email_with_pdf')) {
         fclose($socket);
 
         return $sent;
+    }
+}
+
+if (!function_exists('cards_send_paid_membership_email')) {
+    /**
+     * Send the Aapla Suvidha Digital Membership confirmation email with the
+     * two-sided PDF card attachment, selected package name, 365-day validity,
+     * and "NOT AN INSURANCE CARD" notice.
+     */
+    function cards_send_paid_membership_email(array $card, ?string $pdfAbsolutePath = null, ?PDO $pdo = null): bool
+    {
+        $recipientEmail = trim((string) ($card['email'] ?? ''));
+        if ($recipientEmail === '') {
+            return false;
+        }
+
+        require_once __DIR__ . '/plans.php';
+        require_once __DIR__ . '/card_pdf_helper.php';
+
+        $plan        = cards_resolve_card_plan_details($card, $pdo);
+        $packageName = (string) ($plan['name'] ?? 'Aapla Suvidha Membership');
+        $fullName    = trim((string) ($card['full_name'] ?? 'Member'));
+        $cardNumber  = trim((string) ($card['card_number'] ?? ''));
+        $expiryDate  = !empty($card['expiry_date']) ? paid_date((string) $card['expiry_date']) : '365 days from activation';
+
+        $subject = 'Your Aapla Suvidha Digital Membership Card - ' . $packageName;
+        $body    = "Hello {$fullName},\n\n"
+            . "Welcome to Aapla Suvidha Digital Membership!\n\n"
+            . "Selected Package: {$packageName}\n"
+            . "Membership ID: {$cardNumber}\n"
+            . "Validity: 365 Days (Valid Till: {$expiryDate})\n\n"
+            . "How to Use: Show your digital card (Front & Back PDF attached) with Membership ID and photo at participating partner businesses for unlimited discount opportunities. No wallet balance or recharge is required.\n\n"
+            . "IMPORTANT: THIS IS NOT AN INSURANCE CARD.\n\n"
+            . "Warm regards,\nAapla Sarthi Team";
+
+        $attachName = ($cardNumber !== '' ? $cardNumber : 'Aapla-Suvidha-Card') . '.pdf';
+
+        return cards_send_smtp_email_with_pdf(
+            $recipientEmail,
+            $fullName,
+            $subject,
+            $body,
+            $pdfAbsolutePath,
+            $attachName
+        );
     }
 }

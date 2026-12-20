@@ -42,8 +42,10 @@ function dist_render_ads(PDO $pdo, SchemaAdapter $schema, string $locationCode):
     if (!$ads) {
         return;
     }
+    $intervalMs = max(2, (int) ($ads[0]['sliding_interval_seconds'] ?? 5)) * 1000;
+    $hasCentralClickTracker = is_file(DIST_PROJECT_ROOT . '/includes/ad_click.php');
     ?>
-    <section class="dist-ad-strip" aria-label="Featured promotions" data-ad-slider>
+    <section class="dist-ad-strip" aria-label="Featured promotions" data-ad-slider data-ad-interval="<?= $intervalMs ?>">
       <div class="dist-ad-head">
         <span class="dist-ad-pill">Sponsored / Announcements</span>
         <?php if (count($ads) > 1): ?>
@@ -57,7 +59,10 @@ function dist_render_ads(PDO $pdo, SchemaAdapter $schema, string $locationCode):
         <?php foreach ($ads as $idx => $ad): ?>
           <?php
             $url = trim((string) ($ad['destination_url'] ?? ''));
-            $safeUrl = ($url !== '' && (str_starts_with($url, 'https://') || str_starts_with($url, 'http://') || str_starts_with($url, '/'))) ? $url : '';
+            $safeUrl = ($url !== '' && (str_starts_with($url, 'https://') || str_starts_with($url, 'http://') || (str_starts_with($url, '/') && !str_starts_with($url, '//')))) ? $url : '';
+            $ctaHref = $safeUrl !== ''
+                ? ($hasCentralClickTracker ? '../../includes/ad_click.php?id=' . (int) $ad['id'] : $safeUrl)
+                : '';
           ?>
           <article class="dist-ad-card<?= $idx === 0 ? ' is-active' : '' ?>" data-ad-slide>
             <?php if (!empty($ad['image_path'])): ?>
@@ -69,8 +74,8 @@ function dist_render_ads(PDO $pdo, SchemaAdapter $schema, string $locationCode):
                 <p><?= e($ad['description']) ?></p>
               <?php endif; ?>
             </div>
-            <?php if ($safeUrl !== ''): ?>
-              <a class="btn btn-primary btn-sm" href="<?= e($safeUrl) ?>" target="_blank" rel="noopener noreferrer">View</a>
+            <?php if ($ctaHref !== ''): ?>
+              <a class="btn btn-primary btn-sm" href="<?= e($ctaHref) ?>" target="_blank" rel="noopener noreferrer">View</a>
             <?php endif; ?>
           </article>
         <?php endforeach; ?>
@@ -105,6 +110,8 @@ function dist_render_section_ads(string $active, ?PDO $pdo, ?SchemaAdapter $sche
     }
     if ($active === 'register') {
         dist_render_ads($pdo, $schema, 'distributor_registration');
+    } elseif ($active === 'vendor_register') {
+        dist_render_ads($pdo, $schema, 'vendor_registration');
     } elseif ($active === 'dashboard') {
         dist_render_ads($pdo, $schema, 'distributor_dashboard');
     }
@@ -189,6 +196,25 @@ function dist_render_public_bottom(): void
 
 function dist_render_admin_top(string $pageTitle, string $active = 'approvals', array $admin = []): void
 {
+    // Same header, footer and admin menu as the rest of the admin panel (Team G admin layout).
+    $adminLayout = DIST_PROJECT_ROOT . '/modules/admin/includes/layout_lib.php';
+    if (is_file($adminLayout) && is_file(DIST_PROJECT_ROOT . '/includes/header.php')) {
+        require_once $adminLayout;
+        if (!defined('PROJECT_ROOT')) {
+            define('PROJECT_ROOT', DIST_PROJECT_ROOT);
+        }
+        shared_header($pageTitle . ' · Aapla Sarthi Admin', '../../../', '../../admin/', '../assets/distributors.css');
+        admin_embed_start('distributor_approvals', '../../admin/');
+        ?>
+<main class="dist-wrap">
+<nav class="dist-subnav" aria-label="Distributor admin pages"><div class="dist-subnav-links">
+  <a href="approvals.php" class="<?= $active === 'approvals' ? 'active' : '' ?>">Distributor Approvals</a>
+  <a href="commissions.php" class="<?= $active === 'commissions' ? 'active' : '' ?>">Commissions &amp; Settlements</a>
+</div></nav>
+<?php
+        dist_render_flashes();
+        return;
+    }
     ?><!doctype html>
 <html lang="en">
 <head>
@@ -211,6 +237,9 @@ function dist_render_admin_top(string $pageTitle, string $active = 'approvals', 
     <nav class="dist-nav" id="distNav" aria-label="Distributor Admin Navigation">
       <a href="approvals.php" class="<?= $active === 'approvals' ? 'active' : '' ?>">Distributor Approvals</a>
       <a href="commissions.php" class="<?= $active === 'commissions' ? 'active' : '' ?>">Commissions &amp; Settlements</a>
+      <?php if (is_file(DIST_PROJECT_ROOT . '/modules/admin/registrations.php')): ?>
+        <a href="../../admin/registrations.php?type=distributors">Central Admin</a>
+      <?php endif; ?>
       <a href="../register.php">Public Form</a>
       <span class="dist-user-chip"><?= e($admin['name'] ?? 'Admin') ?></span>
       <form method="post" action="logout.php" class="inline">
@@ -227,6 +256,13 @@ function dist_render_admin_top(string $pageTitle, string $active = 'approvals', 
 
 function dist_render_admin_bottom(): void
 {
+    if (function_exists('admin_embed_end')) {
+        echo '</main>';
+        admin_embed_end('../../admin/');
+        echo '<script src="../assets/distributors.js"></script>';
+        shared_footer('../../../');
+        return;
+    }
     ?>
 </main>
 <footer class="dist-footer">

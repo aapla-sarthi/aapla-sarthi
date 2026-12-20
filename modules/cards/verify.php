@@ -1,24 +1,23 @@
 <?php
+/**
+ * Aapla Sarthi - Member Card Verification (Team B)
+ *
+ * Supports:
+ * 1. QR Verification via ?token=<verification_token>
+ * 2. Manual Verification without QR via Unique Membership ID (card_number / member_code)
+ *    or Registered Mobile Number (CSRF-protected POST lookup).
+ */
+
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
-if (file_exists(__DIR__ . '/includes/paid_dates.php')) {
-    require_once __DIR__ . '/includes/paid_dates.php';
-}
+require_once __DIR__ . '/includes/plans.php';
+require_once __DIR__ . '/includes/paid_dates.php';
+require_once __DIR__ . '/includes/card_pdf_helper.php';
 
-function verify_h(?string $value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
-
-function verify_mask_mobile(?string $mobile): string
-{
-    $digits = preg_replace('/\D+/', '', (string) $mobile);
-    if ($digits === '' || strlen($digits) < 4) {
-        return 'N/A';
-    }
-    return str_repeat('*', max(0, strlen($digits) - 4)) . substr($digits, -4);
-}
+header('Cache-Control: private, no-store');
+header('Referrer-Policy: no-referrer');
+header('X-Robots-Tag: noindex, nofollow');
 
 function verify_fmt_date(?string $dateStr): string
 {
@@ -32,236 +31,346 @@ function verify_fmt_date(?string $dateStr): string
     }
 }
 
-function verify_get_db(): PDO
+function verify_normalize_mobile(string $input): ?string
 {
-    if (function_exists('cards_payment_db')) {
-        return cards_payment_db();
+    $digits = preg_replace('/\D+/', '', $input) ?? '';
+    if (strlen($digits) === 12 && str_starts_with($digits, '91')) {
+        $digits = substr($digits, 2);
+    } elseif (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+        $digits = substr($digits, 1);
     }
-    if (function_exists('cards_db')) {
-        return cards_db();
+
+    if (preg_match('/^[6-9]\d{9}$/', $digits)) {
+        return $digits;
     }
-    if (function_exists('getDB')) {
-        return getDB();
-    }
-    if (isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
-        return $GLOBALS['pdo'];
-    }
-    throw new RuntimeException('Database connection is unavailable.');
+
+    return null;
 }
 
-$token = trim((string) ($_GET['token'] ?? ''));
-$card = null;
+$token      = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
+$lookupRaw  = '';
+$card       = null;
 $errorState = null;
+$searched   = false;
+$db         = null;
 
-if ($token === '' || strlen($token) < 6 || strlen($token) > 128) {
-    http_response_code(400);
-    $errorState = [
-        'title'   => 'Invalid Verification Link',
-        'message' => 'The QR code or verification token is missing or malformed. Please scan a valid Aapla Sarthi digital card.',
-    ];
-} else {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    require_valid_csrf();
+    $searched  = true;
+    $lookupRaw = trim((string) ($_POST['lookup'] ?? ''));
+} elseif (isset($_GET['token'])) {
+    $searched = true;
+}
+
+if ($searched) {
     try {
-        $db = verify_get_db();
-        $stmt = $db->prepare(
-            'SELECT mc.*, m.member_code, m.full_name, m.mobile
-             FROM member_cards mc
-             INNER JOIN members m ON m.id = mc.member_id
-             WHERE mc.verification_token = :token
-             LIMIT 1'
-        );
-        $stmt->execute([':token' => $token]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $db = get_db_connection();
 
-        if (!$row) {
-            http_response_code(404);
-            $errorState = [
-                'title'   => 'Card Not Found',
-                'message' => 'No membership record matches this verification token. The card may be invalid or tampered with.',
-            ];
-        } else {
-            $cardsList = [$row];
-            if (function_exists('paid_add_starts')) {
-                try {
-                    paid_add_starts($db, $cardsList);
-                } catch (Throwable $e) {
-                    error_log('verify.php paid_add_starts error: ' . $e->getMessage());
+        $extraPlanCols = '';
+        if (cards_table_has_column($db, 'member_registrations', 'plan_key')) {
+            $extraPlanCols .= ', mr.plan_key AS reg_plan_key';
+        }
+        if (cards_table_has_column($db, 'member_cards', 'plan_key')) {
+            $extraPlanCols .= ', mc.plan_key AS card_plan_key';
+        }
+
+        $baseSelect = "SELECT mc.*, m.member_code, m.full_name, m.status AS member_status, m.photograph_path,
+                              mr.amount, mr.status AS registration_status{$extraPlanCols}
+                       FROM member_cards mc
+                       INNER JOIN members m ON m.id = mc.member_id
+                       LEFT JOIN member_registrations mr ON mr.id = mc.registration_id AND mr.member_id=mc.member_id AND mr.card_type=mc.card_type";
+
+        if (isset($_GET['token']) && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            if (strlen($token) < 6 || strlen($token) > 128) {
+                http_response_code(400);
+                $errorState = [
+                    'title'   => 'Invalid Verification Link',
+                    'message' => 'The QR code or verification token is malformed. Please scan a valid Aapla Sarthi digital card or search by Membership ID.',
+                ];
+            } else {
+                $stmt = $db->prepare($baseSelect . ' WHERE BINARY mc.verification_token = :token LIMIT 1');
+                $stmt->execute([':token' => $token]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+                if (!$row) {
+                    http_response_code(404);
+                    $errorState = [
+                        'title'   => 'Card Not Found',
+                        'message' => 'No membership record matches this QR verification token.',
+                    ];
+                } else {
+                    $card = $row;
                 }
             }
-            $card = $cardsList[0];
+        } else {
+            if ($lookupRaw === '') {
+                $errorState = [
+                    'title'   => 'Enter Membership ID or Mobile Number',
+                    'message' => 'Please enter a Unique Membership ID (e.g. H-2026-... or AS-...) or a 10-digit Registered Mobile Number.',
+                ];
+            } else {
+                $normalizedMobile = verify_normalize_mobile($lookupRaw);
+                if ($normalizedMobile !== null) {
+                    $stmt = $db->prepare(
+                        $baseSelect . " WHERE REPLACE(REPLACE(REPLACE(m.mobile, '+91', ''), ' ', ''), '-', '') = :mobile
+                                        ORDER BY (mc.status = 'active') DESC, mc.id DESC
+                                        LIMIT 1"
+                    );
+                    $stmt->execute([':mobile' => $normalizedMobile]);
+                    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                } else {
+                    $cleanId = strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw);
+                    $stmt = $db->prepare(
+                        $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid
+                                        ORDER BY mc.id DESC
+                                        LIMIT 1'
+                    );
+                    $stmt->execute([':cid' => $cleanId, ':mid' => $cleanId]);
+                    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                }
+
+                if (!$row) {
+                    $errorState = [
+                        'title'   => 'No Membership Found',
+                        'message' => 'No Aapla Suvidha membership matched "' . $lookupRaw . '". Check the Membership ID or Mobile Number and try again.',
+                    ];
+                } else {
+                    $card = $row;
+                }
+            }
+        }
+
+        if ($card !== null && function_exists('paid_add_starts')) {
+            try {
+                $cardsList = [$card];
+                paid_add_starts($db, $cardsList);
+                $card = $cardsList[0];
+            } catch (Throwable $e) {
+                error_log('verify.php paid_add_starts error: ' . $e->getMessage());
+            }
         }
     } catch (Throwable $e) {
         error_log('verify.php DB error: ' . $e->getMessage());
-        http_response_code(500);
         $errorState = [
             'title'   => 'Verification Unavailable',
-            'message' => 'We could not verify this card right now. Please try again in a moment.',
+            'message' => 'We could not verify this membership right now. Please try again.',
         ];
     }
 }
 
-$statusKey = 'invalid';
-$statusLabel = 'Invalid';
-$statusDesc = '';
-$cardTitle = 'Membership Card';
-$cardAccent = '#0f766e';
-$regDateDisplay = 'N/A';
-$validityDisplay = 'N/A';
+$statusKey       = 'pending';
+$statusLabel     = 'Pending';
+$statusDesc      = '';
+$cardTypeLabel   = 'Aapla Suvidha Health Card';
+$packageName     = 'Basic Health';
+$categories      = [];
+$expiryDisplay   = 'N/A';
+$issueDisplay    = 'N/A';
+$hasPhoto        = false;
+$photoRelClean   = '';
+$memberInitials  = 'AS';
 
 if ($card !== null) {
-    $today = (new DateTimeImmutable('today'))->format('Y-m-d');
-    $rawStatus = strtolower(trim((string) ($card['status'] ?? '')));
-
-    $validFrom = trim((string) ($card['valid_from'] ?? $card['activation_date'] ?? ''));
+    $today      = (new DateTimeImmutable('today'))->format('Y-m-d');
+    $rawStatus  = strtolower(trim((string) ($card['status'] ?? '')));
+    $validFrom  = trim((string) ($card['valid_from'] ?? ($card['activation_date'] ?? '')));
     $expiryDate = trim((string) ($card['expiry_date'] ?? ''));
-    $regDate = trim((string) ($card['registration_date'] ?? $card['created_at'] ?? ''));
 
-    $regDateDisplay = verify_fmt_date($regDate);
+    $issueDisplay  = verify_fmt_date($validFrom !== '' ? $validFrom : ($card['payment_date'] ?? ($card['registration_date'] ?? null)));
+    $expiryDisplay = verify_fmt_date($expiryDate);
 
-    if (function_exists('paid_period')) {
-        $computedPeriod = trim((string) paid_period($card));
-        $validityDisplay = $computedPeriod !== '' ? $computedPeriod : (verify_fmt_date($validFrom) . ' - ' . verify_fmt_date($expiryDate));
-    } else {
-        $validityDisplay = verify_fmt_date($validFrom) . ' - ' . verify_fmt_date($expiryDate);
+    $plan        = cards_resolve_card_plan_details($card, $db);
+    $isGold      = strtolower((string) ($card['card_type'] ?? 'health')) === 'gold';
+    $cardTypeLabel = $isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card';
+    $packageName   = (string) ($plan['name'] ?? $cardTypeLabel);
+    $categories    = (array) ($plan['categories'] ?? []);
+
+    $diagnostic = $card['card_type'] === 'diagnostic';
+    if ($diagnostic) {
+        $cardTypeLabel = $packageName = '10% Home Diagnosis';
+        $categories = ['Home Diagnosis Only'];
     }
+    $eligible = $card['registration_status'] === 'successful'
+        && in_array($card['member_status'], ['approved','active'], true)
+        && ($diagnostic ? (float)$card['amount'] === 0.0 : (!empty($card['payment_date']) && $card['amount'] > 0))
+        && !empty($card['activation_date']) && !empty($expiryDate);
 
-    $cardType = strtolower(trim((string) ($card['card_type'] ?? 'health')));
-    if ($cardType === 'gold') {
-        $cardTitle = 'Gold Privilege Card';
-        $cardAccent = '#b45309';
-    } elseif ($cardType === 'health') {
-        $cardTitle = 'Health Card';
-        $cardAccent = '#0f766e';
-    } else {
-        $cardTitle = ucfirst($cardType) . ' Card';
-        $cardAccent = '#1d4ed8';
-    }
+    $photoRaw = ltrim(str_replace('\\', '/', trim((string) ($card['photograph_path'] ?? ''))), '/');
+    $hasPhoto = $eligible && $token !== '' && preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoRaw) && is_file(PROJECT_ROOT . '/' . $photoRaw);
+    $photoRelClean = $photoRaw;
+    $memberInitials = mb_strtoupper(mb_substr(trim((string) ($card['full_name'] ?? 'AS')), 0, 2) ?: 'AS');
 
-    if (in_array($rawStatus, ['blocked', 'suspended'], true)) {
-        $statusKey = 'blocked';
-        $statusLabel = 'Blocked';
-        $statusDesc = 'This membership card is currently blocked and cannot be used.';
-    } elseif (in_array($rawStatus, ['cancelled', 'canceled', 'revoked'], true)) {
-        $statusKey = 'cancelled';
-        $statusLabel = 'Cancelled';
-        $statusDesc = 'This membership card has been cancelled.';
+    if (in_array($rawStatus, ['blocked', 'suspended', 'cancelled', 'canceled', 'revoked'], true)) {
+        $statusKey   = 'suspended';
+        $statusLabel = ucfirst($rawStatus);
+        $statusDesc  = 'This membership card is suspended/cancelled and must NOT be accepted for discounts.';
     } elseif ($rawStatus === 'expired' || ($expiryDate !== '' && $expiryDate !== '0000-00-00' && $expiryDate < $today)) {
-        $statusKey = 'expired';
+        $statusKey   = 'expired';
         $statusLabel = 'Expired';
-        $statusDesc = 'This membership card has expired and requires renewal.';
-    } elseif ($validFrom !== '' && $validFrom !== '0000-00-00' && $validFrom > $today) {
-        $statusKey = 'upcoming';
+        $statusDesc  = 'This membership expired on ' . $expiryDisplay . ' and requires renewal.';
+    } elseif (!$eligible) {
+        $statusDesc = 'Membership approval, payment or validity is pending.';
+    } elseif ($card['activation_date'] > date('Y-m-d H:i:s') || substr($validFrom, 0, 10) > $today) {
         $statusLabel = 'Upcoming Activation';
-        $statusDesc = 'This card is valid and scheduled to activate on ' . verify_fmt_date($validFrom) . '.';
-    } elseif (in_array($rawStatus, ['active', 'paid', 'approved', ''], true)) {
+        $statusDesc = 'Benefits are unavailable until activation.';
+    } elseif ($rawStatus === 'active' || ($diagnostic && in_array($rawStatus, ['pending','inactive'], true))) {
         $statusKey = 'active';
         $statusLabel = 'Active';
-        $statusDesc = 'This Aapla Sarthi membership card is valid and active.';
+        $statusDesc = 'Membership is active for the eligible services below.';
     } else {
-        $statusKey = 'cancelled';
-        $statusLabel = ucfirst($rawStatus);
-        $statusDesc = 'This card is not currently active.';
+        $statusDesc = 'Membership is awaiting activation.';
+    }
+    if ($statusKey !== 'active' || $token === '') {
+        $hasPhoto = false;
+        $card['full_name'] = $memberInitials . '…';
+    }
+    if ($statusKey !== 'active') {
+        $categories = [];
     }
 }
+
+$basePath  = '../../';
+require_once __DIR__ . '/includes/card_language.php';
+$pageTitle = cards_text('Verify Member Card') . ' | ' . cards_text('Aapla Suvidha');
+$activeNav = 'cards';
+require_once __DIR__ . '/../../includes/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Card Verification | Aapla Sarthi</title>
-    <style>
-        :root {
-            --bg: #f1f5f9;
-            --surface: #ffffff;
-            --text: #0f172a;
-            --muted: #64748b;
-            --border: #e2e8f0;
-            --accent: <?= verify_h($cardAccent) ?>;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 16px;
-        }
-        .wrap { width: 100%; max-width: 440px; }
-        .card {
-            background: var(--surface);
-            border-radius: 16px;
-            overflow: hidden;
-            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
-            border: 1px solid var(--border);
-        }
-        .header { background: var(--accent); color: #ffffff; padding: 20px 22px; }
-        .brand { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.9; font-weight: 600; }
-        .title { font-size: 20px; font-weight: 700; margin-top: 4px; }
-        .body { padding: 22px; }
-        .status-banner { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; margin-bottom: 20px; }
-        .status-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
-        .status-label { font-size: 16px; font-weight: 700; }
-        .status-desc { font-size: 13px; margin-top: 2px; line-height: 1.4; }
-        .status-active { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-        .status-active .status-dot { background: #10b981; }
-        .status-upcoming { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
-        .status-upcoming .status-dot { background: #3b82f6; }
-        .status-expired { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
-        .status-expired .status-dot { background: #f59e0b; }
-        .status-blocked, .status-cancelled, .status-invalid { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
-        .status-blocked .status-dot, .status-cancelled .status-dot, .status-invalid .status-dot { background: #ef4444; }
-        .details { list-style: none; border-top: 1px solid var(--border); }
-        .details li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
-        .details .label { color: var(--muted); font-weight: 500; }
-        .details .value { color: var(--text); font-weight: 600; text-align: right; word-break: break-word; }
-        .footer { padding: 14px 22px; background: #f8fafc; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); text-align: center; }
-    </style>
-</head>
-<body>
-    <div class="wrap">
-        <div class="card">
-            <div class="header" <?= $errorState !== null ? 'style="background:#334155;"' : '' ?>>
-                <div class="brand">Aapla Sarthi • QR Verification</div>
-                <div class="title"><?= $errorState !== null ? 'Verification Failed' : verify_h($cardTitle) ?></div>
-            </div>
+<link rel="stylesheet" href="assets/css/cards.css">
 
-            <div class="body">
-                <?php if ($errorState !== null): ?>
-                    <div class="status-banner status-invalid">
-                        <span class="status-dot"></span>
-                        <div>
-                            <div class="status-label"><?= verify_h($errorState['title']) ?></div>
-                            <div class="status-desc"><?= verify_h($errorState['message']) ?></div>
-                        </div>
-                    </div>
-                <?php else: ?>
-                    <div class="status-banner status-<?= verify_h($statusKey) ?>">
-                        <span class="status-dot"></span>
-                        <div>
-                            <div class="status-label"><?= verify_h($statusLabel) ?></div>
-                            <div class="status-desc"><?= verify_h($statusDesc) ?></div>
-                        </div>
-                    </div>
+<section class="as-cards-page">
+    <div class="container as-verify-wrap">
+        <div class="as-page-intro">
+            <span class="as-badge as-badge-blue"><?= cards_label('Partner & Public Verification') ?></span>
+            <h1><?= cards_label('Verify Aapla Suvidha Membership') ?></h1>
+            <p><?= cards_label('Scan a member QR code or verify manually using Unique Membership ID or Registered Mobile Number.') ?></p>
+        </div>
 
-                    <ul class="details">
-                        <li><span class="label">Member Name</span><span class="value"><?= verify_h((string) ($card['full_name'] ?? 'N/A')) ?></span></li>
-                        <li><span class="label">Member Code</span><span class="value"><?= verify_h((string) ($card['member_code'] ?? 'N/A')) ?></span></li>
-                        <li><span class="label">Card Number</span><span class="value"><?= verify_h((string) ($card['card_number'] ?? 'N/A')) ?></span></li>
-                        <li><span class="label">Card Type</span><span class="value"><?= verify_h($cardTitle) ?></span></li>
-                        <li><span class="label">Mobile</span><span class="value"><?= verify_h(verify_mask_mobile((string) ($card['mobile'] ?? ''))) ?></span></li>
-                        <li><span class="label">Registration Date</span><span class="value"><?= verify_h($regDateDisplay) ?></span></li>
-                        <li><span class="label">Validity Period</span><span class="value"><?= verify_h($validityDisplay) ?></span></li>
-                    </ul>
-                <?php endif; ?>
-            </div>
+        <!-- Lookup Form (Without QR Code) -->
+        <div class="as-verify-search-card">
+            <form method="post" action="verify.php" class="as-verify-search-form" novalidate>
+                <?php echo csrf_input(); ?>
+                <div class="as-field" style="flex:1;margin:0;">
+                    <label class="as-label" for="verifyLookupInput"><?= cards_label('Unique Membership ID or Registered Mobile Number') ?></label>
+                    <input
+                        id="verifyLookupInput"
+                        name="lookup"
+                        type="text"
+                        class="as-input"
+                        maxlength="80"
+                        required
+                        placeholder="<?= cards_label('e.g. H-2026-ABCD1234, AS-PUN-2026-00001, or 9876543210') ?>"
+                        value="<?php echo e($lookupRaw); ?>"
+                    >
+                </div>
+                <button type="submit" class="btn btn-primary as-verify-submit"><?= cards_label('Verify Member') ?></button>
+            </form>
 
-            <div class="footer">
-                Verified via Aapla Sarthi Official Portal • <?= date('d M Y, h:i A') ?>
+            <div class="as-verify-security-banner" role="alert">
+                <strong><?= cards_label('Security Notice:') ?></strong> <?= cards_label('Registered mobile number alone is NOT sufficient proof of identity. Always verify the') ?> <strong><?= cards_label('Unique Membership ID') ?></strong> <?= cards_label('and') ?> <strong><?= cards_label('Member Photograph') ?></strong> <?= cards_label('before approving any discount.') ?>
             </div>
         </div>
+
+        <?php if ($errorState !== null): ?>
+            <div class="as-alert as-alert-error" role="alert">
+                <span class="as-alert-icon" aria-hidden="true">!</span>
+                <div class="as-alert-body">
+                    <strong><?php echo cards_label($errorState['title']); ?></strong>
+                    <div><?php echo cards_label($errorState['message']); ?></div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($card !== null): ?>
+            <?php
+            $statusBadgeClass = match ($statusKey) {
+                'active'    => 'as-badge-green',
+                'expired'   => 'as-badge-amber',
+                'suspended' => 'as-badge-red',
+                default     => 'as-badge-blue',
+            };
+            ?>
+            <div class="as-verify-result-card">
+                <div class="as-verify-result-head">
+                    <div>
+                        <span class="as-verify-brand"><?= cards_label('AAPLA SARTHI • MEMBERSHIP VERIFICATION') ?></span>
+                        <h2><?php echo cards_label($cardTypeLabel); ?></h2>
+                    </div>
+                    <span class="as-badge <?php echo $statusBadgeClass; ?> as-verify-status-pill">
+                        <?php echo cards_label($statusLabel); ?>
+                    </span>
+                </div>
+
+                <div class="as-verify-status-note as-verify-status-note--<?php echo e($statusKey); ?>">
+                    <?php echo cards_label($statusDesc); ?>
+                </div>
+
+                <div class="as-verify-profile">
+                    <div class="as-verify-photo-col">
+                        <?php if ($hasPhoto): ?>
+                            <img class="as-verify-photo" src="<?php echo e($basePath . $photoRelClean); ?>" alt="<?php echo e((string) ($card['full_name'] ?? 'Member')); ?>">
+                        <?php else: ?>
+                            <div class="as-verify-photo as-verify-photo-fallback" aria-hidden="true">
+                                <?php echo e($memberInitials); ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="as-verify-meta">
+                        <div class="as-verify-meta-item">
+                            <span><?= cards_label('Member Name') ?></span>
+                            <strong><?php echo e((string) ($card['full_name'] ?? 'N/A')); ?></strong>
+                        </div>
+                        <div class="as-verify-meta-item">
+                            <span><?= cards_label('Unique Membership ID') ?></span>
+                            <strong><?php echo e((string) ($card['card_number'] ?? 'N/A')); ?></strong>
+
+                        </div>
+                        <div class="as-verify-meta-item">
+                            <span><?= cards_label('Card Type') ?></span>
+                            <strong><?php echo cards_label($cardTypeLabel); ?></strong>
+                        </div>
+                        <div class="as-verify-meta-item">
+                            <span><?= cards_label('Selected Package') ?></span>
+                            <strong><?php echo cards_label($packageName); ?></strong>
+                        </div>
+                        <div class="as-verify-meta-item">
+                            <span><?= cards_label('Issue / Activation Date') ?></span>
+                            <strong><?php echo e($issueDisplay); ?></strong>
+                        </div>
+                        <div class="as-verify-meta-item">
+                            <span><?= cards_label('Validity / Expiry Date') ?></span>
+                            <strong><?php echo e($expiryDisplay); ?></strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="as-verify-cats">
+                    <h3><?= cards_label('Eligible Discount Categories (') ?><?php echo cards_label($packageName); ?>)</h3>
+                    <div class="as-verify-cat-pills">
+                        <?php foreach ($categories as $cat): ?>
+                            <span class="as-badge as-badge-blue"><?php echo cards_label((string) $cat); ?></span>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <div class="as-verify-checklist">
+                    <h3><?= cards_label('Partner Discount Approval Checklist') ?></h3>
+                    <ol>
+                        <li><?= cards_label('Membership status is') ?> <strong><?= cards_label('Active') ?></strong> <?= cards_label('(not Expired, Suspended, or Pending).') ?></li>
+                        <li><?= cards_label('Selected package (') ?><strong><?php echo cards_label($packageName); ?></strong><?= cards_label(') includes your business category.') ?></li>
+                        <li><?= cards_label('Your business is an authorised and active Aapla Sarthi partner.') ?></li>
+                        <li><?= cards_label('The discount offer is approved and applicable to the billed service/item.') ?></li>
+                    </ol>
+                </div>
+
+                <div class="as-verify-not-ins"><?= cards_label('NOT AN INSURANCE CARD • VALID AT STICKER PARTNER OUTLETS ONLY') ?></div>
+            </div>
+        <?php endif; ?>
+
+        <div class="as-verify-offline-note" role="note">
+            <strong><?= cards_label('Offline Fallback Note:') ?></strong> <?= cards_label('A scan can read a link offline. Reconnect to verify current eligibility. Printed records cannot confirm revocation.') ?>
+        </div>
     </div>
-</body>
-</html>
+</section>
+<?php
+require_once __DIR__ . '/../../includes/footer.php';

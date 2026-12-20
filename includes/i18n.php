@@ -178,6 +178,44 @@ if (!function_exists('as_lang')) {
                 'login_admin'      => 'Admin',
                 'login_soon'       => 'coming soon',
                 'login_apply'      => 'Apply',
+                'my_dashboard'     => 'My Dashboard',
+                'dashboard_short'  => 'Dashboard',
+                'admin_dashboard'  => 'Admin Dashboard',
+                'notifications'    => 'Notifications',
+                // YouTube section + office address (Team A, 18 Dec)
+                'yt_title' => 'Watch Our Video',
+                'yt_sub' => 'See how Aapla Sarthi helps families save on healthcare and everyday needs.',
+                'yt_watch' => 'Watch on YouTube',
+                'yt_soon' => 'Video coming soon',
+                'office_address' => 'Office Address',
+                // Support (Team A, 18 Dec)
+                'support' => 'Support',
+                'support_pick' => 'Choose type of support',
+                'support_footer_btn' => 'Raise a Support Request',
+                'support_title' => 'Need Help? Contact Support',
+                'support_lead' => 'Enter your ID Card Number and choose the type of support you need. Our team will get back to you.',
+                'support_done' => 'Your support request has been sent.',
+                'support_ref' => 'Request number',
+                'support_done_note' => 'Please keep this number. Our support team will contact you soon.',
+                'support_card_label' => 'ID Card Number',
+                'support_card_placeholder' => 'Enter your ID Card Number',
+                'support_card_hint' => 'Printed on your Aapla Sarthi card.',
+                'support_cat_label' => 'Type of Support',
+                'support_submit' => 'Send Support Request',
+                'support_offline' => 'The support form is not available right now. Please email us and we will help you.',
+                'support_how_title' => 'How it works',
+                'support_how_1' => 'Enter the ID Card Number from your card.',
+                'support_how_2' => 'Choose the type of support you need.',
+                'support_how_3' => 'Press Send. Our support team will contact you.',
+                'support_email_line' => 'You can also email us at',
+                'supcat_home_diagnosis' => 'Home Diagnosis',
+                'supcat_medical_store' => 'Medical Store',
+                'supcat_hospital' => 'Hospital',
+                'supcat_doctor_clinic' => 'Doctor / Clinic',
+                'supcat_diagnostic_centre' => 'Diagnostic Centre',
+                'supcat_resort' => 'Resort',
+                'supcat_beauty_parlour' => 'Beauty Parlour',
+                'supcat_other_support_categories' => 'Other Support',
                 'read_more'        => 'Learn more',
                 'read_more_about'  => 'Read more about us',
                 'read_more_vision' => 'Our vision & mission',
@@ -316,6 +354,44 @@ if (!function_exists('as_lang')) {
                 'login_admin'      => 'ॲडमिन',
                 'login_soon'       => 'लवकरच',
                 'login_apply'      => 'अर्ज करा',
+                'my_dashboard'     => 'माझा डॅशबोर्ड',
+                'dashboard_short'  => 'डॅशबोर्ड',
+                'admin_dashboard'  => 'ॲडमिन डॅशबोर्ड',
+                'notifications'    => 'सूचना',
+                // YouTube section + office address (Team A, 18 Dec)
+                'yt_title' => 'आमचा व्हिडिओ पहा',
+                'yt_sub' => 'आपला सारथी कुटुंबांना आरोग्य आणि रोजच्या गरजांवर बचत करण्यास कशी मदत करते ते पहा.',
+                'yt_watch' => 'YouTube वर पहा',
+                'yt_soon' => 'व्हिडिओ लवकरच येत आहे',
+                'office_address' => 'कार्यालयाचा पत्ता',
+                // Support (Team A, 18 Dec)
+                'support' => 'मदत',
+                'support_pick' => 'मदतीचा प्रकार निवडा',
+                'support_footer_btn' => 'मदतीसाठी विनंती करा',
+                'support_title' => 'मदत हवी आहे? सपोर्टशी संपर्क करा',
+                'support_lead' => 'तुमचा ओळखपत्र क्रमांक टाका आणि कोणती मदत हवी आहे ते निवडा. आमची टीम तुमच्याशी संपर्क करेल.',
+                'support_done' => 'तुमची मदत विनंती पाठवली आहे.',
+                'support_ref' => 'विनंती क्रमांक',
+                'support_done_note' => 'हा क्रमांक जपून ठेवा. आमची सपोर्ट टीम लवकरच तुमच्याशी संपर्क करेल.',
+                'support_card_label' => 'ओळखपत्र क्रमांक (ID Card Number)',
+                'support_card_placeholder' => 'तुमचा ओळखपत्र क्रमांक टाका',
+                'support_card_hint' => 'तुमच्या आपला सारथी कार्डवर छापलेला आहे.',
+                'support_cat_label' => 'मदतीचा प्रकार',
+                'support_submit' => 'विनंती पाठवा',
+                'support_offline' => 'सपोर्ट फॉर्म सध्या उपलब्ध नाही. कृपया आम्हाला ईमेल करा, आम्ही मदत करू.',
+                'support_how_title' => 'हे कसे काम करते',
+                'support_how_1' => 'तुमच्या कार्डवरील ओळखपत्र क्रमांक टाका.',
+                'support_how_2' => 'कोणती मदत हवी आहे ते निवडा.',
+                'support_how_3' => 'पाठवा दाबा. आमची सपोर्ट टीम तुमच्याशी संपर्क करेल.',
+                'support_email_line' => 'तुम्ही आम्हाला ईमेलही करू शकता:',
+                'supcat_home_diagnosis' => 'घरी तपासणी (Home Diagnosis)',
+                'supcat_medical_store' => 'मेडिकल स्टोअर',
+                'supcat_hospital' => 'हॉस्पिटल',
+                'supcat_doctor_clinic' => 'डॉक्टर / क्लिनिक',
+                'supcat_diagnostic_centre' => 'डायग्नोस्टिक सेंटर',
+                'supcat_resort' => 'रिसॉर्ट',
+                'supcat_beauty_parlour' => 'ब्युटी पार्लर',
+                'supcat_other_support_categories' => 'इतर मदत',
                 'read_more'        => 'अधिक जाणून घ्या',
                 'read_more_about'  => 'आमच्याबद्दल अधिक वाचा',
                 'read_more_vision' => 'आमची दृष्टी आणि ध्येय',
@@ -453,6 +529,44 @@ if (!function_exists('as_lang')) {
                 'login_admin'      => 'एडमिन',
                 'login_soon'       => 'जल्द आ रहा है',
                 'login_apply'      => 'आवेदन करें',
+                'my_dashboard'     => 'मेरा डैशबोर्ड',
+                'dashboard_short'  => 'डैशबोर्ड',
+                'admin_dashboard'  => 'एडमिन डैशबोर्ड',
+                'notifications'    => 'सूचनाएँ',
+                // YouTube section + office address (Team A, 18 Dec)
+                'yt_title' => 'हमारा वीडियो देखें',
+                'yt_sub' => 'देखें कि आपला सारथी परिवारों को स्वास्थ्य और रोज़मर्रा की ज़रूरतों पर बचत करने में कैसे मदद करता है।',
+                'yt_watch' => 'YouTube पर देखें',
+                'yt_soon' => 'वीडियो जल्द आ रहा है',
+                'office_address' => 'कार्यालय का पता',
+                // Support (Team A, 18 Dec)
+                'support' => 'सहायता',
+                'support_pick' => 'सहायता का प्रकार चुनें',
+                'support_footer_btn' => 'सहायता अनुरोध भेजें',
+                'support_title' => 'मदद चाहिए? सपोर्ट से संपर्क करें',
+                'support_lead' => 'अपना आईडी कार्ड नंबर डालें और बताएं कि कौन सी सहायता चाहिए। हमारी टीम आपसे संपर्क करेगी।',
+                'support_done' => 'आपका सहायता अनुरोध भेज दिया गया है।',
+                'support_ref' => 'अनुरोध नंबर',
+                'support_done_note' => 'यह नंबर संभाल कर रखें। हमारी सपोर्ट टीम जल्द ही आपसे संपर्क करेगी।',
+                'support_card_label' => 'आईडी कार्ड नंबर',
+                'support_card_placeholder' => 'अपना आईडी कार्ड नंबर डालें',
+                'support_card_hint' => 'आपके आपला सारथी कार्ड पर छपा है।',
+                'support_cat_label' => 'सहायता का प्रकार',
+                'support_submit' => 'अनुरोध भेजें',
+                'support_offline' => 'सपोर्ट फॉर्म अभी उपलब्ध नहीं है। कृपया हमें ईमेल करें, हम मदद करेंगे।',
+                'support_how_title' => 'यह कैसे काम करता है',
+                'support_how_1' => 'अपने कार्ड पर लिखा आईडी कार्ड नंबर डालें।',
+                'support_how_2' => 'कौन सी सहायता चाहिए, वह चुनें।',
+                'support_how_3' => 'भेजें दबाएं। हमारी सपोर्ट टीम आपसे संपर्क करेगी।',
+                'support_email_line' => 'आप हमें ईमेल भी कर सकते हैं:',
+                'supcat_home_diagnosis' => 'घर पर जांच (Home Diagnosis)',
+                'supcat_medical_store' => 'मेडिकल स्टोर',
+                'supcat_hospital' => 'अस्पताल',
+                'supcat_doctor_clinic' => 'डॉक्टर / क्लिनिक',
+                'supcat_diagnostic_centre' => 'डायग्नोस्टिक सेंटर',
+                'supcat_resort' => 'रिसॉर्ट',
+                'supcat_beauty_parlour' => 'ब्यूटी पार्लर',
+                'supcat_other_support_categories' => 'अन्य सहायता',
                 'read_more'        => 'और जानें',
                 'read_more_about'  => 'हमारे बारे में और पढ़ें',
                 'read_more_vision' => 'हमारा विज़न और मिशन',
@@ -497,12 +611,68 @@ if (!function_exists('as_lang')) {
 
 }
 
+if (!function_exists('as_t_overrides')) {
+    /**
+     * Load database translation overrides keyed by language code (`languages` + `translations`).
+     *
+     * @return array{langs: array<string, string>, strings: array<string, array<string, string>>}
+     */
+    function as_t_overrides(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $cache = ['langs' => [], 'strings' => []];
+        $dbFile = dirname(__DIR__) . '/config/db.php';
+        if (!is_file($dbFile)) {
+            return $cache;
+        }
+        try {
+            require_once $dbFile;
+            if (!function_exists('is_database_configured') || !is_database_configured() || !function_exists('get_db_connection')) {
+                return $cache;
+            }
+            $pdo = get_db_connection();
+            $langStmt = $pdo->query('SELECT id, code, name FROM languages WHERE is_active = 1 ORDER BY is_default DESC, id ASC');
+            $langRows = $langStmt ? $langStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+            $shortLabels = ['en' => 'EN', 'mr' => 'मरा', 'hi' => 'हिं'];
+            foreach ($langRows as $lr) {
+                $code = strtolower(trim((string) ($lr['code'] ?? '')));
+                if ($code !== '') {
+                    $cache['langs'][$code] = $shortLabels[$code] ?? strtoupper($code);
+                }
+            }
+            $trStmt = $pdo->query(
+                'SELECT l.code, t.translation_key, t.translation_value
+                 FROM translations t
+                 INNER JOIN languages l ON l.id = t.language_id
+                 WHERE l.is_active = 1'
+            );
+            foreach (($trStmt ? $trStmt->fetchAll(PDO::FETCH_ASSOC) : []) as $tr) {
+                $c = strtolower(trim((string) $tr['code']));
+                $k = trim((string) $tr['translation_key']);
+                if ($c !== '' && $k !== '' && (string) $tr['translation_value'] !== '') {
+                    $cache['strings'][$c][$k] = (string) $tr['translation_value'];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Team A i18n] DB translation load skipped: ' . $e->getMessage());
+        }
+        return $cache;
+    }
+}
+
 if (!function_exists('t')) {
     function t(string $key): string
     {
         static $all = null;
         if ($all === null) {
             $all = as_translations();
+            $overrides = as_t_overrides();
+            foreach ($overrides['strings'] as $code => $pairs) {
+                $all[$code] = array_merge($all[$code] ?? [], $pairs);
+            }
         }
         $lang = as_lang();
         return $all[$lang][$key] ?? $all['en'][$key] ?? $key;

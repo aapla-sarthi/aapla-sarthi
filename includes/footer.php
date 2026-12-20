@@ -64,15 +64,15 @@ $footerGroups = [
         ['Request New Tie-up', 'tie_up'],
     ],
     'User Login & Dashboards' => [
-        ['Member Login', 'login'], ['Authorised Vendor Login', 'login'],
-        ['Distributor Login', 'login'], ['Authorised Service Provider Login', 'login'],
+        ['Member Login', 'login_member'], ['Authorised Vendor Login', 'login_vendor'],
+        ['Distributor Login', 'login_distributor'], ['Authorised Service Provider Login', 'login_asp'],
     ],
     'Help & Customer Support' => [
         ['Frequently Asked Questions (FAQs)', 'help'], ['Help & Tutorials', 'help'],
         ['How to Register', 'help'], ['How to Download Digital Card', 'help'],
         ['How to Use Health Card', 'help'], ['How to Use Gold Card', 'help'],
         ['How to Find Service Providers', 'help'], ['How to Enter Discount Details', 'help'],
-        ['Contact Support', 'contact'],
+        ['Raise a Support Request', 'support'], ['Contact Support', 'contact'],
     ],
     'Legal Information' => [
         ['Terms & Conditions', 'help'], ['Privacy Policy', 'help'],
@@ -113,12 +113,35 @@ $footerGroups = [
         </div>
 
         <div class="footer-contact-row">
+            <?php
+            $footerSettings = [];
+            try {
+                if (function_exists('is_database_configured') && is_database_configured() && function_exists('get_db_connection') && function_exists('website_settings_map')) {
+                    $footerSettings = website_settings_map(get_db_connection());
+                }
+            } catch (Throwable $ignored) {
+                $footerSettings = [];
+            }
+            $fSiteName = trim((string) ($footerSettings['site_name'] ?? 'AAPLA SARTHI')) ?: 'AAPLA SARTHI';
+            $fPhone    = trim((string) ($footerSettings['contact_phone'] ?? '')) ?: '+91 7400491393';
+            $fEmail    = trim((string) ($footerSettings['contact_email'] ?? '')) ?: 'aaplasarthi@gmail.com';
+            $fSupport  = trim((string) ($footerSettings['asp_support_email'] ?? '')) ?: 'support.aaplasarthi@gmail.com';
+            // Office address (sir, 18 Dec). Admin → Settings → Office address can change it.
+            $fAddress  = trim((string) ($footerSettings['contact_address'] ?? ''))
+                ?: "Shop No. 2, Chhatrapati Shivaji Mandai,\nWadala Bridge ke neeche,\nWadala East, Mumbai – 400037.";
+            $fAbout    = trim((string) ($footerSettings['footer_text'] ?? ''));
+            $fCopyright = trim((string) ($footerSettings['copyright_text'] ?? ''));
+            ?>
             <div class="footer-contact">
                 <h3 class="footer-heading-static">Contact Us</h3>
-                <p>AAPLA SARTHI</p>
-                <p>Phone: <a href="tel:+917400491393">+91 7400491393</a></p>
-                <p>Email: <a href="mailto:aaplasarthi@gmail.com">aaplasarthi@gmail.com</a></p>
-                <p>Support: <a href="mailto:support.aaplasarthi@gmail.com">support.aaplasarthi@gmail.com</a></p>
+                <p><?php echo as_e(strtoupper($fSiteName)); ?></p>
+                <!-- Office address, and the contact number right under it, no label (sir, 18 Dec).
+                     Address: Admin → Settings → Office address. Number: Admin → Settings → Phone number. -->
+                <p class="footer-address"><strong><?php echo as_e(t('office_address')); ?>:</strong><br><?php echo nl2br(as_e($fAddress)); ?></p>
+                <p class="footer-office-phone"><a href="tel:<?php echo as_e(preg_replace('/[^\d+]/', '', $fPhone)); ?>"><?php echo as_e($fPhone); ?></a></p>
+                <p>Email: <a href="mailto:<?php echo as_e($fEmail); ?>"><?php echo as_e($fEmail); ?></a></p>
+                <p>Support: <a href="mailto:<?php echo as_e($fSupport); ?>"><?php echo as_e($fSupport); ?></a></p>
+                <a href="<?php echo as_e($link('support')); ?>" class="btn btn-accent footer-support-btn"><?php echo as_e(t('support_footer_btn')); ?></a>
             </div>
 
             <div class="footer-social">
@@ -139,7 +162,8 @@ $footerGroups = [
 
     <div class="footer-bottom">
         <div class="container">
-            <p>&copy; <?php echo date('Y'); ?> Aapla Sarthi. All Rights Reserved.</p>
+            <p><?php echo $fCopyright !== '' ? as_e($fCopyright) : '&copy; ' . date('Y') . ' Aapla Sarthi. All Rights Reserved.'; ?></p>
+            <?php if ($fAbout !== ''): ?><p><?php echo as_e($fAbout); ?></p><?php endif; ?>
             <p><?php echo as_e(t('tagline_1')); ?> | <?php echo as_e(t('tagline_2')); ?></p>
             <p class="footer-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
         </div>

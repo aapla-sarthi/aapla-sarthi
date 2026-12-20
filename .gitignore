@@ -1,11 +1,20 @@
 # Local DB/SMTP credentials (never push passwords)
 config/db_local.php
 .env
+.env.*
+!.env.example
+/modules/*/config.local.php
+/modules/asp/logs/*.log
+/modules/asp/logs/*.jsonl
+/modules/distributors/mail_dev.log
+
 # User-uploaded images and private documents
 assets/uploads/*
 !assets/uploads/.gitkeep
 storage/private_docs/*
 !storage/private_docs/.gitkeep
+storage/vendor_member_photos/*
+!storage/vendor_member_photos/.htaccess
 
 # OS & Editor files
 .DS_Store

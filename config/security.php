@@ -232,3 +232,44 @@ if (!function_exists('e')) {
         return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 }
+
+if (!function_exists('validate_uploaded_file')) {
+    /**
+     * Validate an uploaded file using PHP upload error status, size bounds,
+     * is_uploaded_file(), and real MIME detection via fileinfo.
+     *
+     * @param array<string, mixed>  $file
+     * @param array<string, string> $allowedMimeToExt Map of allowed MIME => canonical extension
+     * @return string Canonical safe extension
+     * @throws RuntimeException With a safe user-facing validation error
+     */
+    function validate_uploaded_file(array $file, array $allowedMimeToExt, int $maxBytes): string
+    {
+        $err = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($err !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('File upload failed or no file was provided.');
+        }
+
+        $size = (int) ($file['size'] ?? 0);
+        if ($size <= 0 || $size > $maxBytes) {
+            $maxMb = round($maxBytes / (1024 * 1024), 1);
+            throw new RuntimeException("Uploaded file must be {$maxMb} MB or smaller.");
+        }
+
+        $tmpPath = (string) ($file['tmp_name'] ?? '');
+        if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+            throw new RuntimeException('Invalid uploaded file source.');
+        }
+
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmpPath);
+        if (!is_string($mime) || !isset($allowedMimeToExt[$mime])) {
+            throw new RuntimeException('Unsupported file type uploaded.');
+        }
+
+        if (str_starts_with($mime, 'image/') && @getimagesize($tmpPath) === false) {
+            throw new RuntimeException('Uploaded image file is invalid or corrupted.');
+        }
+
+        return $allowedMimeToExt[$mime];
+    }
+}

@@ -47,6 +47,9 @@ function run_restore(PDO $pdo, int $adminId, string $path, string $sourceLabel):
         redirect('login.php?logged_out=1');
     }
     admin_audit($pdo, 'restore_database', 'database_backup_logs', null, $note);
+    if (function_exists('notifications_safe_notify_admins')) {
+        notifications_safe_notify_admins($pdo, 'Database Restored', $note, 'system', (string) ($safety['backup_name'] ?? 'restore'));
+    }
     flash('success', "Database restored from {$sourceLabel}. A safety backup of the previous data was saved first ({$safety['backup_name']}).");
 }
 
@@ -127,7 +130,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             default:
                 throw new RuntimeException('Unknown action.');
         }
-    } catch (RuntimeException $ex) {
+    } catch (Throwable $ex) {
+        if (function_exists('notifications_safe_notify_admins') && in_array(post('action'), ['backup', 'restore', 'restore_upload'], true)) {
+            notifications_safe_notify_admins($pdo, 'Backup/Restore Operation Failed', 'Action "' . post('action') . '" failed: ' . $ex->getMessage(), 'system', 'backup_error_' . date('YmdHi'));
+        }
         flash('error', $ex->getMessage());
     }
     redirect('backup.php');

@@ -95,6 +95,10 @@ $centralAuth = ASP_PROJECT_ROOT . '/config/auth.php';
 if (is_file($centralAuth) && filesize($centralAuth) > 0) {
     require_once $centralAuth;
 }
+$notifLib = ASP_PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
+if (is_file($notifLib)) {
+    require_once $notifLib;
+}
 
 $isAdminArea = defined('ASP_ADMIN_AREA') && ASP_ADMIN_AREA === true;
 if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
@@ -160,6 +164,9 @@ function client_ip(): string
 // ---------------------------------------------------------------- CSRF
 function csrf_token(): string
 {
+    if (function_exists('generate_csrf_token')) {
+        return generate_csrf_token();
+    }
     if (empty($_SESSION['asp_csrf']) || !is_string($_SESSION['asp_csrf'])) {
         $_SESSION['asp_csrf'] = bin2hex(random_bytes(32));
     }
@@ -168,11 +175,18 @@ function csrf_token(): string
 
 function csrf_field(): string
 {
+    if (function_exists('csrf_input')) {
+        return csrf_input();
+    }
     return '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
 }
 
 function csrf_check(): void
 {
+    if (function_exists('require_valid_csrf')) {
+        require_valid_csrf();
+        return;
+    }
     $sent = $_POST['csrf_token'] ?? '';
     $expected = $_SESSION['asp_csrf'] ?? '';
     if (!is_string($sent) || $expected === '' || !hash_equals($expected, $sent)) {

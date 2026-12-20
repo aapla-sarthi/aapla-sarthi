@@ -206,6 +206,8 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
             $vals[] = $val;
         }
         $code = $p['asp_code'];
+        $linkedUserId = !empty($p['user_id']) ? (int) $p['user_id'] : null;
+        $activationToken = null;
         if ($action === 'approve') {
             $cols[] = 'approved_at = NOW()';
             $cols[] = 'approved_by = ?';
@@ -217,6 +219,40 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
                 $cols[] = 'asp_code = ?';
                 $vals[] = $code;
             }
+            $email = strtolower(trim((string) ($p['email'] ?? '')));
+            if ($linkedUserId === null && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+                $uStmt = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1 FOR UPDATE');
+                $uStmt->execute([$email]);
+                $uId = $uStmt->fetchColumn();
+                if ($uId !== false) {
+                    $linkedUserId = (int) $uId;
+                } else {
+                    $pwHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
+                    $pdo->prepare("INSERT INTO users (email, mobile, password_hash, status) VALUES (?, ?, ?, 'pending')")
+                        ->execute([$email, $p['contact_number'] ?: null, $pwHash]);
+                    $linkedUserId = (int) $pdo->lastInsertId();
+                    if (function_exists('create_password_reset_token')) {
+                        $activationToken = create_password_reset_token($pdo, $linkedUserId, 48 * 3600, 'activation');
+                    }
+                }
+                $rId = $pdo->query("SELECT id FROM roles WHERE name = 'asp' LIMIT 1")->fetchColumn();
+                if ($rId !== false) {
+                    $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)')
+                        ->execute([$linkedUserId, (int) $rId]);
+                }
+                $cols[] = 'user_id = ?';
+                $vals[] = $linkedUserId;
+            } elseif ($linkedUserId !== null) {
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ? AND status IN ('pending','inactive','blocked')")->execute([$linkedUserId]);
+            }
+        } elseif ($action === 'reject' && $linkedUserId !== null) {
+            $pdo->prepare("UPDATE users SET status = 'rejected' WHERE id = ?")->execute([$linkedUserId]);
+        } elseif ($action === 'suspend' && $linkedUserId !== null) {
+            $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = ?")->execute([$linkedUserId]);
+        } elseif ($action === 'cancel' && $linkedUserId !== null) {
+            $pdo->prepare("UPDATE users SET status = 'inactive' WHERE id = ?")->execute([$linkedUserId]);
+        } elseif ($action === 'reactivate' && $linkedUserId !== null) {
+            $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ?")->execute([$linkedUserId]);
         }
         if ($action === 'reject' && $note !== '') {
             $cols[] = 'rejection_reason = ?';
@@ -230,6 +266,28 @@ function apply_partner_action(PDO $pdo, int $adminId, int $id, string $action, s
             trim($p['business_name'] . ($code ? " ({$code})" : '') . ($note !== '' ? ". Reason: {$note}" : '')),
             ['Status' => $state], ['Status' => $newState]);
         $pdo->commit();
+
+        $notifLib = PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
+        if (is_file($notifLib)) {
+            require_once $notifLib;
+        }
+        if ($linkedUserId !== null && function_exists('notifications_safe_notify')) {
+            notifications_safe_notify(
+                $pdo,
+                $linkedUserId,
+                'Authorised Service Provider Status: ' . ucfirst($newState),
+                sprintf('%s is now %s.%s', $p['business_name'], $newState, $code ? " ASP Code: {$code}." : ''),
+                'approval',
+                "partner_status:{$id}:{$action}:{$newState}"
+            );
+        }
+        $aspMailer = PROJECT_ROOT . '/modules/asp/includes/mailer.php';
+        if (is_file($aspMailer)) {
+            require_once $aspMailer;
+            if (function_exists('asp_notify_applicant_status_update')) {
+                asp_notify_applicant_status_update($pdo, $p, $newState, $code, $note !== '' ? $note : null, $linkedUserId, $activationToken);
+            }
+        }
 
         return $p['business_name'] . ": {$newState}" . ($action === 'approve' ? " and published. ASP code {$code}." : '.');
     } catch (Throwable $ex) {

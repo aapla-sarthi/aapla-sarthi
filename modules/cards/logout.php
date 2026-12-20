@@ -34,7 +34,8 @@ if (!is_logged_in()) {
 }
 
 $basePath  = '../../';
-$pageTitle = 'Confirm Logout';
+require_once __DIR__ . '/includes/card_language.php';
+$pageTitle = cards_text('Confirm Logout');
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
@@ -43,15 +44,15 @@ require_once __DIR__ . '/../../includes/header.php';
 <section class="as-cards-page">
     <div class="container as-cards-page-auth">
         <div class="as-auth-card" style="text-align:center;">
-            <span class="as-badge as-badge-blue">Member Session</span>
-            <h1 style="margin:12px 0 6px;color:#173A8A;font-size:24px;">Log Out</h1>
+            <span class="as-badge as-badge-blue"><?= cards_label('Member Session') ?></span>
+            <h1 style="margin:12px 0 6px;color:#173A8A;font-size:24px;"><?= cards_label('Log Out') ?></h1>
             <p style="margin:0 0 22px;color:#5A6478;font-size:15px;">
-                Are you sure you want to end your current Aapla Sarthi member session?
+                <?= cards_label('Are you sure you want to end your current Aapla Sarthi member session?') ?>
             </p>
             <form method="post" action="logout.php" style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;">
                 <?php echo csrf_input(); ?>
-                <button type="submit" class="btn btn-primary" style="flex:1;min-width:150px;">Confirm Logout</button>
-                <a href="dashboard.php" class="btn btn-outline" style="flex:1;min-width:120px;">Cancel</a>
+                <button type="submit" class="btn btn-primary" style="flex:1;min-width:150px;"><?= cards_label('Confirm Logout') ?></button>
+                <a href="dashboard.php" class="btn btn-outline" style="flex:1;min-width:120px;"><?= cards_label('Cancel') ?></a>
             </form>
         </div>
     </div>

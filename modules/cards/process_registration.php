@@ -11,6 +11,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/plans.php';
 require_once __DIR__ . '/includes/card_hooks.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -27,14 +28,38 @@ $cleanText = static function (mixed $val): string {
     return preg_replace('/\s+/u', ' ', $str) ?? $str;
 };
 
-$cardType        = strtolower($cleanText($_POST['card_type'] ?? 'health'));
+$rawPlanKey      = strtolower($cleanText($_POST['plan_key'] ?? ''));
+$rawCardType     = strtolower($cleanText($_POST['card_type'] ?? ''));
+$defaultPlans    = cards_default_plans();
+$isDiagnostic    = ($rawPlanKey === 'diagnostic' || $rawCardType === 'diagnostic');
+
+if ($isDiagnostic) {
+    $planKey  = 'diagnostic';
+    $cardType = 'diagnostic';
+} elseif ($rawPlanKey !== '') {
+    $planKey  = $rawPlanKey;
+    $cardType = isset($defaultPlans[$planKey]) ? (string) $defaultPlans[$planKey]['card_type'] : ($rawCardType !== '' ? $rawCardType : 'health');
+} elseif ($rawCardType === 'gold') {
+    $planKey  = 'gold';
+    $cardType = 'gold';
+} elseif ($rawCardType === 'health') {
+    $planKey  = 'basic_health';
+    $cardType = 'health';
+} else {
+    $planKey  = '';
+    $cardType = $rawCardType;
+}
 $fullName        = $cleanText($_POST['full_name'] ?? '');
 $dob             = $cleanText($_POST['date_of_birth'] ?? '');
 $gender          = strtolower($cleanText($_POST['gender'] ?? ''));
 $mobile          = preg_replace('/\D+/', '', $cleanText($_POST['mobile'] ?? '')) ?? '';
 $alternateMobile = preg_replace('/\D+/', '', $cleanText($_POST['alternate_mobile'] ?? '')) ?? '';
-$email           = $cleanText($_POST['email'] ?? '');
-$vendorCode      = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
+$email            = $cleanText($_POST['email'] ?? '');
+$registrationMode = strtolower($cleanText($_POST['registration_mode'] ?? ''));
+$vendorCode       = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
+if ($registrationMode === 'self') {
+    $vendorCode = '';
+}
 $address         = $cleanText($_POST['address'] ?? '');
 $landmark        = $cleanText($_POST['landmark'] ?? '');
 $district        = $cleanText($_POST['district'] ?? '');
@@ -47,14 +72,16 @@ $password         = (string) ($_POST['password'] ?? '');
 $passwordConfirm  = (string) ($_POST['password_confirm'] ?? '');
 
 $oldInput = [
+    'plan_key'         => $planKey,
     'card_type'        => $cardType,
     'full_name'        => $fullName,
     'date_of_birth'    => $dob,
     'gender'           => $gender,
     'mobile'           => $mobile,
     'alternate_mobile' => $alternateMobile,
-    'email'            => $email,
-    'vendor_code'      => $vendorCode,
+    'email'             => $email,
+    'registration_mode' => $registrationMode,
+    'vendor_code'       => $vendorCode,
     'address'          => $address,
     'landmark'         => $landmark,
     'district'         => $district,
@@ -65,9 +92,8 @@ $oldInput = [
 
 $errors = [];
 
-$tierFees = ['health' => 120.00, 'gold' => 200.00];
-if (!array_key_exists($cardType, $tierFees)) {
-    $errors[] = 'Please select a valid card tier (Health Card or Gold Card).';
+if (!$isDiagnostic && !array_key_exists($planKey, $defaultPlans)) {
+    $errors[] = 'Please select a valid Aapla Suvidha membership plan.';
 }
 
 if ($fullName === '' || mb_strlen($fullName) > 200) {
@@ -121,6 +147,10 @@ if (!$isLoggedInMember) {
     }
 }
 
+if ($registrationMode === 'vendor' && $vendorCode === '') {
+    $errors[] = 'Please enter a valid Authorised Vendor Code or select Self Registration.';
+}
+
 if (!$termsAccepted) {
     $errors[] = 'You must accept the Terms & Conditions to continue.';
 }
@@ -159,14 +189,21 @@ if (!is_array($photoFile) || (int) ($photoFile['error'] ?? UPLOAD_ERR_NO_FILE) =
 if ($errors !== []) {
     cards_set_old_input($oldInput);
     cards_set_flash('error', 'Please fix the highlighted errors and try again.', $errors);
-    cards_redirect('register.php?card=' . urlencode($cardType));
+    cards_redirect('register.php?plan=' . urlencode($planKey !== '' ? $planKey : 'basic_health'));
 }
 
 if ($districtCode === '') {
     $districtCode = cards_normalize_district_code($district);
 }
 
-$pdo = get_db_connection();
+try {
+    $pdo = get_db_connection();
+} catch (Throwable $e) {
+    error_log('[Aapla Sarthi Cards] DB connection unavailable in process_registration: ' . $e->getMessage());
+    cards_set_old_input($oldInput);
+    cards_set_flash('error', 'Database connection is unavailable right now. Please ensure .env and MySQL are configured, then try again.');
+    cards_redirect('register.php?plan=' . urlencode($planKey !== '' ? $planKey : 'basic_health'));
+}
 
 // Verify optional vendor_code exists and is approved + active.
 $vendorId      = null;
@@ -176,7 +213,7 @@ if ($vendorCode !== '') {
     $vStmt = $pdo->prepare(
         'SELECT id, distributor_id, approval_status, activation_status
          FROM vendors
-         WHERE vendor_code = :vendor_code
+         WHERE UPPER(vendor_code) = :vendor_code
          LIMIT 1'
     );
     $vStmt->execute([':vendor_code' => $vendorCode]);
@@ -189,7 +226,7 @@ if ($vendorCode !== '') {
     ) {
         cards_set_old_input($oldInput);
         cards_set_flash('error', 'The entered Vendor Code is invalid or not currently active.');
-        cards_redirect('register.php?card=' . urlencode($cardType));
+        cards_redirect('register.php?plan=' . urlencode($planKey));
     }
 
     $vendorId      = (int) $vendorRow['id'];
@@ -203,7 +240,7 @@ if (!is_dir($uploadDirAbs) && !mkdir($uploadDirAbs, 0755, true) && !is_dir($uplo
     error_log('[Aapla Sarthi Cards] Unable to create upload directory: ' . $uploadDirAbs);
     cards_set_old_input($oldInput);
     cards_set_flash('error', 'Unable to save your photograph right now. Please try again.');
-    cards_redirect('register.php?card=' . urlencode($cardType));
+    cards_redirect('register.php?plan=' . urlencode($planKey));
 }
 
 $photoFilename = bin2hex(random_bytes(16)) . '.' . $photoExt;
@@ -214,12 +251,22 @@ if (!move_uploaded_file($photoTmpPath, $photoAbsPath)) {
     error_log('[Aapla Sarthi Cards] move_uploaded_file failed for ' . $photoAbsPath);
     cards_set_old_input($oldInput);
     cards_set_flash('error', 'Failed to store uploaded photograph. Please try again.');
-    cards_redirect('register.php?card=' . urlencode($cardType));
+    cards_redirect('register.php?plan=' . urlencode($planKey));
 }
 
-$amount         = $tierFees[$cardType];
-$regType        = $vendorId !== null ? 'vendor' : 'self';
-$cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
+if ($isDiagnostic) {
+    $cardType   = 'diagnostic';
+    $amount     = 0.00;
+    $regType    = $vendorId !== null ? 'vendor' : 'self';
+    $cardPrefix = 'D';
+} else {
+    $activePlans    = cards_get_plans($pdo);
+    $selectedPlan   = $activePlans[$planKey];
+    $cardType       = (string) $selectedPlan['card_type'];
+    $amount         = (float) $selectedPlan['price'];
+    $regType        = $vendorId !== null ? 'vendor' : 'self';
+    $cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
+}
 $registrationId = 0;
 $cardId         = 0;
 
@@ -227,6 +274,8 @@ try {
     $pdo->beginTransaction();
 
     // 1. Resolve or create user account + 'member' role.
+    unset($_SESSION['referral_vendor_code']);
+
     if ($isLoggedInMember) {
         $userId = (int) current_user_id();
     } else {
@@ -244,7 +293,7 @@ try {
             @unlink($photoAbsPath);
             cards_set_old_input($oldInput);
             cards_set_flash('error', 'An account with this email or mobile already exists. Please log in first to apply.');
-            cards_redirect('register.php?card=' . urlencode($cardType));
+            cards_redirect('register.php?plan=' . urlencode($planKey));
         }
 
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
@@ -280,6 +329,10 @@ try {
 
     if ($existingMemberId !== false) {
         $memberId = (int) $existingMemberId;
+        if ($vendorId !== null) {
+            $pdo->prepare('UPDATE members SET vendor_id = :vid WHERE id = :mid AND vendor_id IS NULL')
+                ->execute([':vid' => $vendorId, ':mid' => $memberId]);
+        }
 
         $dupCardStmt = $pdo->prepare(
             'SELECT id FROM member_cards WHERE member_id = :member_id AND card_type = :card_type LIMIT 1'
@@ -293,7 +346,7 @@ try {
             @unlink($photoAbsPath);
             cards_set_old_input($oldInput);
             cards_set_flash('error', 'You already have a ' . ucfirst($cardType) . ' Card registration on your account.');
-            cards_redirect('register.php?card=' . urlencode($cardType));
+            cards_redirect('register.php?plan=' . urlencode($planKey));
         }
     } else {
         $memberCode = cards_generate_member_code($pdo, $districtCode);
@@ -344,24 +397,49 @@ try {
         $memberId = (int) $pdo->lastInsertId();
     }
 
-    // 3. Insert into member_registrations (initial unpaid/pending status).
-    $regInsert = $pdo->prepare(
-        "INSERT INTO member_registrations (
-           member_id, vendor_id, distributor_id, registration_type,
-           card_type, status, amount, registration_date, terms_accepted
-         ) VALUES (
-           :member_id, :vendor_id, :distributor_id, :registration_type,
-           :card_type, 'pending', :amount, NOW(), 1
-         )"
-    );
-    $regInsert->execute([
+    // 3. Insert into member_registrations (paid: pending payment; diagnostic: ₹0 successful, 30-day wait + 6-month validity).
+    $regCols = [
+        'member_id', 'vendor_id', 'distributor_id', 'registration_type',
+        'card_type', 'status', 'amount', 'registration_date', 'terms_accepted',
+    ];
+    if ($isDiagnostic) {
+        $regCols[] = 'activation_date';
+        $regCols[] = 'expiry_date';
+    }
+    $regParams = [
         ':member_id'         => $memberId,
         ':vendor_id'         => $vendorId,
         ':distributor_id'    => $distributorId,
         ':registration_type' => $regType,
         ':card_type'         => $cardType,
         ':amount'            => $amount,
-    ]);
+    ];
+    if (cards_table_has_column($pdo, 'member_registrations', 'plan_key')) {
+        $regCols[] = 'plan_key';
+        $regParams[':plan_key'] = $planKey;
+    }
+
+    $regStatusLiteral = $isDiagnostic ? "'successful'" : "'pending'";
+    $regPlaceholders = array_map(
+        static function (string $col) use ($regStatusLiteral): string {
+            return match ($col) {
+                'status'            => $regStatusLiteral,
+                'registration_date' => 'NOW()',
+                'activation_date'   => 'DATE_ADD(NOW(), INTERVAL 30 DAY)',
+                'expiry_date'       => 'DATE(DATE_ADD(DATE_ADD(NOW(), INTERVAL 30 DAY), INTERVAL 6 MONTH))',
+                'terms_accepted'    => '1',
+                default             => ':' . $col,
+            };
+        },
+        $regCols
+    );
+
+    $regInsert = $pdo->prepare(sprintf(
+        'INSERT INTO member_registrations (%s) VALUES (%s)',
+        implode(', ', $regCols),
+        implode(', ', $regPlaceholders)
+    ));
+    $regInsert->execute($regParams);
     $registrationId = (int) $pdo->lastInsertId();
 
     // 4. Generate unique H/G-prefixed card_number + verification_token, insert into member_cards.
@@ -381,22 +459,46 @@ try {
 
     $verificationToken = bin2hex(random_bytes(32));
 
-    $cardInsert = $pdo->prepare(
-        "INSERT INTO member_cards (
-           registration_id, member_id, card_type, card_number,
-           verification_token, generation_status, status, registration_date
-         ) VALUES (
-           :registration_id, :member_id, :card_type, :card_number,
-           :verification_token, 'pending', 'pending', NOW()
-         )"
-    );
-    $cardInsert->execute([
+    $cardCols = [
+        'registration_id', 'member_id', 'card_type', 'card_number',
+        'verification_token', 'generation_status', 'status', 'registration_date',
+    ];
+    if ($isDiagnostic) {
+        $cardCols[] = 'activation_date';
+        $cardCols[] = 'expiry_date';
+    }
+    $cardParams = [
         ':registration_id'    => $registrationId,
         ':member_id'          => $memberId,
         ':card_type'          => $cardType,
         ':card_number'        => $cardNumber,
         ':verification_token' => $verificationToken,
-    ]);
+    ];
+    if (cards_table_has_column($pdo, 'member_cards', 'plan_key')) {
+        $cardCols[] = 'plan_key';
+        $cardParams[':plan_key'] = $planKey;
+    }
+
+    $cardPlaceholders = array_map(
+        static function (string $col): string {
+            return match ($col) {
+                'generation_status' => "'pending'",
+                'status'            => "'pending'",
+                'registration_date' => 'NOW()',
+                'activation_date'   => 'DATE_ADD(NOW(), INTERVAL 30 DAY)',
+                'expiry_date'       => 'DATE(DATE_ADD(DATE_ADD(NOW(), INTERVAL 30 DAY), INTERVAL 6 MONTH))',
+                default             => ':' . $col,
+            };
+        },
+        $cardCols
+    );
+
+    $cardInsert = $pdo->prepare(sprintf(
+        'INSERT INTO member_cards (%s) VALUES (%s)',
+        implode(', ', $cardCols),
+        implode(', ', $cardPlaceholders)
+    ));
+    $cardInsert->execute($cardParams);
     $cardId = (int) $pdo->lastInsertId();
 
     $pdo->commit();
@@ -408,7 +510,7 @@ try {
     error_log('[Aapla Sarthi Paid Card Reg] Error: ' . $e->getMessage());
     cards_set_old_input($oldInput);
     cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
-    cards_redirect('register.php?card=' . urlencode($cardType));
+    cards_redirect('register.php?plan=' . urlencode($planKey));
 }
 
 if (function_exists('log_audit')) {
@@ -417,9 +519,62 @@ if (function_exists('log_audit')) {
         'member_card_registered',
         'member_registrations',
         $registrationId,
-        'Card tier: ' . $cardType . ', card_id: ' . $cardId
+        'Plan: ' . $planKey . ', Card tier: ' . $cardType . ', card_id: ' . $cardId
     );
 }
+
+if ($isDiagnostic) {
+    $diagRow = [];
+    try {
+        $diagSummaryStmt = $pdo->prepare(
+            'SELECT mc.activation_date, mc.expiry_date, m.member_code
+             FROM member_cards mc
+             INNER JOIN members m ON m.id = mc.member_id
+             WHERE mc.id = :cid
+             LIMIT 1'
+        );
+        $diagSummaryStmt->execute([':cid' => $cardId]);
+        $diagRow = $diagSummaryStmt->fetch() ?: [];
+    } catch (Throwable $e) {
+        error_log('[Aapla Sarthi Cards] Diagnostic summary lookup skipped: ' . $e->getMessage());
+    }
+    $actDisplay = !empty($diagRow['activation_date'])
+        ? date('d M Y', strtotime((string) $diagRow['activation_date']))
+        : date('d M Y', strtotime('+30 days'));
+    $expDisplay = !empty($diagRow['expiry_date'])
+        ? date('d M Y', strtotime((string) $diagRow['expiry_date']))
+        : date('d M Y', strtotime('+30 days +6 months'));
+    $memberCodeDisplay = (string) ($diagRow['member_code'] ?? '');
+
+    unset($_SESSION['referral_vendor_code']);
+
+    if ($isLoggedInMember) {
+        cards_set_flash(
+            'success',
+            '10% Discount Card In Home Diagnosis (' . $cardNumber . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
+        );
+        cards_redirect('dashboard.php');
+    }
+
+    $_SESSION['cards_diagnostic_success'] = [
+        'card_number'     => $cardNumber,
+        'member_code'     => $memberCodeDisplay,
+        'full_name'       => $fullName,
+        'activation_date' => $actDisplay,
+        'expiry_date'     => $expDisplay,
+    ];
+    cards_set_flash('success', '10% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
+    cards_redirect('register.php?card=diagnostic&registered=1');
+}
+
+$_SESSION['cards_selected_plan'] = $planKey;
+$_SESSION['cards_checkout_plan'] = [
+    'registration_id' => $registrationId,
+    'card_id'         => $cardId,
+    'plan_key'        => $planKey,
+    'card_type'       => $cardType,
+    'amount'          => $amount,
+];
 
 // New accounts cannot sign in until approved. Authorize only this checkout.
 if (!$isLoggedInMember) {

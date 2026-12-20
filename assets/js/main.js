@@ -107,4 +107,33 @@ document.addEventListener('DOMContentLoaded', function () {
         apply();
         if (mq.addEventListener) { mq.addEventListener('change', apply); }
     }
+
+    // 4. PWA Service Worker registration (relative root derived from main.js URL)
+    if ('serviceWorker' in navigator) {
+        var mainScript = document.querySelector('script[src*="assets/js/main.js"]');
+        if (mainScript && mainScript.src) {
+            var baseUrl = mainScript.src.replace(/assets\/js\/main\.js(?:\?.*)?$/, '');
+            navigator.serviceWorker.register(baseUrl + 'sw.js', { scope: baseUrl }).catch(function () {
+                // Silent fallback if unsupported or served on non-HTTPS origin
+            });
+        }
+    }
 });
+
+/* Header dropdowns (Login, Support): only one open at a time, close on outside click or Esc */
+(function () {
+    var drops = document.querySelectorAll('.site-header details.login-dropdown');
+    if (!drops.length) { return; }
+    drops.forEach(function (d) {
+        d.addEventListener('toggle', function () {
+            if (!d.open) { return; }
+            drops.forEach(function (other) { if (other !== d) { other.open = false; } });
+        });
+    });
+    document.addEventListener('click', function (e) {
+        drops.forEach(function (d) { if (d.open && !d.contains(e.target)) { d.open = false; } });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { drops.forEach(function (d) { d.open = false; }); }
+    });
+})();

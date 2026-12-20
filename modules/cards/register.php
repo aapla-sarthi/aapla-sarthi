@@ -2,24 +2,80 @@
 /**
  * Aapla Sarthi - Paid Discount Card Registration (Team B)
  *
- * Supports Aapla Suvidha Health Card (₹120, H-Series) and Aapla Suvidha Gold
- * Card (₹200, G-Series). Can be included by index.php?card=health|gold via
- * $selectedCardType, or opened directly.
+ * Supports all 5 Aapla Suvidha paid plans via ?plan=<plan_key> while remaining
+ * backwards-compatible with ?card=health and ?card=gold (or $selectedPlanKey /
+ * $selectedCardType when included from index.php).
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/card_language.php';
+require_once __DIR__ . '/includes/plans.php';
 
-$flashes = cards_take_flashes();
-$old     = cards_take_old_input();
+$flashes           = cards_take_flashes();
+$old               = cards_take_old_input();
+$diagnosticSuccess = $_SESSION['cards_diagnostic_success'] ?? null;
+unset($_SESSION['cards_diagnostic_success']);
 
-$cardParam = isset($selectedCardType)
-    ? strtolower(trim((string) $selectedCardType))
-    : strtolower(trim((string) ($old['card_type'] ?? ($_GET['card'] ?? 'health'))));
+$refFromQuery = strtoupper(trim((string) ($_GET['ref'] ?? '')));
+if ($refFromQuery !== '') {
+    $_SESSION['referral_vendor_code'] = $refFromQuery;
+}
+$prefilledVendorCode = strtoupper(trim((string) ($_GET['ref'] ?? $_SESSION['referral_vendor_code'] ?? '')));
+$vendorCodeValue     = strtoupper(trim((string) ($old['vendor_code'] ?? '')));
+if ($vendorCodeValue === '' && $prefilledVendorCode !== '') {
+    $vendorCodeValue = $prefilledVendorCode;
+}
+$regModeOld      = strtolower(trim((string) ($old['registration_mode'] ?? '')));
+$isVendorRegMode = ($vendorCodeValue !== '') || ($regModeOld === 'vendor');
 
-if (!in_array($cardParam, ['health', 'gold'], true)) {
-    $cardParam = 'health';
+$pdo = null;
+try {
+    $pdo = get_db_connection();
+} catch (Throwable $e) {
+    $pdo = null;
+}
+
+$plans = cards_get_plans($pdo);
+
+$rawSelection = '';
+if (isset($selectedPlanKey) && (string) $selectedPlanKey !== '') {
+    $rawSelection = (string) $selectedPlanKey;
+} elseif (!empty($old['plan_key'])) {
+    $rawSelection = (string) $old['plan_key'];
+} elseif (!empty($_GET['plan'])) {
+    $rawSelection = (string) $_GET['plan'];
+} elseif (isset($selectedCardType) && (string) $selectedCardType !== '') {
+    $rawSelection = (string) $selectedCardType;
+} elseif (!empty($old['card_type'])) {
+    $rawSelection = (string) $old['card_type'];
+} elseif (!empty($_GET['card'])) {
+    $rawSelection = (string) $_GET['card'];
+}
+
+$isDiagnosticSelected = (strtolower(trim($rawSelection)) === 'diagnostic');
+if ($isDiagnosticSelected) {
+    $planParam   = 'diagnostic';
+    $activePlan  = [
+        'key'           => 'diagnostic',
+        'name'          => '10% Discount Card In Home Diagnosis',
+        'full_name'     => 'Aapla Suvidha 10% Discount Card In Home Diagnosis',
+        'price'         => 0.00,
+        'card_type'     => 'diagnostic',
+        'series'        => 'Home Diagnosis (10% Discount)',
+        'validity_days' => 180,
+        'categories'    => ['10% Discount on Home Diagnosis Only'],
+    ];
+    $cardParam   = 'diagnostic';
+    $activePrice = '0';
+    $activeCats  = cards_text('10% Discount on Home Diagnosis Only');
+} else {
+    $planParam    = cards_resolve_plan_key($rawSelection, $pdo);
+    $activePlan   = $plans[$planParam];
+    $cardParam    = (string) $activePlan['card_type'];
+    $activePrice  = number_format((float) $activePlan['price'], 0);
+    $activeCats   = implode(', ', array_map('cards_text', $activePlan['categories']));
 }
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
@@ -27,9 +83,8 @@ $loggedInEmail    = '';
 $loggedInMobile   = '';
 $loggedInName     = '';
 
-if ($isLoggedInMember) {
+if ($isLoggedInMember && $pdo instanceof PDO) {
     try {
-        $pdo  = get_db_connection();
         $stmt = $pdo->prepare(
             'SELECT u.email, u.mobile, m.full_name
              FROM users u
@@ -59,9 +114,7 @@ $districts = [
 ];
 
 $basePath  = '../../';
-$pageTitle = $cardParam === 'gold'
-    ? 'Aapla Suvidha Gold Card Registration'
-    : 'Aapla Suvidha Health Card Registration';
+$pageTitle = cards_text((string) $activePlan['full_name']) . ' ' . cards_text('Registration');
 $activeNav = 'cards';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
@@ -70,9 +123,9 @@ require_once __DIR__ . '/../../includes/header.php';
 <section class="as-cards-page">
     <div class="container as-cards-page-narrow">
         <div class="as-page-intro">
-            <span class="as-badge as-badge-blue">Aapla Suvidha Membership</span>
-            <h1>Aapla Suvidha Card Registration</h1>
-            <p>One Card, Multiple Benefits &bull; Valid for 1 Year after 30-Day Activation</p>
+            <span class="as-badge as-badge-blue"><?= cards_label('Aapla Suvidha Digital Membership') ?></span>
+            <h1><?= cards_label('Aapla Suvidha Membership Registration') ?></h1>
+            <p><?= cards_label('One Membership, Unlimited Discount Opportunities • 365-Day Validity • Not an Insurance Card') ?></p>
         </div>
 
         <?php foreach ($flashes as $flash): ?>
@@ -89,11 +142,11 @@ require_once __DIR__ . '/../../includes/header.php';
             <div class="as-alert <?php echo $alertClass; ?>" role="alert">
                 <span class="as-alert-icon" aria-hidden="true"><?php echo $alertIcon; ?></span>
                 <div class="as-alert-body">
-                    <strong><?php echo e($flash['message']); ?></strong>
+                    <strong><?php echo cards_label($flash['message']); ?></strong>
                     <?php if (!empty($flash['errors'])): ?>
                         <ul>
                             <?php foreach ($flash['errors'] as $err): ?>
-                                <li><?php echo e($err); ?></li>
+                                <li><?php echo cards_label($err); ?></li>
                             <?php endforeach; ?>
                         </ul>
                     <?php endif; ?>
@@ -101,12 +154,39 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endforeach; ?>
 
+        <?php if (is_array($diagnosticSuccess) && !empty($diagnosticSuccess['card_number'])): ?>
+            <div class="as-receipt-card" role="status">
+                <div class="as-receipt-top">
+                    <div>
+                        <span class="as-badge as-badge-diagnostic"><?= cards_label('10% Discount Card In Home Diagnosis • ₹0 Card Fee (No Payment Required)') ?></span>
+                        <h2 style="margin:6px 0 0;color:#065F46;font-size:1.3rem;"><?= cards_label('Registration Completed Successfully') ?></h2>
+                    </div>
+                    <span class="as-survey-code"><?php echo e((string) $diagnosticSuccess['card_number']); ?></span>
+                </div>
+                <p style="margin:0 0 10px;font-size:14.5px;">
+                    <?= cards_label('Applicant:') ?> <strong><?php echo e((string) ($diagnosticSuccess['full_name'] ?? '')); ?></strong>
+                    <?php if (!empty($diagnosticSuccess['member_code'])): ?>
+                        <?= cards_label('· Member ID:') ?> <strong><?php echo e((string) $diagnosticSuccess['member_code']); ?></strong>
+                    <?php endif; ?>
+                </p>
+                <p style="margin:0 0 14px;font-size:13.5px;">
+                    <strong><?= cards_label('Status:') ?></strong> <?= cards_label('Pending Activation (30-Day Waiting Period) •') ?>
+                    <strong><?= cards_label('Activates:') ?></strong> <?php echo e((string) ($diagnosticSuccess['activation_date'] ?? '')); ?> &bull;
+                    <strong><?= cards_label('6-Month Validity Until:') ?></strong> <?php echo e((string) ($diagnosticSuccess['expiry_date'] ?? '')); ?>
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <a href="login.php" class="btn btn-primary"><?= cards_label('Member Login') ?></a>
+                    <a href="index.php" class="btn btn-outline"><?= cards_label('Back to Cards') ?></a>
+                </div>
+            </div>
+        <?php endif; ?>
+
         <?php if ($isLoggedInMember): ?>
             <div class="as-alert as-alert-info" role="status">
                 <span class="as-alert-icon" aria-hidden="true">i</span>
                 <div class="as-alert-body">
-                    <strong>Signed in as <?php echo e($loggedInName !== '' ? $loggedInName : 'Member'); ?>.</strong>
-                    This card application will be linked directly to your existing member account.
+                    <strong><?= cards_label('Signed in as') ?> <?php echo e($loggedInName !== '' ? $loggedInName : 'Member'); ?>.</strong>
+                    <?= cards_label('This card application will be linked directly to your existing member account.') ?>
                 </div>
             </div>
         <?php endif; ?>
@@ -114,79 +194,118 @@ require_once __DIR__ . '/../../includes/header.php';
         <div class="as-panel as-panel-accent">
             <form method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
                 <?php echo csrf_input(); ?>
+                <input type="hidden" name="card_type" id="selectedCardTypeInput" value="<?php echo e($cardParam); ?>">
 
                 <div class="as-form-section">
-                    <h2 class="as-section-heading"><span class="as-step-num">1</span> Choose Your Card Tier <span class="as-req">*</span></h2>
-                    <div class="as-tier-selector" role="radiogroup" aria-label="Card Tier">
-                        <label class="as-tier-option <?php echo $cardParam === 'health' ? 'is-selected' : ''; ?>" data-tier="health">
-                            <div class="as-tier-option-top">
-                                <span class="as-tier-option-name">
-                                    <input type="radio" name="card_type" value="health" <?php echo $cardParam === 'health' ? 'checked' : ''; ?>>
-                                    Health Card (H-Series)
-                                </span>
-                                <strong class="as-tier-option-price">&#8377;120</strong>
-                            </div>
-                            <p style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
-                                Discounts on clinics, medical stores, diagnostics, and hospitals.
-                            </p>
-                        </label>
+                    <h2 class="as-section-heading"><span class="as-step-num">1</span> <?= cards_label('Choose Your Membership Plan') ?> <span class="as-req">*</span></h2>
+                    <div class="as-tier-selector as-tier-selector--5" role="radiogroup" aria-label="<?= cards_label('Membership Plan') ?>">
+                        <?php foreach ($plans as $pKey => $plan): ?>
+                            <?php
+                            $isSelected = ($planParam === $pKey);
+                            $isGoldPlan = ($plan['card_type'] ?? 'health') === 'gold';
+                            $pPrice     = number_format((float) $plan['price'], 0);
+                            $pCats      = implode(', ', array_map('cards_text', $plan['categories']));
+                            $pSeries    = cards_text((string) $plan['series']) . cards_text($isGoldPlan ? ' (Healthcare + General)' : ' (Healthcare)');
+                            ?>
+                            <label class="as-tier-option <?php echo $isGoldPlan ? 'is-gold' : ''; ?> <?php echo $isSelected ? 'is-selected' : ''; ?>"
+                                   data-tier="<?php echo e($pKey); ?>"
+                                   data-plan-key="<?php echo e($pKey); ?>"
+                                   data-plan-name="<?php echo cards_label((string) $plan['full_name']); ?>"
+                                   data-plan-price="<?php echo e($pPrice); ?>"
+                                   data-plan-series="<?php echo e($pSeries); ?>"
+                                   data-plan-categories="<?php echo e($pCats); ?>"
+                                   data-card-type="<?php echo e((string) $plan['card_type']); ?>">
+                                <div class="as-tier-option-top">
+                                    <span class="as-tier-option-name">
+                                        <input type="radio" name="plan_key" value="<?php echo e($pKey); ?>" <?php echo $isSelected ? 'checked' : ''; ?>>
+                                        <?php echo cards_label((string) $plan['name']); ?>
+                                    </span>
+                                    <strong class="as-tier-option-price">&#8377;<?php echo e($pPrice); ?></strong>
+                                </div>
+                                <p class="as-tier-option-cats">
+                                    <?php echo e($pCats); ?>
+                                </p>
+                            </label>
+                        <?php endforeach; ?>
 
-                        <label class="as-tier-option is-gold <?php echo $cardParam === 'gold' ? 'is-selected' : ''; ?>" data-tier="gold">
+                        <div class="as-tier-group-heading">
+                            <span class="as-badge as-badge-diagnostic"><?= cards_label('Category') ?></span>
+                            <h3><?= cards_label('Basic Facility Health Card') ?></h3>
+                        </div>
+
+                        <label class="as-tier-option is-diagnostic <?php echo $isDiagnosticSelected ? 'is-selected' : ''; ?>"
+                               data-tier="diagnostic"
+                               data-plan-key="diagnostic"
+                               data-plan-name="<?= cards_label('Aapla Suvidha 10% Discount Card In Home Diagnosis') ?>"
+                               data-plan-price="0"
+                               data-plan-series="<?= cards_label('Home Diagnosis (10% Discount)') ?>"
+                               data-plan-categories="<?= cards_label('10% Discount on Home Diagnosis Only') ?>"
+                               data-card-type="diagnostic">
                             <div class="as-tier-option-top">
                                 <span class="as-tier-option-name">
-                                    <input type="radio" name="card_type" value="gold" <?php echo $cardParam === 'gold' ? 'checked' : ''; ?>>
-                                    Gold Card (G-Series)
+                                    <input type="radio" name="plan_key" value="diagnostic" <?php echo $isDiagnosticSelected ? 'checked' : ''; ?>>
+                                    <?= cards_label('10% Discount Card In Home Diagnosis') ?>
                                 </span>
-                                <strong class="as-tier-option-price">&#8377;200</strong>
+                                <strong class="as-tier-option-price">&#8377;0</strong>
                             </div>
-                            <p style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
-                                All Health Card benefits plus discounts at general businesses.
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('10% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months validity') ?>
                             </p>
                         </label>
                     </div>
 
-                    <div id="feeSummaryBox" class="as-fee-summary <?php echo $cardParam === 'gold' ? 'is-gold' : ''; ?>" aria-live="polite">
-                        <div>
-                            <div style="font-weight:800;font-size:15px;color:#13213F;" id="feePlanName">
-                                <?php echo $cardParam === 'gold' ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card'; ?>
+                    <div id="feeSummaryBox" class="as-fee-summary <?php echo $cardParam === 'gold' ? 'is-gold' : ($isDiagnosticSelected ? 'is-diagnostic' : ''); ?>" aria-live="polite">
+                        <div class="as-fee-summary-main">
+                            <div style="font-weight:800;font-size:15.5px;color:#13213F;" id="feePlanName">
+                                <?php echo cards_label((string) $activePlan['full_name']); ?>
+                            </div>
+                            <div id="diagnosticCategoryLine" class="as-fee-summary-cats <?php echo $isDiagnosticSelected ? '' : 'as-hidden'; ?>">
+                                <strong><?= cards_label('Category:') ?></strong> <?= cards_label('Basic Facility Health Card') ?>
+                            </div>
+                            <div class="as-fee-summary-cats">
+                                <strong id="feeBenefitLabel"><?php echo cards_label($isDiagnosticSelected ? 'Benefit:' : 'Eligible Categories:'); ?></strong>
+                                <span id="feeCategories"><?php echo e($activeCats); ?></span>
                             </div>
                             <div class="as-fee-summary-meta">
-                                <span>Series: <strong id="feeSeries"><?php echo $cardParam === 'gold' ? 'G-Series (Healthcare + General)' : 'H-Series (Healthcare Only)'; ?></strong></span>
-                                <span>Activation: <strong>30 days after payment</strong></span>
-                                <span>Validity: <strong>1 Year</strong></span>
+                                <span><?= cards_label('Series:') ?> <strong id="feeSeries"><?php echo e($isDiagnosticSelected ? cards_text((string) $activePlan['series']) : cards_text((string) $activePlan['series']) . cards_text($cardParam === 'gold' ? ' (Healthcare + General)' : ' (Healthcare)')); ?></strong></span>
+                                <span><?= cards_label('Waiting Period:') ?> <strong id="feeWaitRule"><?php echo cards_label($isDiagnosticSelected ? '30 Days' : '30 days after payment'); ?></strong></span>
+                                <span><?= cards_label('Validity:') ?> <strong id="feeValidityRule"><?php echo cards_label($isDiagnosticSelected ? '6 Months' : '365 Days (Unlimited Usage)'); ?></strong></span>
                             </div>
                         </div>
-                        <div style="text-align:right;">
-                            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;">Total Fee</div>
-                            <div class="as-fee-summary-total" id="feeTotal"><?php echo $cardParam === 'gold' ? '&#8377;200' : '&#8377;120'; ?></div>
+                        <div class="as-fee-summary-right">
+                            <div id="feeTotalLabel" style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#5A6478;"><?php echo cards_label($isDiagnosticSelected ? 'Card Registration Fee (Free)' : 'Final Payable Amount'); ?></div>
+                            <div class="as-fee-summary-total" id="feeTotal"><?php echo $isDiagnosticSelected ? cards_label('₹0 (Free)') : ('&#8377;' . e($activePrice)); ?></div>
                         </div>
+                        <p style="flex-basis:100%;font-size:12px;line-height:1.45;color:#5A6478;margin:4px 0 2px;">
+                            <?= cards_label('discount_tieup_disclaimer') ?>
+                        </p>
                     </div>
                 </div>
 
                 <div class="as-form-section">
-                    <h2 class="as-section-heading"><span class="as-step-num">2</span> Personal Details</h2>
+                    <h2 class="as-section-heading"><span class="as-step-num">2</span> <?= cards_label('Personal Details') ?></h2>
                     <div class="as-grid-2">
                         <div class="as-field">
-                            <label class="as-label" for="full_name">Full Name <span class="as-req">*</span></label>
+                            <label class="as-label" for="full_name"><?= cards_label('Full Name') ?> <span class="as-req">*</span></label>
                             <input class="as-input" id="full_name" name="full_name" type="text" required maxlength="200"
-                                   placeholder="Full name as on ID proof"
+                                   placeholder="<?= cards_label('Full name as on ID proof') ?>"
                                    value="<?php echo e((string) ($old['full_name'] ?? $loggedInName)); ?>">
                         </div>
                         <div class="as-field">
-                            <label class="as-label" for="date_of_birth">Date of Birth <span class="as-req">*</span></label>
+                            <label class="as-label" for="date_of_birth"><?= cards_label('Date of Birth') ?> <span class="as-req">*</span></label>
                             <input class="as-input" id="date_of_birth" name="date_of_birth" type="date" required
                                    value="<?php echo e((string) ($old['date_of_birth'] ?? '')); ?>">
                         </div>
                     </div>
 
                     <div class="as-field">
-                        <label class="as-label">Gender <span class="as-req">*</span></label>
+                        <label class="as-label"><?= cards_label('Gender') ?> <span class="as-req">*</span></label>
                         <?php $genderOld = (string) ($old['gender'] ?? ''); ?>
                         <div class="as-pills">
                             <?php foreach (['male' => 'Male', 'female' => 'Female', 'other' => 'Other', 'prefer_not_to_say' => 'Prefer not to say'] as $gVal => $gLabel): ?>
                                 <label class="as-pill">
                                     <input type="radio" name="gender" value="<?php echo e($gVal); ?>" <?php echo $genderOld === $gVal ? 'checked' : ''; ?>>
-                                    <?php echo e($gLabel); ?>
+                                    <?php echo cards_label($gLabel); ?>
                                 </label>
                             <?php endforeach; ?>
                         </div>
@@ -194,90 +313,107 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-grid-2">
                         <div class="as-field">
-                            <label class="as-label" for="mobile">Mobile Number (10 digits) <span class="as-req">*</span></label>
+                            <label class="as-label" for="mobile"><?= cards_label('Mobile Number (10 digits)') ?> <span class="as-req">*</span></label>
                             <input class="as-input" id="mobile" name="mobile" type="tel" required maxlength="10" inputmode="numeric" data-digits-only
-                                   placeholder="10-digit Indian mobile"
+                                   placeholder="<?= cards_label('10-digit Indian mobile') ?>"
                                    value="<?php echo e((string) ($old['mobile'] ?? $loggedInMobile)); ?>">
                         </div>
                         <div class="as-field">
-                            <label class="as-label" for="alternate_mobile">Alternate Mobile Number</label>
+                            <label class="as-label" for="alternate_mobile"><?= cards_label('Alternate Mobile Number') ?></label>
                             <input class="as-input" id="alternate_mobile" name="alternate_mobile" type="tel" maxlength="10" inputmode="numeric" data-digits-only
-                                   placeholder="Optional 10-digit number"
+                                   placeholder="<?= cards_label('Optional 10-digit number') ?>"
                                    value="<?php echo e((string) ($old['alternate_mobile'] ?? '')); ?>">
                         </div>
                     </div>
 
                     <div class="as-grid-2">
                         <div class="as-field" style="margin-bottom:0;">
-                            <label class="as-label" for="email">Email Address <span class="as-req">*</span></label>
+                            <label class="as-label" for="email"><?= cards_label('Email Address') ?> <span class="as-req">*</span></label>
                             <input class="as-input" id="email" name="email" type="email" required maxlength="190"
                                    placeholder="member@example.com"
                                    value="<?php echo e((string) ($old['email'] ?? $loggedInEmail)); ?>">
                         </div>
                         <div class="as-field" style="margin-bottom:0;">
-                            <label class="as-label" for="vendor_code">Authorised Vendor Code (Optional)</label>
+                            <label class="as-label"><?= cards_label('Registration Mode') ?></label>
+                            <div class="as-pills" role="radiogroup" aria-label="<?= cards_label('Registration Mode') ?>">
+                                <label class="as-pill">
+                                    <input type="radio" name="registration_mode" value="self" <?php echo !$isVendorRegMode ? 'checked' : ''; ?>>
+                                    <?= cards_label('Self Registration (No Vendor Code)') ?>
+                                </label>
+                                <label class="as-pill">
+                                    <input type="radio" name="registration_mode" value="vendor" <?php echo $isVendorRegMode ? 'checked' : ''; ?>>
+                                    <?= cards_label('Registration through an Authorised Vendor Code') ?>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="vendorCodeWrap" class="as-subbox <?php echo $isVendorRegMode ? '' : 'as-hidden'; ?>" style="margin-top:14px;margin-bottom:0;">
+                        <div class="as-field" style="margin-bottom:0;">
+                            <label class="as-label" for="vendor_code"><?= cards_label('Authorised Vendor Code') ?></label>
                             <input class="as-input" id="vendor_code" name="vendor_code" type="text" maxlength="30"
-                                   placeholder="e.g. VEN0001" style="text-transform:uppercase;"
-                                   value="<?php echo e((string) ($old['vendor_code'] ?? '')); ?>">
+                                   placeholder="<?= cards_label('e.g. VEN0001') ?>" style="text-transform:uppercase;"
+                                   value="<?php echo e($vendorCodeValue); ?>">
+                            <p class="as-hint" style="margin:6px 0 0;"><?= cards_label('Enter the Authorised Vendor Code to link your registration to the referring vendor.') ?></p>
                         </div>
                     </div>
                 </div>
 
                 <div class="as-form-section">
-                    <h2 class="as-section-heading"><span class="as-step-num">3</span> Address &amp; ID Photograph</h2>
+                    <h2 class="as-section-heading"><span class="as-step-num">3</span> <?= cards_label('Address & ID Photograph') ?></h2>
                     <div class="as-field">
-                        <label class="as-label" for="address">Full Address <span class="as-req">*</span></label>
-                        <textarea class="as-textarea" id="address" name="address" rows="2" required maxlength="1000" placeholder="House No, Street, Area, Taluka..."><?php echo e((string) ($old['address'] ?? '')); ?></textarea>
+                        <label class="as-label" for="address"><?= cards_label('Full Address') ?> <span class="as-req">*</span></label>
+                        <textarea class="as-textarea" id="address" name="address" rows="2" required maxlength="1000" placeholder="<?= cards_label('House No, Street, Area, Taluka...') ?>"><?php echo e((string) ($old['address'] ?? '')); ?></textarea>
                     </div>
 
                     <div class="as-grid-2">
                         <div class="as-field">
-                            <label class="as-label" for="landmark">Landmark</label>
+                            <label class="as-label" for="landmark"><?= cards_label('Landmark') ?></label>
                             <input class="as-input" id="landmark" name="landmark" type="text" maxlength="150"
-                                   placeholder="Nearby landmark (optional)"
+                                   placeholder="<?= cards_label('Nearby landmark (optional)') ?>"
                                    value="<?php echo e((string) ($old['landmark'] ?? '')); ?>">
                         </div>
                         <div class="as-field">
-                            <label class="as-label" for="pincode">Pincode (6 digits) <span class="as-req">*</span></label>
+                            <label class="as-label" for="pincode"><?= cards_label('Pincode (6 digits)') ?> <span class="as-req">*</span></label>
                             <input class="as-input" id="pincode" name="pincode" type="tel" required maxlength="6" inputmode="numeric" data-digits-only
-                                   placeholder="e.g. 411001"
+                                   placeholder="<?= cards_label('e.g. 411001') ?>"
                                    value="<?php echo e((string) ($old['pincode'] ?? '')); ?>">
                         </div>
                     </div>
 
                     <div class="as-grid-2">
                         <div class="as-field">
-                            <label class="as-label" for="district">District <span class="as-req">*</span></label>
+                            <label class="as-label" for="district"><?= cards_label('District') ?> <span class="as-req">*</span></label>
                             <select class="as-select" id="district" name="district" required>
-                                <option value="">-- Select District --</option>
+                                <option value=""><?= cards_label('-- Select District --') ?></option>
                                 <?php $distOld = (string) ($old['district'] ?? ''); ?>
                                 <?php foreach ($districts as $dist): ?>
                                     <option value="<?php echo e($dist); ?>" <?php echo $distOld === $dist ? 'selected' : ''; ?>>
-                                        <?php echo e($dist); ?>
+                                        <?php echo cards_label($dist); ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
                         <div class="as-field">
-                            <label class="as-label" for="district_code">District Code (Optional)</label>
+                            <label class="as-label" for="district_code"><?= cards_label('District Code (Optional)') ?></label>
                             <input class="as-input" id="district_code" name="district_code" type="text" maxlength="20"
-                                   placeholder="Auto-derived if blank (e.g. PUN)" style="text-transform:uppercase;"
+                                   placeholder="<?= cards_label('Auto-derived if blank (e.g. PUN)') ?>" style="text-transform:uppercase;"
                                    value="<?php echo e((string) ($old['district_code'] ?? '')); ?>">
                         </div>
                     </div>
 
                     <div class="as-field" style="margin-bottom:0;">
-                        <label class="as-label" for="photograph">ID Size Photograph (JPEG, PNG, or WebP &bull; Max 2 MB) <span class="as-req">*</span></label>
+                        <label class="as-label" for="photograph"><?= cards_label('ID Size Photograph (JPEG, PNG, or WebP • Max 2 MB)') ?> <span class="as-req">*</span></label>
                         <div class="as-upload-box">
-                            <div id="photoPreviewBox" class="as-upload-preview" aria-label="Photograph preview">
-                                <span>No Photo</span>
+                            <div id="photoPreviewBox" class="as-upload-preview" aria-label="<?= cards_label('Photograph preview') ?>">
+                                <span><?= cards_label('No Photo') ?></span>
                             </div>
                             <div class="as-upload-controls">
                                 <input class="as-input" id="photograph" name="photograph" type="file"
                                        accept="image/jpeg,image/png,image/webp" required>
-                                <p id="photoFileInfo" class="as-hint">Accepted: JPEG, PNG, or WebP up to 2 MB (passport-size photo recommended).</p>
+                                <p id="photoFileInfo" class="as-hint"><?= cards_label('Accepted: JPEG, PNG, or WebP up to 2 MB (passport-size photo recommended).') ?></p>
                                 <p id="photoSizeWarn" class="as-hint as-hidden" style="color:#B91C1C;font-weight:700;">
-                                    Selected file exceeds 2 MB. Please choose a smaller image.
+                                    <?= cards_label('Selected file exceeds 2 MB. Please choose a smaller image.') ?>
                                 </p>
                             </div>
                         </div>
@@ -286,20 +422,20 @@ require_once __DIR__ . '/../../includes/header.php';
 
                 <?php if (!$isLoggedInMember): ?>
                     <div class="as-form-section">
-                        <h2 class="as-section-heading"><span class="as-step-num">4</span> Member Portal Password</h2>
+                        <h2 class="as-section-heading"><span class="as-step-num">4</span> <?= cards_label('Member Portal Password') ?></h2>
                         <div class="as-grid-2">
                             <div class="as-field" style="margin-bottom:0;">
-                                <label class="as-label" for="password">Create Password (min 8 chars) <span class="as-req">*</span></label>
+                                <label class="as-label" for="password"><?= cards_label('Create Password (min 8 chars)') ?> <span class="as-req">*</span></label>
                                 <div class="as-password-wrap">
-                                    <input class="as-input" id="password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
-                                    <button type="button" class="as-toggle-pw" data-toggle-password="password" aria-pressed="false">Show</button>
+                                    <input class="as-input" id="password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="<?= cards_label('At least 8 characters') ?>">
+                                    <button type="button" class="as-toggle-pw" data-toggle-password="password" aria-pressed="false"><?= cards_label('Show') ?></button>
                                 </div>
                             </div>
                             <div class="as-field" style="margin-bottom:0;">
-                                <label class="as-label" for="password_confirm">Confirm Password <span class="as-req">*</span></label>
+                                <label class="as-label" for="password_confirm"><?= cards_label('Confirm Password') ?> <span class="as-req">*</span></label>
                                 <div class="as-password-wrap">
-                                    <input class="as-input" id="password_confirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password" placeholder="Re-enter password">
-                                    <button type="button" class="as-toggle-pw" data-toggle-password="password_confirm" aria-pressed="false">Show</button>
+                                    <input class="as-input" id="password_confirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password" placeholder="<?= cards_label('Re-enter password') ?>">
+                                    <button type="button" class="as-toggle-pw" data-toggle-password="password_confirm" aria-pressed="false"><?= cards_label('Show') ?></button>
                                 </div>
                             </div>
                         </div>
@@ -308,29 +444,30 @@ require_once __DIR__ . '/../../includes/header.php';
 
                 <div class="as-form-section">
                     <h2 class="as-section-heading">
-                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> Terms &amp; Conditions
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Terms & Conditions') ?>
                     </h2>
                     <div class="as-terms-box">
                         <p style="margin:0 0 8px;">
-                            <strong>Important Terms:</strong> Discounts apply <strong>only at participating partner outlets displaying the Aapla Sarthi sticker</strong>,
-                            <strong>only to the named cardholder</strong> (non-transferable, valid ID proof may be required), and the card activates
-                            <strong>after a 30-day pending period</strong> following verified payment.
+                            <strong><?= cards_label('Important Terms:') ?></strong> <?= cards_label('Aapla Suvidha is') ?> <strong><?= cards_label('NOT AN INSURANCE CARD') ?></strong><?= cards_label('. Discounts apply') ?>
+                            <strong><?= cards_label('only at participating partner outlets displaying the Aapla Sarthi sticker') ?></strong>,
+                            <strong><?= cards_label('only to the named cardholder') ?></strong> <?= cards_label('(non-transferable, valid ID proof may be required), and the card activates') ?>
+                            <strong><?= cards_label('after a 30-day pending period') ?></strong> <?= cards_label('following verified payment.') ?>
                         </p>
                         <p style="margin:0;">
-                            Registration fees (Health Card &#8377;120 / Gold Card &#8377;200) are non-refundable and services are valid for 1 year from activation.
+                            <?= cards_label('Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.') ?>
                         </p>
                     </div>
 
                     <label class="as-agree-box">
                         <input type="checkbox" name="terms_accepted" value="1" <?php echo !empty($old['terms_accepted']) ? 'checked' : ''; ?> required>
-                        <span>I accept the Terms &amp; Conditions and confirm that all submitted details are accurate. <span class="as-req">*</span></span>
+                        <span><?= cards_label('I accept the Terms & Conditions and confirm that all submitted details are accurate.') ?> <span class="as-req">*</span></span>
                     </label>
 
                     <div class="as-form-actions">
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
-                            Proceed to Payment (<?php echo $cardParam === 'gold' ? '&#8377;200' : '&#8377;120'; ?>)
+                            <?php echo $isDiagnosticSelected ? cards_label('Register 10% Discount Card In Home Diagnosis (₹0)') : (cards_label('Proceed to Payment (₹') . e($activePrice) . ')'); ?>
                         </button>
-                        <a href="index.php" class="btn btn-outline">Back to Cards</a>
+                        <a href="index.php" class="btn btn-outline"><?= cards_label('Back to Plans') ?></a>
                     </div>
                 </div>
             </form>
@@ -338,6 +475,89 @@ require_once __DIR__ . '/../../includes/header.php';
     </div>
 </section>
 
-<script src="assets/js/cards.js" defer></script>
+<script src="assets/js/cards.js" data-labels="<?= cards_js_labels() ?>" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var feeBox = document.getElementById('feeSummaryBox');
+    var diagCategoryLine = document.getElementById('diagnosticCategoryLine');
+    var benefitLabel = document.getElementById('feeBenefitLabel');
+    var feeCategories = document.getElementById('feeCategories');
+    var waitRule = document.getElementById('feeWaitRule');
+    var validityRule = document.getElementById('feeValidityRule');
+    var feeTotalLabel = document.getElementById('feeTotalLabel');
+    var feeTotal = document.getElementById('feeTotal');
+    var submitBtn = document.getElementById('registerSubmitBtn');
+    var radios = document.querySelectorAll('input[name="plan_key"]');
+
+    function syncDiagnosticSummary() {
+        var checked = document.querySelector('input[name="plan_key"]:checked');
+        var isDiag = Boolean(checked && checked.value === 'diagnostic');
+        if (feeBox) {
+            feeBox.classList.toggle('is-diagnostic', isDiag);
+        }
+        if (diagCategoryLine) {
+            diagCategoryLine.classList.toggle('as-hidden', !isDiag);
+        }
+        if (benefitLabel) {
+            benefitLabel.textContent = isDiag ? <?= json_encode(cards_text('Benefit:'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Eligible Categories:'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (feeCategories && isDiag) {
+            feeCategories.textContent = <?= json_encode(cards_text('10% Discount on Home Diagnosis Only'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (waitRule) {
+            waitRule.textContent = isDiag ? <?= json_encode(cards_text('30 Days'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('30 days after payment'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (validityRule) {
+            validityRule.textContent = isDiag ? <?= json_encode(cards_text('6 Months'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('365 Days (Unlimited Usage)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (feeTotalLabel) {
+            feeTotalLabel.textContent = isDiag ? <?= json_encode(cards_text('Card Registration Fee (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Final Payable Amount'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (feeTotal && isDiag) {
+            feeTotal.textContent = <?= json_encode(cards_text('₹0 (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (submitBtn && isDiag) {
+            submitBtn.textContent = <?= json_encode(cards_text('Register 10% Discount Card In Home Diagnosis (₹0)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+    }
+
+    radios.forEach(function (r) {
+        r.addEventListener('change', syncDiagnosticSummary);
+    });
+    syncDiagnosticSummary();
+
+    var modeRadios = document.querySelectorAll('input[name="registration_mode"]');
+    var vendorWrap = document.getElementById('vendorCodeWrap');
+    var vendorInput = document.getElementById('vendor_code');
+
+    function syncVendorMode(clearIfSelf) {
+        var selectedMode = document.querySelector('input[name="registration_mode"]:checked');
+        var hasCode = Boolean(vendorInput && vendorInput.value.trim() !== '');
+        if (clearIfSelf && selectedMode && selectedMode.value === 'self') {
+            if (vendorInput) {
+                vendorInput.value = '';
+            }
+            hasCode = false;
+        } else if (hasCode && (!selectedMode || selectedMode.value !== 'vendor')) {
+            var vendorRadio = document.querySelector('input[name="registration_mode"][value="vendor"]');
+            if (vendorRadio) {
+                vendorRadio.checked = true;
+                selectedMode = vendorRadio;
+            }
+        }
+        var isVendorMode = Boolean(selectedMode && selectedMode.value === 'vendor') || hasCode;
+        if (vendorWrap) {
+            vendorWrap.classList.toggle('as-hidden', !isVendorMode);
+        }
+    }
+
+    modeRadios.forEach(function (r) {
+        r.addEventListener('change', function () {
+            syncVendorMode(true);
+        });
+    });
+    syncVendorMode(false);
+});
+</script>
 <?php
 require_once __DIR__ . '/../../includes/footer.php';

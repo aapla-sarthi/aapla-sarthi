@@ -80,6 +80,103 @@ if (!function_exists('verify_user_password')) {
     }
 }
 
+if (!function_exists('create_login_instance_id')) {
+    /**
+     * Create a high-entropy identifier for a single authenticated login instance.
+     */
+    function create_login_instance_id(): string
+    {
+        return bin2hex(random_bytes(32));
+    }
+}
+
+if (!function_exists('persist_login_instance')) {
+    /**
+     * Persist login instance state when the central migration has been applied.
+     * Missing table support is handled as a graceful compatibility fallback.
+     */
+    function persist_login_instance(string $instanceId, int $userId, string $role): bool
+    {
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'INSERT INTO login_instances
+                 (login_instance_id, user_id, role, session_id_hash, ip_address, user_agent)
+                 VALUES (?, ?, ?, ?, ?, ?)'
+            );
+            return $stmt->execute([
+                $instanceId,
+                $userId,
+                $role,
+                hash('sha256', session_id()),
+                mb_substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+                mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
+            ]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login instance persistence skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('touch_login_instance')) {
+    function touch_login_instance(string $instanceId): void
+    {
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET last_activity_at = CURRENT_TIMESTAMP
+                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+            );
+            $stmt->execute([$instanceId]);
+        } catch (Throwable $e) {
+            // Authentication remains available before the Team G migration is applied.
+        }
+    }
+}
+
+if (!function_exists('revoke_login_instance')) {
+    function revoke_login_instance(?string $instanceId): bool
+    {
+        if ($instanceId === null || $instanceId === '') {
+            return false;
+        }
+
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                 WHERE login_instance_id = ?'
+            );
+            return $stmt->execute([$instanceId]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login instance revocation skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('is_login_instance_active')) {
+    function is_login_instance_active(string $instanceId): bool
+    {
+        try {
+            $pdo = get_db_connection();
+            $stmt = $pdo->prepare(
+                'SELECT COUNT(*)
+                 FROM login_instances
+                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+            );
+            $stmt->execute([$instanceId]);
+            return (int) $stmt->fetchColumn() === 1;
+        } catch (Throwable $e) {
+            // Before migration: do not invalidate existing PHP sessions.
+            return true;
+        }
+    }
+}
+
 if (!function_exists('establish_authenticated_session')) {
     /**
      * Store verified user identity inside the session after regenerating session ID.
@@ -98,6 +195,7 @@ if (!function_exists('establish_authenticated_session')) {
         }
 
         regenerate_session_safely();
+        $loginInstanceId = create_login_instance_id();
 
         $_SESSION['auth_user'] = [
             'id' => $userContext['id'],
@@ -105,7 +203,9 @@ if (!function_exists('establish_authenticated_session')) {
             'display_name' => (string) ($userContext['display_name'] ?? ''),
             'status' => (string) ($userContext['status'] ?? ''),
             'logged_in_at' => time(),
+            'login_instance_id' => $loginInstanceId,
         ];
+        persist_login_instance($loginInstanceId, (int) $userContext['id'], $role);
     }
 }
 
@@ -122,7 +222,20 @@ if (!function_exists('is_logged_in')) {
             return false;
         }
 
-        return is_valid_role((string) $user['role']);
+        if (!is_valid_role((string) $user['role'])) {
+            return false;
+        }
+
+        $instanceId = (string) ($user['login_instance_id'] ?? '');
+        if ($instanceId !== '' && !is_login_instance_active($instanceId)) {
+            unset($_SESSION['auth_user']);
+            return false;
+        }
+
+        if ($instanceId !== '') {
+            touch_login_instance($instanceId);
+        }
+        return true;
     }
 }
 
@@ -137,6 +250,16 @@ if (!function_exists('current_user')) {
         }
 
         return $_SESSION['auth_user'];
+    }
+}
+
+if (!function_exists('auth_user')) {
+    /**
+     * Alias for current_user(): return the authenticated user's session payload, or null if guest.
+     */
+    function auth_user(): ?array
+    {
+        return current_user();
     }
 }
 
@@ -257,6 +380,9 @@ if (!function_exists('logout_user')) {
     function logout_user(): void
     {
         start_secure_session();
+        $user = $_SESSION['auth_user'] ?? null;
+        $instanceId = is_array($user) ? (string) ($user['login_instance_id'] ?? '') : '';
+        revoke_login_instance($instanceId !== '' ? $instanceId : null);
         unset($_SESSION['auth_user']);
         destroy_session_safely();
     }
@@ -669,6 +795,184 @@ if (!function_exists('log_audit')) {
                 $e->getMessage()
             ));
             return false;
+        }
+    }
+}
+
+if (!function_exists('log_system_event')) {
+    /**
+     * Persist an application or error event into system_logs (database/schema.sql).
+     * Never throws so logging cannot break calling workflows.
+     */
+    function log_system_event(
+        PDO $pdo,
+        string $action,
+        string $module,
+        ?string $description = null,
+        ?int $userId = null
+    ): bool {
+        $cleanAction = trim($action);
+        $cleanModule = trim($module);
+        if ($cleanAction === '' || $cleanModule === '') {
+            return false;
+        }
+
+        try {
+            $actor = $userId;
+            if ($actor === null) {
+                $raw = current_user_id();
+                $actor = ($raw !== null && is_numeric((string) $raw) && (int) $raw > 0) ? (int) $raw : null;
+            }
+            $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO system_logs (user_id, action, description, module, ip_address)
+                 VALUES (:user_id, :action, :description, :module, :ip_address)'
+            );
+            return $stmt->execute([
+                ':user_id'     => $actor,
+                ':action'      => mb_substr($cleanAction, 0, 100),
+                ':description' => $description !== null ? mb_substr($description, 0, 4000) : null,
+                ':module'      => mb_substr($cleanModule, 0, 100),
+                ':ip_address'  => $ipAddress !== '' ? $ipAddress : null,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi SystemLog Fallback] ' . $cleanModule . '/' . $cleanAction . ': ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('create_password_reset_token')) {
+    /**
+     * Issue a single-use SHA-256 hashed token in password_resets ('password_reset' or 'activation').
+     * Invalidates any previous unused tokens of the same purpose for the user.
+     */
+    function create_password_reset_token(
+        PDO $pdo,
+        int $userId,
+        int $ttlSeconds = 3600,
+        string $purpose = 'password_reset'
+    ): string {
+        $ttl = max(300, min(604800, $ttlSeconds));
+        $cleanPurpose = in_array($purpose, ['password_reset', 'activation'], true) ? $purpose : 'password_reset';
+        $rawToken = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $rawToken);
+        $expiresAt = date('Y-m-d H:i:s', time() + $ttl);
+
+        $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND purpose = :purpose AND used_at IS NULL')
+            ->execute([':uid' => $userId, ':purpose' => $cleanPurpose]);
+
+        $pdo->prepare(
+            'INSERT INTO password_resets (user_id, purpose, token_hash, expires_at)
+             VALUES (:uid, :purpose, :hash, :exp)'
+        )->execute([
+            ':uid'     => $userId,
+            ':purpose' => $cleanPurpose,
+            ':hash'    => $tokenHash,
+            ':exp'     => $expiresAt,
+        ]);
+
+        return $rawToken;
+    }
+}
+
+if (!function_exists('verify_password_reset_token')) {
+    /**
+     * Validate a raw password reset token against password_resets without consuming it.
+     *
+     * @return array<string, mixed>|null Matching reset + user row if valid and unexpired.
+     */
+    function verify_password_reset_token(PDO $pdo, string $rawToken): ?array
+    {
+        $clean = trim($rawToken);
+        if (!preg_match('/^[a-f0-9]{64}$/i', $clean)) {
+            return null;
+        }
+
+        $tokenHash = hash('sha256', strtolower($clean));
+        $stmt = $pdo->prepare(
+            'SELECT pr.id AS reset_id, pr.user_id, pr.purpose, pr.expires_at, u.email, u.mobile, u.status
+             FROM password_resets pr
+             INNER JOIN users u ON u.id = pr.user_id
+             WHERE pr.token_hash = :hash
+               AND pr.used_at IS NULL
+               AND pr.expires_at > NOW()
+             LIMIT 1'
+        );
+        $stmt->execute([':hash' => $tokenHash]);
+        return $stmt->fetch() ?: null;
+    }
+}
+
+if (!function_exists('consume_password_reset_token')) {
+    /**
+     * Consume a valid password reset token atomically and update the user's password hash.
+     *
+     * @return array{success: bool, error?: string, user_id?: int}
+     */
+    function consume_password_reset_token(PDO $pdo, string $rawToken, string $newPassword): array
+    {
+        $clean = trim($rawToken);
+        if (!preg_match('/^[a-f0-9]{64}$/i', $clean)) {
+            return ['success' => false, 'error' => 'Invalid or malformed password reset token.'];
+        }
+        if (strlen($newPassword) < 8) {
+            return ['success' => false, 'error' => 'Password must be at least 8 characters long.'];
+        }
+
+        $tokenHash = hash('sha256', strtolower($clean));
+
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'SELECT pr.id AS reset_id, pr.user_id, pr.purpose, pr.expires_at, pr.used_at, u.status
+                 FROM password_resets pr
+                 INNER JOIN users u ON u.id = pr.user_id
+                 WHERE pr.token_hash = :hash
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $stmt->execute([':hash' => $tokenHash]);
+            $row = $stmt->fetch();
+
+            if (!$row || $row['used_at'] !== null || strtotime((string) $row['expires_at']) <= time()) {
+                $pdo->rollBack();
+                return ['success' => false, 'error' => 'This password reset link has expired or has already been used.'];
+            }
+
+            if (in_array((string) $row['status'], ['blocked', 'rejected'], true)) {
+                $pdo->rollBack();
+                return ['success' => false, 'error' => 'This account is blocked or rejected and cannot reset its password.'];
+            }
+
+            $userId = (int) $row['user_id'];
+            $purpose = (string) ($row['purpose'] ?? 'password_reset');
+            $newHash = hash_user_password($newPassword);
+
+            if ($purpose === 'activation' && (string) $row['status'] === 'pending') {
+                $pdo->prepare("UPDATE users SET password_hash = :hash, status = 'active' WHERE id = :uid")
+                    ->execute([':hash' => $newHash, ':uid' => $userId]);
+            } else {
+                $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :uid')
+                    ->execute([':hash' => $newHash, ':uid' => $userId]);
+            }
+
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL')
+                ->execute([':uid' => $userId]);
+
+            $auditAction = $purpose === 'activation' ? 'account_activated' : 'password_reset_completed';
+            $auditDetail = $purpose === 'activation' ? 'Password set via activation token' : 'Password updated via reset token';
+            log_audit($pdo, $auditAction, 'users', $userId, $auditDetail);
+            $pdo->commit();
+
+            return ['success' => true, 'user_id' => $userId, 'purpose' => $purpose];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[Aapla Sarthi Auth] consume_password_reset_token error: ' . $e->getMessage());
+            return ['success' => false, 'error' => 'Unable to reset password right now. Please try again.'];
         }
     }
 }
