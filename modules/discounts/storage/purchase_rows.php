@@ -103,7 +103,9 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
         LEFT JOIN service_providers asp_profile ON asp_profile.id = dp.asp_id
         WHERE dp.purchase_reference = :reference
         SQL;
-    $rows = discount_storage_query($pdo, $sql . ($forUpdate ? ' FOR UPDATE' : ''), [
+    // The parent already has an exclusive lock. Share-lock its snapshot, including profile links,
+    // without requiring write permissions on the identity tables.
+    $rows = discount_storage_query($pdo, $sql . ($forUpdate ? ' LOCK IN SHARE MODE' : ''), [
         'reference' => discount_storage_reference($reference),
     ])->fetchAll(PDO::FETCH_ASSOC);
     // The unique index uses a case-insensitive collation.

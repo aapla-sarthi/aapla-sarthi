@@ -458,7 +458,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
 
             scriptToken($pdo, $secondEntry['form_token']);
             $pdo->expect('WHERE purchase_reference = :reference FOR UPDATE', ['reference' => PURCHASE_REFERENCE], [[PURCHASE_REFERENCE]]);
-            $pdo->expect('WHERE dp.purchase_reference = :reference FOR UPDATE', ['reference' => PURCHASE_REFERENCE], [purchaseRow($firstRow)]);
+            $pdo->expect('WHERE dp.purchase_reference = :reference LOCK IN SHARE MODE', ['reference' => PURCHASE_REFERENCE], [purchaseRow($firstRow)]);
             scriptSave($pdo, $secondEntry, $secondRow);
             $pdo->expect('SELECT RELEASE_LOCK', lockName($secondEntry['form_token']), [[1]]);
             $store->atomic(static function () use ($pdo, $store, $first, $firstEntry, $secondEntry): array {
@@ -529,7 +529,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         $evidence->hold = null;
         scriptToken($pdo, $token);
         $pdo->expect('WHERE purchase_reference = :reference FOR UPDATE', ['reference' => PURCHASE_REFERENCE], [[PURCHASE_REFERENCE]]);
-        $pdo->expect('WHERE dp.purchase_reference = :reference FOR UPDATE', ['reference' => PURCHASE_REFERENCE], [
+        $pdo->expect('WHERE dp.purchase_reference = :reference LOCK IN SHARE MODE', ['reference' => PURCHASE_REFERENCE], [
             purchaseRow(dbEntry(submission('ASP'), '90')),
         ]);
         $pdo->expect('SELECT RELEASE_LOCK', lockName($token), [[1]]);
@@ -615,7 +615,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         $pdo->expect('FROM members m', ['member_code' => 'M-TEST', 'card_number' => 'M-TEST'], [['id' => 11, 'user_id' => 101]]);
         $pdo->expect('FROM service_providers', ['code' => 'ASP-TEST'], [['id' => '22', 'user_id' => '202']]);
         $pdo->expect('WHERE purchase_reference = :reference FOR UPDATE', ['reference' => PURCHASE_REFERENCE], [[PURCHASE_REFERENCE]]);
-        $pdo->expect('WHERE dp.purchase_reference = :reference FOR UPDATE', ['reference' => PURCHASE_REFERENCE], [
+        $pdo->expect('WHERE dp.purchase_reference = :reference LOCK IN SHARE MODE', ['reference' => PURCHASE_REFERENCE], [
             purchaseRow(dbEntry(submission('member'), '90')),
         ]);
         $generated = null;

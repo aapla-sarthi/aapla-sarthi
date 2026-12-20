@@ -13,6 +13,35 @@ if (isset($groupNames[$group])) {
     usort($reports, static fn(array $a, array $b): int => strcasecmp($a[$group], $b[$group]));
 }
 
+if (($_GET['export'] ?? '') === 'csv') {
+    if (!$financialReportingAvailable) {
+        http_response_code(503);
+        exit('Financial export is unavailable until reconciliation holds can be checked.');
+    }
+    $output = fopen('php://output', 'wb');
+    if ($output === false) {
+        http_response_code(503);
+        exit('Financial export is temporarily unavailable.');
+    }
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="aapla-sarthi-reports.csv"');
+    fputcsv($output, ['PURCHASE REFERENCE', 'MEMBER', 'ASP', 'DATE', 'BILL AMOUNT', 'DISCOUNT', 'STATUS'], ',', '"', '', "\r\n");
+    foreach ($reports as $report) {
+        if ($report['status'] !== 'Verified') {
+            continue;
+        }
+        $cells = [];
+        foreach (['ref', 'member', 'asp', 'date'] as $column) {
+            $cell = $report[$column];
+            $cells[] = preg_match('/\A(?:[\x00-\x1f]|[\s\p{Cf}]*[=+@-])/u', $cell) === 1 ? "'" . $cell : $cell;
+        }
+        fputcsv($output, [...$cells, $report['bill'], $report['discount'], $report['status']], ',', '"', '', "\r\n");
+    }
+    fclose($output);
+    exit;
+}
+$exportQuery = http_build_query($reportFilters + ['reference'=>$reference, 'page'=>$page, 'export'=>'csv']);
+
 $basePath = '../../';
 $pageTitle = 'Reports | Aapla Sarthi';
 $activeNav = '';
@@ -82,8 +111,9 @@ h1 {margin-top:4px;color:var(--dark);font-size:27px;}
 .filters {display:flex;gap:12px;flex-wrap:wrap;padding:17px 22px;}
 input,select {padding:11px;border:1px solid var(--line);border-radius:8px;background:#f7faff;color:var(--ink);}
 input {flex:1;min-width:180px;}
-button {padding:11px 17px;border:0;border-radius:8px;background:var(--blue);color:white;font-weight:700;cursor:pointer;}
-button:hover {background:var(--dark);}
+button,#exportCsv {padding:11px 17px;border:0;border-radius:8px;background:var(--blue);color:white;font-weight:700;cursor:pointer;}
+#exportCsv {text-decoration:none;}
+button:hover,#exportCsv:hover {background:var(--dark);}
 .table-wrap {overflow-x:auto;}
 table {width:100%;min-width:800px;border-collapse:collapse;}
 th {padding:13px 16px;background:#f7faff;color:#73849a;text-align:left;font-size:9px;letter-spacing:.7px;}
@@ -190,7 +220,7 @@ td:first-child {color:var(--blue);font-weight:750;}
 
         <button type="submit">Apply filters</button>
         <?php if ($financialReportingAvailable): ?>
-        <button type="button" id="exportCsv">Export this page</button>
+        <a id="exportCsv" href="?<?= h($exportQuery) ?>">Export verified rows on this page</a>
         <?php endif; ?>
     </form>
 
@@ -239,40 +269,5 @@ td:first-child {color:var(--blue);font-weight:750;}
 
 </div>
 </div>
-
-<?php if ($financialReportingAvailable): ?>
-<script>
-
-document.getElementById('exportCsv').addEventListener('click', function () {
-    const rows = [
-        ...document.querySelectorAll('#reportTable thead tr'),
-        ...document.querySelectorAll('#reportTable tbody tr.report-row')
-    ].filter(row => row.style.display !== 'none');
-
-    const csv = rows.map(row =>
-        [...row.querySelectorAll('th,td')].map(cell =>
-            '"' + cell.innerText.replace(/^([\s]*[=+@-])/, "'$1").replace(/"/g, '""') + '"'
-        ).join(',')
-    ).join('\r\n');
-
-    const blob = new Blob([csv], {
-        type: 'text/csv;charset=utf-8;'
-    });
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = 'aapla-sarthi-reports.csv';
-    link.click();
-
-    URL.revokeObjectURL(url);
-});
-
-
-
-
-</script>
-<?php endif; ?>
 
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

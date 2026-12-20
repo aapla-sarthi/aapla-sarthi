@@ -67,6 +67,11 @@ try {
         && $trace->receiptAbsent && !$trace->writeStarted, 'validation infrastructure failure classified before writes');
 
     $db->noFacts = false;
+    $db->aspCategory = '4';
+    $result = D\submit_discount($input, $boundary, $validation, $store, attempt: $trace);
+    check_hardening($result['code'] === 'UNAVAILABLE' && !$db->purchases && !$trace->writeStarted,
+        'offer facts cannot substitute an ASP category different from the active shared profile');
+    $db->aspCategory = '3';
     $db->card = 'H-999';
     $result = D\submit_discount($input, $boundary, $validation, $store, attempt: $trace);
     check_hardening($result['code'] === 'INVALID_INPUT' && $trace->status === D\DiscountAttemptStatus::Rejected

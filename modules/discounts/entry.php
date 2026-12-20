@@ -123,8 +123,9 @@ require_once __DIR__ . '/../../includes/header.php';
                     <span class="disc-error" data-for="asp_code" aria-live="polite"></span>
                 </div>
                 <div class="disc-field">
-                    <label for="card_number">H or G card number, if applicable</label>
-                    <input type="text" id="card_number" name="card_number" autocomplete="off">
+                    <label for="card_number">H or G card number</label>
+                    <input type="text" id="card_number" name="card_number" autocomplete="off" required>
+                    <span class="disc-error" data-for="card_number" aria-live="polite"></span>
                 </div>
                 <div class="disc-field">
                     <label for="service_delivered">Service delivered</label>

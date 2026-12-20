@@ -41,6 +41,11 @@ enum DiscountSubmissionNoticeScope: string
 {
     case Submission = 'submission';
     case Purchase = 'purchase';
+
+    public function sourceEventType(): string
+    {
+        return $this === self::Submission ? 'discount_submission_source' : 'discount_submission_purchase_source';
+    }
 }
 
 /** Require an explicit, approved choice of scope and trigger. */
@@ -113,11 +118,17 @@ final readonly class DiscountNotificationClaim
 
 final readonly class DiscountMailMessage
 {
-    public function __construct(public string $recipient, public string $subject, public string $body)
+    public function __construct(
+        public string $recipient,
+        public string $subject,
+        public string $body,
+        public string $emailType = 'discount',
+    )
     {
         if (filter_var($recipient,FILTER_VALIDATE_EMAIL) === false
             || preg_match('/[\x00-\x1f\x7f]/',$recipient) !== 0
-            || $subject === '' || preg_match('/[\x00-\x1f\x7f]/',$subject) !== 0 || trim($body) === '') {
+            || $subject === '' || preg_match('/[\x00-\x1f\x7f]/',$subject) !== 0 || trim($body) === ''
+            || !in_array($emailType, ['discount', 'discount_reminder', 'discount_submission'], true)) {
             throw new InvalidArgumentException('Invalid notification message.');
         }
     }

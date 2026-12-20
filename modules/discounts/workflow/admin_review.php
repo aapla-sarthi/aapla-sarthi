@@ -279,15 +279,6 @@ function discount_admin_report(PDO $pdo, int $page, array $filters, array $repor
     return [$records, $count > $offset + 25, [], [], null, $summary];
 }
 
-function discount_reconciliation_for_review(PDO $pdo, ?DiscountStorageEvidence $evidence, string $purchaseId): ?bool
-{
-    try {
-        return $evidence?->reconciliationRequired($pdo, $purchaseId);
-    } catch (DiscountReconciliationUnrecorded) {
-        return null;
-    }
-}
-
 /** A reference and purchase ID must each identify only one report row. */
 function discount_require_unique_report_purchases(array $rows): void
 {

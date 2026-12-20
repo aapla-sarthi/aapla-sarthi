@@ -93,7 +93,7 @@ function member5_snapshot(SprintDb $db, string $ref): array
     SprintDb::$role = 'admin';
     $row = D\get_discount_review($db, $ref);
     if ($row === null) throw new RuntimeException('Fixture purchase is missing');
-    return ['purchase_created_at'=>1000,'reconciliation_required'=>$db->hold] + $row;
+    return ['purchase_created_at'=>1000,'reconciliation_required'=>$db->holdUnrecorded ? null : $db->hold] + $row;
 }
 
 function member5_totals(array $purchase): array
@@ -141,12 +141,14 @@ foreach (['member'=>'asp','asp'=>'member'] as $first=>$second) {
     $verify = member5_command($db,$ref,'verify');
     member5_check(member5_apply($db,$provider,$verify) === ['code'=>'BLOCKED','reason'=>'missing_submission']
         && !$db->adminAudit, "$first one-sided verification blocked");
+    $db->holdUnrecorded = true;
     $correction = member5_command($db,$ref,'correct',$one['reference_id']) + [
         'bill_amount'=>'100.00','discount_amount'=>'9.99','reason'=>'Receipt accurately recorded',
     ];
     $original = $db->entries[11];
     member5_check(member5_apply($db,$provider,$correction) === ['code'=>'SAVED']
-        && $db->entries[11]['discount_amount'] === '9.99' && count($db->entries) === 1, "$first one-sided correction saves only selected entry");
+        && $db->entries[11]['discount_amount'] === '9.99' && count($db->entries) === 1,
+        "$first individual correction can save with an unrecorded hold decision");
     member5_check($db->adminOriginals[11]['discount_amount'] === $original['discount_amount']
         && $db->adminAudit[0]['original'] === $db->adminOriginals[11] && $db->adminAudit[0]['admin_account_id'] === '303'
         && $db->adminAudit[0]['target_receipts'] === [$one['reference_id']] && $db->adminAudit[0]['reason'] === $correction['reason'],
@@ -154,6 +156,7 @@ foreach (['member'=>'asp','asp'=>'member'] as $first=>$second) {
     member5_check(member5_apply($db,$provider,$correction) === ['code'=>'STALE'] && count($db->adminAudit) === 1,
         "$first identical Admin POST cannot repeat the write");
 
+    $db->holdUnrecorded = false;
     $two = member5_submit($db,$provider,$second,$ref);
     member5_check($two['code'] === 'ACCEPTED' && count($db->noticeEvents) === 2
         && $db->noticeEvents[12]->purchaseId === $notice->purchaseId
@@ -170,6 +173,11 @@ foreach (['member'=>'asp','asp'=>'member'] as $first=>$second) {
     member5_check(D\discount_purchase_review_policy($snapshot)['financial_comparison'] === 'matched'
         && member5_totals($snapshot)['verified_count'] === 0, "$first new financial match stays pending until Admin verification");
 
+    $db->holdUnrecorded = true;
+    $verify = member5_command($db,$ref,'verify');
+    member5_check(member5_apply($db,$provider,$verify) === ['code'=>'BLOCKED','reason'=>'clearance_required'],
+        "$first matching pair still needs explicit reconciliation clearance");
+    $db->holdUnrecorded = false;
     $verify = member5_command($db,$ref,'verify');
     member5_check(member5_apply($db,$provider,$verify) === ['code'=>'SAVED'], "$first explicit matching verification commits");
     $totals = member5_totals(member5_snapshot($db,$ref));
@@ -197,10 +205,11 @@ foreach (['member'=>'asp','asp'=>'member'] as $first=>$second) {
     $provider = new AdminTestEvidence();
     $one = member5_submit($db,$provider,$first);
     $ref = $one['purchase_reference'];
+    $db->holdUnrecorded = true;
     $reject = member5_command($db,$ref,'reject',$one['reference_id']);
     member5_check(member5_apply($db,$provider,$reject) === ['code'=>'SAVED'] && count($db->entries) === 1
         && $db->entries[11]['status'] === 'rejected' && $db->entries[11]['discount_amount'] === '10.00',
-        "$first Admin can reject just the existing submission");
+        "$first Admin can reject just the existing submission without a recorded hold decision");
     member5_check($db->adminAudit[0]['before'][$first === 'member' ? 'member_entry' : 'asp_entry']['status'] === 'pending'
         && $db->adminAudit[0]['target_receipts'] === [$one['reference_id']], "$first individual rejection audit prior state");
 }
@@ -255,7 +264,7 @@ member5_check(member5_apply($db,$provider,$cmd) === ['code'=>'FORBIDDEN'] && !$d
 SprintDb::$role='admin';
 $db->queries=[];
 member5_check(member5_apply($db,$provider,$cmd,true) === ['code'=>'FORBIDDEN'] && !$db->adminAudit
-    && in_array(true,array_map(static fn($query)=>str_contains($query,'FOR UPDATE') && str_contains($query,'FROM users u'),$db->queries),true),
+    && in_array(true,array_map(static fn($query)=>str_contains($query,'LOCK IN SHARE MODE') && str_contains($query,'FROM users u'),$db->queries),true),
     'role revocation caught on transactional Admin recheck');
 $db->active=true;
 

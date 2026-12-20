@@ -15,7 +15,14 @@ function m4page(string $url,array $f,int $page): string {$f['page']=$page;return
 <?php endif; ?>
 <div class="m4-main" role="region" aria-label="Discount history"><div class="m4-kicker">YOUR ACCOUNT / DISCOUNTS</div><div class="m4-intro"><div><h1>Discount history</h1><p>Track your purchases, submissions and verification progress in one place.</p></div><span class="m4-readonly">Read-only report</span></div>
 <?php if($error!==null): ?><section class="m4-alert" role="alert"><strong>Unable to load history</strong><p><?=h($error)?></p><a href="<?=h($self)?>">Reset filters and retry</a></section><?php else: ?>
+<?php if (!empty($summary['financial_reporting_available'])): ?>
+<div class="m4-note" role="status">
+  Verified purchases <?=h($summary['verified_count'])?> · Bill <?=h(displayMoney($summary['bill_total']))?>
+  · Discount <?=h(displayMoney($summary['discount_total']))?> · Payable <?=h(displayMoney($summary['payable_total']))?>
+</div>
+<?php else: ?>
 <div class="m4-note" role="status">Financial totals are unavailable until reconciliation holds can be checked. You can still view your own submitted amounts.</div>
+<?php endif; ?>
 <section class="m4-panel"><div class="m4-panelhead"><div><h2>Purchase records</h2><p>Filter by purchase creation date, reference or status.</p></div><span class="m4-count"><?=h($summary['purchases'])?> records</span></div>
 <form method="get" action="<?=h($self)?>" class="m4-filters"><label class="m4-search">Search<input name="q" maxlength="100" value="<?=h($f['q'])?>" placeholder="Reference or partner/member code"></label><label>Period<select name="period"><?php m4option($periods,$f['period']);?></select></label><label>From (custom)<input type="date" name="from" value="<?=h($f['from'])?>"></label><label>To (custom)<input type="date" name="to" value="<?=h($f['to'])?>"></label><label>Submission progress<select name="progress"><?php m4option(STATUSES,$f['progress']);?></select></label><label>Review status<select name="review"><?php m4option(REVIEWS,$f['review']);?></select></label><div class="m4-actions"><button type="submit">Apply filters</button><a href="<?=h($self)?>">Reset</a></div></form>
 <?php if(!$result['rows']): ?><div class="m4-empty"><span aria-hidden="true">◎</span><h3>No purchases found</h3><p>No records match the current filters. Try another date or status.</p></div><?php else: ?><div class="m4-scroll" tabindex="0" role="region" aria-label="Purchase history table"><table><thead><tr><th scope="col">Purchase / date</th><th scope="col"><?= $role==='asp'?'Member code':'Service provider' ?></th><th scope="col">Your submission</th><th scope="col">Your bill</th><th scope="col">Your discount</th><th scope="col">Your payable</th><th scope="col">Submission progress</th><th scope="col">Review</th></tr></thead><tbody>
