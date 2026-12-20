@@ -98,16 +98,11 @@ if (is_file($centralAuth) && filesize($centralAuth) > 0) {
 
 $isAdminArea = defined('ASP_ADMIN_AREA') && ASP_ADMIN_AREA === true;
 if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
-    $isHttps = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-    session_name($isAdminArea ? 'AS_ADMIN' : 'AS_ASP');
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'secure'   => $isHttps,
-        'httponly' => true,
-        'samesite' => $isAdminArea ? 'Strict' : 'Lax',
-    ]);
-    session_start();
+    if (function_exists('start_secure_session')) {
+        start_secure_session();
+    } else {
+        session_start();
+    }
 }
 
 if (PHP_SAPI !== 'cli') {
@@ -120,9 +115,11 @@ if (PHP_SAPI !== 'cli') {
 }
 
 // ---------------------------------------------------------------- Helpers
-function e(?string $value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+if (!function_exists('e')) {
+    function e(string|int|float|null $value): string
+    {
+        return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
 }
 
 function redirect(string $to): never
