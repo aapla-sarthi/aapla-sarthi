@@ -1,17 +1,21 @@
 <?php
 /**
- * Admin Login Fallback for Team E local testing (compatible with Team G users table).
+ * Admin Login for Team E controls (uses central RBAC + login_instances session tracking).
  */
 declare(strict_types=1);
 
 define('DIST_ADMIN_AREA', true);
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
-if (
-    !empty($_SESSION['admin']['id'])
-    || (function_exists('current_user_role') && current_user_role() === 'admin')
-) {
-    dist_redirect('approvals.php');
+dist_clear_legacy_session_keys();
+if (is_logged_in() && current_user_role() === 'admin') {
+    $currentAdminId = (int) (current_user_id() ?? 0);
+    if (dist_user_has_active_role($pdo, $distSchema, $currentAdminId, 'admin')) {
+        dist_redirect('approvals.php');
+    }
+    dist_logout_distributor();
+    start_secure_session();
+    dist_clear_legacy_session_keys();
 }
 
 $error = '';
@@ -22,28 +26,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = dist_post('username');
     $password = (string) ($_POST['password'] ?? '');
 
-    $userMode = $distSchema->userSchemaMode();
-    if (!in_array($userMode, ['admin_draft', 'rbac_tables'], true)) {
-        $error = 'Admin authentication schema is pending database setup (users.password_hash missing).';
+    if ($username === '' || $password === '') {
+        $error = 'Enter your admin email or mobile number and password.';
+    } elseif ($distSchema->userSchemaMode() !== 'rbac_tables') {
+        $error = 'Central admin RBAC schema is unavailable.';
     } else {
         $hasLockoutCols = $distSchema->hasColumn('users', 'failed_logins') && $distSchema->hasColumn('users', 'locked_until');
-        if ($userMode === 'rbac_tables') {
-            $stmt = $pdo->prepare(
-                "SELECT u.*
-                 FROM users u
-                 INNER JOIN user_roles ur ON ur.user_id = u.id
-                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin'
-                 WHERE (u.email = ? OR u.mobile = ?)
-                 LIMIT 1"
-            );
-            $stmt->execute([strtolower($username), $username]);
-        } else {
-            $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? AND role = 'admin' LIMIT 1");
-            $stmt->execute([$username]);
-        }
+        $roleActiveFilter = $distSchema->hasColumn('roles', 'is_active') ? ' AND r.is_active = 1' : '';
+        $stmt = $pdo->prepare(
+            "SELECT u.*
+             FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin'{$roleActiveFilter}
+             WHERE (u.email = ? OR u.mobile = ?)
+             LIMIT 1"
+        );
+        $stmt->execute([strtolower($username), $username]);
         $user = $stmt->fetch();
 
-        $locked = $hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time();
+        $auditLocked = false;
+        if (!$hasLockoutCols && $distSchema->auditTable() === 'audit_logs') {
+            $failStmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM audit_logs
+                 WHERE action = 'admin_login_failed'
+                   AND created_at > (NOW() - INTERVAL " . DIST_LOCK_MINUTES . " MINUTE)
+                   AND (ip_address = ? OR (record_id IS NOT NULL AND record_id = ?))"
+            );
+            $failStmt->execute([dist_client_ip(), $user ? (string) $user['id'] : null]);
+            $auditLocked = ((int) $failStmt->fetchColumn()) >= DIST_MAX_FAILED_LOGINS;
+        }
+
+        $locked = $auditLocked || ($hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time());
         if ($locked) {
             $error = 'Too many failed attempts. Try again after ' . DIST_LOCK_MINUTES . ' minutes.';
         } elseif ($user && strtolower((string) $user['status']) === 'active' && !empty($user['password_hash']) && password_verify($password, (string) $user['password_hash'])) {
@@ -60,24 +73,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([(int) $user['id']]);
             }
 
-            $displayName = (string) ($user['name'] ?? $user['email'] ?? $user['username'] ?? 'Admin');
-            if (function_exists('establish_authenticated_session')) {
-                establish_authenticated_session([
-                    'id'           => (int) $user['id'],
-                    'role'         => 'admin',
-                    'display_name' => $displayName,
-                    'status'       => 'active',
-                ]);
-            } else {
-                session_regenerate_id(true);
-            }
-            $_SESSION['admin'] = [
-                'id'       => (int) $user['id'],
-                'name'     => $displayName,
-                'username' => (string) ($user['username'] ?? $user['email'] ?? ''),
-            ];
-            $_SESSION['admin_last_seen'] = time();
-            unset($_SESSION['_dist_csrf']);
+            $displayName = (string) ($user['name'] ?? $user['email'] ?? $user['mobile'] ?? 'Admin');
+            establish_authenticated_session([
+                'id'           => (int) $user['id'],
+                'role'         => 'admin',
+                'display_name' => $displayName,
+                'status'       => 'active',
+            ]);
+            dist_clear_legacy_session_keys();
+            unset($_SESSION['admin_last_seen'], $_SESSION['_csrf_token']);
+            generate_csrf_token();
             dist_audit($pdo, 'admin_login', 'users', (int) $user['id'], 'Admin logged into Team E controls', (int) $user['id']);
             dist_redirect('approvals.php');
         } else {
@@ -91,6 +96,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
                     ->execute([$lockUntil ? 0 : $fails, $lockUntil, (int) $user['id']]);
             }
+            dist_audit(
+                $pdo,
+                'admin_login_failed',
+                'users',
+                $user ? (int) $user['id'] : null,
+                'Failed Team E admin login attempt'
+            );
             $error = 'Invalid admin username/email or password.';
         }
     }

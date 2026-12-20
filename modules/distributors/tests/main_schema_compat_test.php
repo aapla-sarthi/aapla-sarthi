@@ -108,11 +108,11 @@ $adminId = (int) $pdo->lastInsertId();
 $adminRoleId = (int) $pdo->query("SELECT id FROM roles WHERE name = 'admin'")->fetchColumn();
 $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$adminId, $adminRoleId]);
 
-// Verify central RBAC admin lookup query matches what admin/login.php runs
+// Verify central RBAC admin lookup query matches what admin/login.php runs (including r.is_active = 1)
 $aStmt = $pdo->prepare(
     "SELECT u.* FROM users u
      INNER JOIN user_roles ur ON ur.user_id = u.id
-     INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin'
+     INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin' AND r.is_active = 1
      WHERE u.email = ? LIMIT 1"
 );
 $aStmt->execute(['admin.rbac@aaplasarthi.test']);
@@ -518,6 +518,30 @@ mt_assert(
     && count($dummyLeaked) === 0,
     'Tutorials catalog merges active Admin videos dynamically and filters placeholder seed links'
 );
+
+// 12. Central login_instances detection, inactive role blocking, and suspend/reset instance revocation
+mt_assert($distSchema->hasTable('login_instances'), 'SchemaAdapter recognizes central login_instances table');
+
+$pdo->prepare("UPDATE roles SET is_active = 0 WHERE name = 'distributor'")->execute();
+$inactiveDistLookup = dist_find_active_distributor_by_user_id($pdo, (int) $distUser['id'], $distSchema);
+$pdo->prepare("UPDATE roles SET is_active = 1 WHERE name = 'distributor'")->execute();
+$restoredDistLookup = dist_find_active_distributor_by_user_id($pdo, (int) $distUser['id'], $distSchema);
+mt_assert(
+    $inactiveDistLookup === null && $restoredDistLookup !== null,
+    'dist_find_active_distributor_by_user_id rejects inactive distributor role and restores when active'
+);
+
+$suspInstId = bin2hex(random_bytes(32));
+$pdo->prepare(
+    "INSERT INTO login_instances (login_instance_id, user_id, role, session_id_hash, ip_address, user_agent)
+     VALUES (?, ?, 'distributor', ?, '127.0.0.1', 'CLI-Test')"
+)->execute([$suspInstId, (int) $distUser['id'], hash('sha256', 'seed-sid-1')]);
+dist_admin_transition($pdo, (int) $reg1['id'], 'suspend', $adminId, 'Revoke instance check', $distSchema);
+$revokedAtSusp = $pdo->prepare('SELECT revoked_at FROM login_instances WHERE login_instance_id = ?');
+$revokedAtSusp->execute([$suspInstId]);
+$suspRevokedVal = $revokedAtSusp->fetchColumn();
+dist_admin_transition($pdo, (int) $reg1['id'], 'activate', $adminId, 'Restore after check', $distSchema);
+mt_assert($suspRevokedVal !== false && $suspRevokedVal !== null, 'Suspending a distributor revokes active central login_instances');
 
 ob_end_flush();
 echo "\nCentral Main Schema Compatibility Results: {$passed} passed, {$failed} failed.\n";

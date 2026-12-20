@@ -12,18 +12,17 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 dist_csrf_check();
-if (function_exists('logout_user') && function_exists('is_logged_in') && is_logged_in()) {
-    logout_user();
-} else {
-    unset($_SESSION['admin'], $_SESSION['admin_last_seen']);
-    session_regenerate_id(true);
-}
-if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
-    if (function_exists('start_secure_session')) {
-        start_secure_session();
-    } else {
-        session_start();
+if (is_logged_in() && current_user_role() === 'admin') {
+    $uid = (int) (current_user_id() ?? 0);
+    if ($uid > 0) {
+        dist_audit($pdo, 'admin_logout', 'users', $uid, 'Admin logged out from Team E controls', $uid);
     }
 }
+dist_logout_distributor();
+if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
+    start_secure_session();
+}
+dist_clear_legacy_session_keys();
+unset($_SESSION['admin_last_seen']);
 dist_flash('info', 'Admin session closed.');
 dist_redirect('login.php');

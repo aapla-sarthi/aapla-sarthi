@@ -13,12 +13,16 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
-// Redirect immediately if already authenticated as an approved distributor.
-if (
-    (function_exists('is_logged_in') && is_logged_in() && function_exists('current_user_role') && current_user_role() === 'distributor')
-    || (!empty($_SESSION['dist_user']['id']) && ($_SESSION['dist_user']['role'] ?? '') === 'distributor')
-) {
-    dist_redirect('index.php');
+// Redirect immediately if already authenticated as an approved distributor via central auth.
+dist_clear_legacy_session_keys();
+if (is_logged_in() && current_user_role() === 'distributor') {
+    $loggedUid = (int) (current_user_id() ?? 0);
+    if ($loggedUid > 0 && dist_find_active_distributor_by_user_id($pdo, $loggedUid, $distSchema) !== null) {
+        dist_redirect('index.php');
+    }
+    dist_logout_distributor();
+    start_secure_session();
+    dist_clear_legacy_session_keys();
 }
 
 $error = '';
@@ -31,42 +35,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password   = (string) ($_POST['password'] ?? '');
 
     if ($identifier === '' || $password === '') {
-        $error = 'Enter your Distributor ID, email, or username along with your password.';
-    } elseif ($distSchema->userSchemaMode() === 'no_password_hash' || $distSchema->userSchemaMode() === 'missing') {
-        $error = 'Authentication schema is pending database setup (users.password_hash missing).';
+        $error = 'Enter your Distributor ID or email along with your password.';
+    } elseif ($distSchema->userSchemaMode() !== 'rbac_tables') {
+        $error = 'Central distributor RBAC schema is unavailable.';
     } else {
         $user = null;
         $dist = null;
-        $userMode = $distSchema->userSchemaMode();
         $hasLockoutCols = $distSchema->hasColumn('users', 'failed_logins') && $distSchema->hasColumn('users', 'locked_until');
+        $roleActiveFilter = $distSchema->hasColumn('roles', 'is_active') ? ' AND r.is_active = 1' : '';
 
-        if ($userMode === 'rbac_tables') {
-            $stmt = $pdo->prepare(
-                "SELECT u.*, d.id AS dist_id
-                 FROM users u
-                 INNER JOIN user_roles ur ON ur.user_id = u.id
-                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'
-                 LEFT JOIN distributors d ON d.user_id = u.id
-                 WHERE (u.email = ? OR d.distributor_code = ?)
-                 LIMIT 1"
-            );
-            $stmt->execute([strtolower($identifier), strtoupper($identifier)]);
-            $user = $stmt->fetch();
-        } else {
-            // Lookup by username, email, or distributor_code (e.g., DIS0001).
-            $stmt = $pdo->prepare(
-                "SELECT u.*, d.id AS dist_id
-                 FROM users u
-                 LEFT JOIN distributors d ON d.user_id = u.id
-                 WHERE (u.username = ? OR u.email = ? OR d.distributor_code = ?)
-                   AND u.role = 'distributor'
-                 LIMIT 1"
-            );
-            $stmt->execute([$identifier, strtolower($identifier), strtoupper($identifier)]);
-            $user = $stmt->fetch();
+        $stmt = $pdo->prepare(
+            "SELECT u.*, d.id AS dist_id
+             FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'{$roleActiveFilter}
+             LEFT JOIN distributors d ON d.user_id = u.id
+             WHERE (u.email = ? OR d.distributor_code = ?)
+             LIMIT 1"
+        );
+        $stmt->execute([strtolower($identifier), strtoupper($identifier)]);
+        $user = $stmt->fetch();
+
+        $auditLocked = false;
+        if ($distSchema->hasTable('audit_logs')) {
+            $clientIp = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            if ($clientIp !== '' || $user) {
+                $failStmt = $pdo->prepare(
+                    "SELECT COUNT(*) FROM audit_logs
+                     WHERE action = 'distributor_login_failed'
+                       AND created_at > (NOW() - INTERVAL " . DIST_LOCK_MINUTES . " MINUTE)
+                       AND ((? <> '' AND ip_address = ?) OR (record_id IS NOT NULL AND record_id = ?))"
+                );
+                $failStmt->execute([$clientIp, $clientIp, $user ? (string) $user['id'] : '__none__']);
+                $auditLocked = ((int) $failStmt->fetchColumn()) >= DIST_MAX_FAILED_LOGINS;
+            }
         }
 
-        $locked = $hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time();
+        $locked = $auditLocked || ($hasLockoutCols && $user && !empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time());
 
         if ($locked) {
             $error = 'Too many failed login attempts. Please try again after ' . DIST_LOCK_MINUTES . ' minutes.';
@@ -93,18 +98,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             if (!$user) {
                 password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
+                dist_audit($pdo, 'distributor_login_failed', 'users', null, 'Failed login attempt for unknown distributor', null);
+            } elseif ($hasLockoutCols) {
+                $fails = (int) ($user['failed_logins'] ?? 0) + 1;
+                $lockUntil = $fails >= DIST_MAX_FAILED_LOGINS
+                    ? date('Y-m-d H:i:s', time() + DIST_LOCK_MINUTES * 60)
+                    : null;
+                $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
+                    ->execute([$lockUntil ? 0 : $fails, $lockUntil, (int) $user['id']]);
+                dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], $lockUntil ? 'Account locked after failed attempts' : null, (int) $user['id']);
             } else {
-                if ($hasLockoutCols) {
-                    $fails = (int) ($user['failed_logins'] ?? 0) + 1;
-                    $lockUntil = $fails >= DIST_MAX_FAILED_LOGINS
-                        ? date('Y-m-d H:i:s', time() + DIST_LOCK_MINUTES * 60)
-                        : null;
-                    $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?')
-                        ->execute([$lockUntil ? 0 : $fails, $lockUntil, (int) $user['id']]);
-                    dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], $lockUntil ? 'Account locked after failed attempts' : null, (int) $user['id']);
-                } else {
-                    dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], 'Failed login attempt', (int) $user['id']);
-                }
+                dist_audit($pdo, 'distributor_login_failed', 'users', (int) $user['id'], 'Failed login attempt', (int) $user['id']);
             }
             $error = 'Invalid credentials or account not yet activated.';
         }

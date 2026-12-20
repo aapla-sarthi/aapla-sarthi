@@ -20,10 +20,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($pwErr !== null) {
         $error = $pwErr;
     } else {
-        $res = dist_change_password($pdo, $userId, $currentPassword, $newPassword, $distSchema);
+        $currentInstanceId = is_array($_SESSION['auth_user'] ?? null)
+            ? trim((string) ($_SESSION['auth_user']['login_instance_id'] ?? ''))
+            : '';
+        $res = dist_change_password(
+            $pdo,
+            $userId,
+            $currentPassword,
+            $newPassword,
+            $distSchema,
+            $currentInstanceId !== '' ? $currentInstanceId : null
+        );
         if ($res['success']) {
-            session_regenerate_id(true);
-            unset($_SESSION['_dist_csrf']);
+            regenerate_session_safely();
+            dist_sync_login_instance_session_hash($pdo, $distSchema, true);
+            unset($_SESSION['_csrf_token'], $_SESSION['_dist_csrf']);
+            generate_csrf_token();
             dist_flash('success', 'Your password has been updated securely.');
             dist_redirect('change_password.php');
         }

@@ -23,13 +23,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($distSchema->userSchemaMode() === 'rbac_tables') {
             $distMap = $distSchema->distributorMap();
             $distNameCol = $distMap['name_col'];
+            $roleActiveFilter = $distSchema->hasColumn('roles', 'is_active') ? ' AND r.is_active = 1' : '';
             $stmt = $pdo->prepare(
                 "SELECT u.id AS user_id, d.id AS dist_id, d.distributor_code, d.{$distNameCol} AS dist_name
                  FROM users u
                  INNER JOIN user_roles ur ON ur.user_id = u.id
-                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'
+                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'{$roleActiveFilter}
                  INNER JOIN distributors d ON d.user_id = u.id
                  WHERE u.email = ?
+                   AND u.status = 'active'
                    AND d.approval_status = 'approved'
                    AND d.activation_status = 'active'
                  LIMIT 1"
