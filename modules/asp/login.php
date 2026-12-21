@@ -76,7 +76,7 @@ asp_render_public_top('Service Provider Login', 'login');
   </form>
 
   <hr style="border:0;border-top:1px solid #e2e8f0;margin:1.25rem 0">
-  <p class="asp-meta" style="margin:0">New clinic or partner business? <a href="apply.php">Apply as Authorised Service Provider</a></p>
+  <p class="asp-meta" style="margin:0">New clinic or business? <a href="apply.php">Apply as an Authorised Service Provider</a></p>
 </section>
 <?php
 asp_render_public_bottom();

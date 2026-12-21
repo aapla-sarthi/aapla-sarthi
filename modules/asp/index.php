@@ -30,8 +30,8 @@ asp_render_public_top($pageTitle, 'search');
 ?>
 <section class="asp-hero">
   <h1>Find Authorised Service Providers</h1>
-  <p>Search admin-approved and active healthcare and general business providers by category, pincode, or area.</p>
-  <div class="asp-hero-actions"><a class="asp-btn asp-btn-primary" href="apply.php">Apply as Service Provider</a></div>
+  <p>Search admin-approved and active Authorised Service Providers across healthcare and general business categories by PIN code or area.</p>
+  <div class="asp-hero-actions"><a class="asp-btn asp-btn-primary" href="apply.php">Apply as an Authorised Service Provider</a></div>
 </section>
 
 <form class="asp-filters asp-search-filters" method="get" action="index.php" data-asp-live-search>
@@ -47,7 +47,7 @@ asp_render_public_top($pageTitle, 'search');
 </form>
 
 <div id="asp-results" aria-live="polite">
-<p class="asp-meta" style="margin:0 0 .85rem">Showing <strong><?= count($results) ?></strong> of <strong><?= $total ?></strong> approved and active service providers.</p>
+<p class="asp-meta" style="margin:0 0 .85rem">Showing <strong><?= count($results) ?></strong> of <strong><?= $total ?></strong> approved and active Authorised Service Providers.</p>
 <?php if (!$results): ?><div class="asp-card"><p class="asp-empty">No Authorised Service Providers found in this area.</p></div><?php else: ?>
 <div class="asp-grid-cards">
 <?php foreach ($results as $row):
@@ -61,7 +61,7 @@ asp_render_public_top($pageTitle, 'search');
   $mapUrl = 'https://www.google.com/maps/dir/?api=1&destination=' . rawurlencode($completeAddress);
 ?>
 <article class="asp-provider-card">
-  <span class="asp-pill"><?= e($row['category_name'] ?? 'Service Provider') ?><?php if (!empty($row['subcategory_name'])): ?> · <?= e($row['subcategory_name']) ?><?php endif; ?></span>
+  <span class="asp-pill"><?= e($row['category_name'] ?? 'Authorised Service Provider') ?><?php if (!empty($row['subcategory_name'])): ?> · <?= e($row['subcategory_name']) ?><?php endif; ?></span>
   <h2><?= e($row['business_name']) ?></h2>
   <p class="asp-meta" style="margin:0"><strong>Complete address:</strong> <?= e($completeAddress ?: 'Address unavailable') ?></p>
   <p class="asp-meta" style="margin:0"><strong>Pincode:</strong> <?= e($row['pincode']) ?></p>
