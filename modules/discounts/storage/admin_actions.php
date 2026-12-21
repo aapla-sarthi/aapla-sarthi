@@ -93,13 +93,18 @@ final readonly class PdoDiscountAdminActionStore implements DiscountAdminActionS
         if ($purchase === null) {
             throw new RuntimeException('Locked Admin review purchase could not be read.');
         }
-        $purchase['reconciliation_required'] = $this->storageEvidence->reconciliationRequired($pdo, $purchase['purchase_id']);
+        // Individual review does not require a recorded hold decision. Paired verification still does.
+        $purchase['reconciliation_required'] = discount_reconciliation_for_review($pdo, $this->storageEvidence, $purchase['purchase_id']);
         return $purchase;
     }
 }
 
-function approved_discount_admin_write_evidence(): ?DiscountAdminWriteEvidence
+function approved_discount_admin_write_evidence(string $action = 'verify'): ?DiscountAdminWriteEvidence
 {
-    // Team G must approve the atomic audit and original/effective correction storage.
-    return null;
+    require_once __DIR__ . '/../workflow/activation.php';
+    if (!in_array($action, ['verify', 'reject', 'correct'], true)) {
+        return null;
+    }
+    return discount_activation_ready($action === 'correct' ? 'correction' : $action)
+        ? new PdoDiscountReviewEvidence(new PdoDiscountEvidence()) : null;
 }

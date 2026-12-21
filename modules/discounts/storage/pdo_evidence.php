@@ -8,23 +8,38 @@ use RuntimeException;
 
 require_once __DIR__ . '/transaction_store.php';
 require_once __DIR__ . '/admin_actions.php';
+require_once __DIR__ . '/reminders.php';
 
-/** Requires the reviewed evidence migration. The public dependency factory does not enable it. */
+/** Team G's shared evidence tables. A caller must use the canonical purchase transaction. */
 final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurchaseEvidenceInitializer, DiscountSubmissionEvents
 {
+    public function __construct(private readonly DiscountSubmissionNoticeScope $noticeScope = DiscountSubmissionNoticeScope::Submission) {}
+
     public function initialisePurchase(PDO $pdo, string $purchaseId): void
     {
         self::requireTransaction($pdo);
-        discount_storage_query($pdo, "INSERT INTO discount_purchase_evidence (purchase_id, reconciliation) VALUES (:id, 'clear')", [
-            'id'=>discount_id($purchaseId),
-        ]);
+        // Only a new canonical purchase starts cleared. Never infer clearance for a migrated row.
+        $row = discount_storage_query($pdo, <<<'SQL'
+            INSERT INTO discount_reconciliation_history
+                (purchase_id, member_submission_received, asp_submission_received, updated_status, reconciliation_details)
+            SELECT p.purchase_id, FALSE, FALSE, p.reconciliation_status, JSON_OBJECT('team_d_clearance', 'clear')
+            FROM discount_purchases p
+            WHERE p.purchase_id = :id AND p.reconciliation_status = 'pending'
+              AND NOT EXISTS (SELECT 1 FROM discount_transactions t WHERE t.purchase_id = p.purchase_id)
+            SQL, ['id'=>discount_id($purchaseId)]);
+        if ($row->rowCount() !== 1) {
+            throw new RuntimeException('The initial reconciliation decision was not recorded.');
+        }
     }
 
     public function reconciliationRequired(PDO $pdo, string $purchaseId): bool
     {
-        $state = discount_storage_query($pdo, 'SELECT reconciliation FROM discount_purchase_evidence WHERE purchase_id = :id', [
-            'id'=>discount_id($purchaseId),
-        ])->fetchColumn();
+        $state = discount_storage_query($pdo, <<<'SQL'
+            SELECT JSON_UNQUOTE(JSON_EXTRACT(reconciliation_details, '$.team_d_clearance'))
+            FROM discount_reconciliation_history
+            WHERE purchase_id = :id AND JSON_CONTAINS_PATH(reconciliation_details, 'one', '$.team_d_clearance')
+            ORDER BY id DESC LIMIT 1
+            SQL, ['id'=>discount_id($purchaseId)])->fetchColumn();
         return match ($state) {
             'clear' => false,
             'held' => true,
@@ -37,90 +52,153 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
     {
         self::requireTransaction($pdo);
         $row = discount_storage_query($pdo, <<<'SQL'
-            SELECT LOWER(HEX(e.request_digest)) AS digest, e.purchase_reference, e.submission_reference,
-                   p.purchase_reference AS current_purchase, t.reference_id AS current_submission
-            FROM discount_submission_evidence e
-            JOIN discount_transactions t ON t.id = e.submission_id
-            JOIN discount_purchases p ON p.purchase_id = t.purchase_id
-            WHERE t.form_token = :token AND BINARY t.form_token = BINARY :exact
-            SQL, ['token'=>$formToken,'exact'=>$formToken])->fetch(PDO::FETCH_ASSOC);
+            SELECT r.processing_result, r.result_reference, p.purchase_reference, t.reference_id
+            FROM discount_request_events r
+            JOIN discount_transactions t ON t.id = r.transaction_id AND t.purchase_id = r.purchase_id
+            JOIN discount_purchases p ON p.purchase_id = r.purchase_id
+            JOIN discount_submission_evidence e ON e.transaction_id = t.id AND e.purchase_id = p.purchase_id
+                AND e.submitted_by = t.entered_by AND e.submitted_as = t.entry_mode
+            WHERE r.request_key = :key AND BINARY r.request_key = BINARY :exact
+                AND BINARY t.form_token = BINARY r.request_key
+                AND r.request_source = 'team_d' AND r.request_status = 'processed'
+            SQL, ['key'=>$formToken, 'exact'=>$formToken])->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
         }
-        if ($row['purchase_reference'] !== $row['current_purchase'] || $row['submission_reference'] !== $row['current_submission']) {
+        $result = json_decode($row['processing_result'], true, flags: JSON_THROW_ON_ERROR);
+        if (($result['purchase_reference'] ?? null) !== $row['purchase_reference']
+            || $row['result_reference'] !== $row['reference_id']
+            || !is_string($result['request_digest'] ?? null)
+            || preg_match('/\A[0-9a-f]{64}\z/', $result['request_digest']) !== 1) {
             throw new RuntimeException('Historical receipt linkage is inconsistent.');
         }
-        return new DiscountReceipt($row['digest'], $row['purchase_reference'], $row['submission_reference']);
+        return new DiscountReceipt($result['request_digest'], $row['purchase_reference'], $row['result_reference']);
     }
 
     public function persistSubmission(PDO $pdo, string $submissionId, string $formToken, DiscountReceipt $receipt, array $context): void
     {
         self::requireTransaction($pdo);
-        $columns = DISCOUNT_ENTRY_COLUMNS;
-        $row = discount_storage_query($pdo, <<<SQL
-            SELECT {$columns}, dt.form_token, dt.purchase_id, p.purchase_reference
-            FROM discount_transactions dt
-            JOIN discount_purchases p ON p.purchase_id = dt.purchase_id
-            WHERE dt.id = :id
-            SQL, ['id'=>discount_id($submissionId)])->fetch(PDO::FETCH_ASSOC);
-        if ($row === false || $row['form_token'] !== $formToken || $row['status'] !== 'pending'
-            || $row['verified_by'] !== null || $row['verified_at'] !== null
-            || $row['purchase_reference'] !== $receipt->purchaseReference || $row['reference_id'] !== $receipt->submissionReference
-            || preg_match('/\A[0-9a-f]{64}\z/', $receipt->requestDigest) !== 1) {
-            throw new RuntimeException('Submission evidence must match the original pending entry.');
+        $row = discount_storage_query($pdo, <<<'SQL'
+            SELECT t.purchase_id, t.member_id AS slot_member_id, t.asp_id AS slot_asp_id, t.entry_mode, p.card_id,
+                   p.member_submission_received, p.asp_submission_received
+            FROM discount_transactions t
+            JOIN discount_purchases p ON p.purchase_id = t.purchase_id
+            JOIN discount_submission_evidence e ON e.transaction_id = t.id AND e.purchase_id = p.purchase_id
+                AND e.submitted_by = t.entered_by AND e.submitted_as = t.entry_mode
+                AND e.original_invoice_number <=> t.invoice_number
+                AND e.original_bill_amount = t.bill_amount AND e.original_discount_amount = t.discount_amount
+                AND e.original_payable_amount = t.payable_amount AND e.original_discount_percent = t.discount_percent
+                AND e.submitted_at = t.created_at AND e.evidence_status = 'submitted'
+            WHERE t.id = :id AND BINARY t.form_token = BINARY :token
+                AND BINARY p.purchase_reference = BINARY :purchase AND BINARY t.reference_id = BINARY :receipt
+                AND t.status = 'pending' AND t.verified_by IS NULL AND t.verified_at IS NULL
+            SQL, ['id'=>discount_id($submissionId), 'token'=>$formToken,
+                'purchase'=>$receipt->purchaseReference, 'receipt'=>$receipt->submissionReference])->fetch(PDO::FETCH_ASSOC);
+        if ($row === false || preg_match('/\A[0-9a-f]{64}\z/', $receipt->requestDigest) !== 1) {
+            throw new RuntimeException('The database did not preserve the submitted original.');
+        }
+        $ownFlag = $row['entry_mode'] === 'member' ? 'member_submission_received' : 'asp_submission_received';
+        if (discount_storage_uint($row[$ownFlag]) !== 1) {
+            throw new RuntimeException('The shared reconciliation trigger did not record the new submission.');
+        }
+        $cardId = discount_id($context['card_id'] ?? null);
+        if ($row['card_id'] !== null && discount_id($row['card_id']) !== $cardId) {
+            throw new SubmissionRejected('RECONCILIATION_REQUIRED');
+        }
+        if ($row['card_id'] === null) {
+            $binding = discount_storage_query($pdo, <<<'SQL'
+                UPDATE discount_purchases p JOIN member_cards c ON c.id = :card AND c.member_id = p.member_id
+                SET p.card_id = c.id WHERE p.purchase_id = :purchase AND p.card_id IS NULL AND c.plan_id IS NOT NULL
+                SQL, ['card'=>$cardId, 'purchase'=>discount_id($row['purchase_id'])]);
+            if ($binding->rowCount() !== 1) {
+                throw new RuntimeException('The validated card could not be bound to the purchase.');
+            }
         }
         discount_storage_query($pdo, <<<'SQL'
-            INSERT INTO discount_submission_evidence
-                (submission_id, request_digest, purchase_reference, submission_reference, validated_context, original_entry)
-            VALUES (:id, UNHEX(:digest), :purchase, :submission, :context, :original)
-            SQL, [
-                'id'=>$submissionId, 'digest'=>$receipt->requestDigest, 'purchase'=>$receipt->purchaseReference,
-                'submission'=>$receipt->submissionReference, 'context'=>json_encode($context, JSON_THROW_ON_ERROR),
-                'original'=>json_encode(discount_storage_entry($row), JSON_THROW_ON_ERROR),
-            ]);
+            INSERT INTO discount_request_events
+                (request_key, purchase_id, transaction_id, request_source, request_status,
+                 result_reference, processing_result, processed_at)
+            VALUES (:token, :purchase, :submission, 'team_d', 'processed', :receipt, :result, CURRENT_TIMESTAMP)
+            SQL, ['token'=>$formToken, 'purchase'=>discount_id($row['purchase_id']), 'submission'=>$submissionId,
+                'receipt'=>$receipt->submissionReference, 'result'=>json_encode([
+                    'request_digest'=>$receipt->requestDigest,
+                    'purchase_reference'=>$receipt->purchaseReference,
+                    'validated_context'=>$context,
+                    'member_id'=>$row['slot_member_id'] === null ? null : discount_id($row['slot_member_id']),
+                    'asp_id'=>$row['slot_asp_id'] === null ? null : discount_id($row['slot_asp_id']),
+                ], JSON_THROW_ON_ERROR)]);
+        if (discount_storage_uint($row['member_submission_received']) === 1
+            && discount_storage_uint($row['asp_submission_received']) === 1) {
+            pause_completed_discount_reminders($pdo, discount_id($row['purchase_id']));
+        }
     }
 
     public function readContext(PDO $pdo, string $submissionId): array
     {
-        return $this->readEvidence($pdo, $submissionId, 'validated_context');
+        self::requireTransaction($pdo);
+        $payload = discount_storage_query($pdo, <<<'SQL'
+            SELECT r.processing_result FROM discount_request_events r
+            JOIN discount_transactions t ON t.id = r.transaction_id AND t.purchase_id = r.purchase_id
+                AND BINARY t.form_token = BINARY r.request_key
+            WHERE r.transaction_id = :id AND r.request_source = 'team_d' AND r.request_status = 'processed'
+            SQL, ['id'=>discount_id($submissionId)])->fetchColumn();
+        $context = is_string($payload) ? (json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['validated_context'] ?? null) : null;
+        if (!is_array($context)) {
+            throw new RuntimeException('Accepted request context is unavailable.');
+        }
+        return $context;
     }
 
     public function readOriginal(PDO $pdo, string $submissionId): array
     {
-        return $this->readEvidence($pdo, $submissionId, 'original_entry');
-    }
-
-    private function readEvidence(PDO $pdo, string $submissionId, string $field): array
-    {
         self::requireTransaction($pdo);
-        $row = discount_storage_query($pdo,
-            'SELECT validated_context, original_entry FROM discount_submission_evidence WHERE submission_id = :id',
-            ['id'=>discount_id($submissionId)]
-        )->fetch(PDO::FETCH_ASSOC);
+        $row = discount_storage_query($pdo, <<<'SQL'
+            SELECT t.id, e.purchase_id, r.result_reference AS reference_id, e.original_invoice_number AS invoice_number,
+                   e.submitted_as AS entry_mode, e.submitted_by AS entered_by, r.processing_result,
+                   e.original_bill_amount AS bill_amount, e.original_discount_amount AS discount_amount,
+                   e.original_payable_amount AS payable_amount, e.original_discount_percent AS discount_percent,
+                   JSON_UNQUOTE(JSON_EXTRACT(e.original_payload, '$.status')) AS status,
+                   NULL AS verified_by, NULL AS verified_at, UNIX_TIMESTAMP(e.submitted_at) AS created_at
+            FROM discount_submission_evidence e
+            JOIN discount_transactions t ON t.id = e.transaction_id AND t.purchase_id = e.purchase_id
+            JOIN discount_request_events r ON r.transaction_id = t.id AND r.purchase_id = t.purchase_id
+                AND BINARY r.request_key = BINARY t.form_token AND BINARY r.result_reference = BINARY t.reference_id
+            WHERE e.transaction_id = :id AND r.request_source = 'team_d' AND r.request_status = 'processed'
+            SQL, ['id'=>discount_id($submissionId)])->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
-            throw new RuntimeException('Submission evidence is unavailable.');
+            // A backfill of effective legacy amounts is not proof of an original accepted submission.
+            throw new RuntimeException('The original canonical submission is unavailable.');
         }
-        $value = json_decode($row[$field], true, flags: JSON_THROW_ON_ERROR);
-        if (!is_array($value)) {
-            throw new RuntimeException('Submission evidence is invalid.');
+        $result = json_decode($row['processing_result'], true, flags: JSON_THROW_ON_ERROR);
+        if (!is_array($result) || !array_key_exists('member_id', $result) || !array_key_exists('asp_id', $result)) {
+            throw new RuntimeException('The original participant identity is unavailable.');
         }
-        return $value;
+        $row['member_id'] = $result['member_id'];
+        $row['asp_id'] = $result['asp_id'];
+        return discount_storage_entry($row);
     }
 
     public function capture(PDO $pdo, DiscountSubmissionEvent $event): void
     {
         self::requireTransaction($pdo);
-        $eventRow = discount_storage_query($pdo, <<<'SQL'
-            INSERT INTO discount_submission_events (submission_id)
-            SELECT t.id FROM discount_transactions t
-            JOIN discount_submission_evidence e ON e.submission_id = t.id
-            WHERE t.id = :id AND t.purchase_id = :purchase_id AND t.entry_mode = :mode
-                AND BINARY e.purchase_reference = BINARY :purchase AND BINARY e.submission_reference = BINARY :submission
-            SQL, [
-                'id'=>$event->submissionId, 'purchase_id'=>$event->purchaseId, 'mode'=>$event->entryMode,
-                'purchase'=>$event->purchaseReference, 'submission'=>$event->receiptReference,
-            ]);
-        if ($eventRow->rowCount() !== 1) {
+        // Source events are durable inputs for policy. They are not a claim to send a message.
+        $row = discount_storage_query($pdo, <<<'SQL'
+            INSERT INTO discount_notification_reservations
+                (reservation_key, event_type, purchase_id, transaction_id, evidence_id)
+            SELECT :key, :source_type, p.purchase_id, t.id, e.id
+            FROM discount_transactions t
+            JOIN discount_purchases p ON p.purchase_id = t.purchase_id
+            JOIN discount_submission_evidence e ON e.transaction_id = t.id AND e.purchase_id = p.purchase_id
+            JOIN discount_request_events r ON r.transaction_id = t.id AND r.purchase_id = p.purchase_id
+                AND BINARY r.request_key = BINARY t.form_token
+            WHERE t.id = :id AND p.purchase_id = :purchase_id AND t.entry_mode = :mode
+                AND BINARY p.purchase_reference = BINARY :purchase AND BINARY t.reference_id = BINARY :submission
+                AND r.request_source = 'team_d' AND r.request_status = 'processed'
+            SQL, ['key'=>'discount-source:submission:' . $event->submissionId, 'source_type'=>$this->noticeScope->sourceEventType(),
+                'id'=>$event->submissionId,
+                'purchase_id'=>$event->purchaseId, 'mode'=>$event->entryMode,
+                'purchase'=>$event->purchaseReference, 'submission'=>$event->receiptReference]);
+        if ($row->rowCount() !== 1) {
             throw new RuntimeException('Committed notification event could not be prepared.');
         }
     }
@@ -194,6 +272,33 @@ final readonly class PdoDiscountReviewEvidence implements DiscountAdminWriteEvid
             ]);
         if ($written->rowCount() !== 1) {
             throw new RuntimeException('Discount audit append was not confirmed.');
+        }
+        if ($event['action'] === 'correct') {
+            $auditId = discount_id($pdo->lastInsertId());
+            $original = $event['original'];
+            $slot = $original['entry_mode'] === 'member' ? 'member_entry' : 'asp_entry';
+            $correction = discount_storage_query($pdo, <<<'SQL'
+                INSERT INTO discount_correction_history
+                    (purchase_id, transaction_id, evidence_id, admin_user_id, previous_values, corrected_values,
+                     correction_reason, previous_verification_status, updated_verification_status, audit_log_id, corrected_at)
+                SELECT e.purchase_id, e.transaction_id, e.id, :actor, :before, :after, :reason,
+                       :previous_status, :updated_status, :audit, FROM_UNIXTIME(:at)
+                FROM discount_submission_evidence e WHERE e.transaction_id = :submission AND e.purchase_id = :purchase
+                SQL, [
+                    'actor'=>discount_id($event['admin_account_id']), 'submission'=>discount_id($original['id']),
+                    'purchase'=>discount_id($event['purchase_id']), 'audit'=>$auditId, 'at'=>$event['at'],
+                    'before'=>json_encode($event['before'][$slot], JSON_THROW_ON_ERROR),
+                    'after'=>json_encode($event['after'][$slot], JSON_THROW_ON_ERROR),
+                    'reason'=>$event['reason'], 'previous_status'=>$event['before'][$slot]['status'],
+                    'updated_status'=>$event['after'][$slot]['status'],
+                ]);
+            if ($correction->rowCount() !== 1) {
+                throw new RuntimeException('The shared correction history could not be recorded.');
+            }
+            if ($event['after'][$slot]['status'] === 'pending') {
+                discount_storage_query($pdo, "UPDATE discount_submission_evidence SET evidence_status = 'corrected' WHERE transaction_id = :id",
+                    ['id'=>discount_id($original['id'])]);
+            }
         }
     }
 }

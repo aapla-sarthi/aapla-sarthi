@@ -166,7 +166,8 @@ foreach (['member'=>'ASP','ASP'=>'member'] as $first => $missing) {
     notification_check($worker->remind($ref) === 'sent' && $concurrent === 'deduplicated', "$first reserve before concurrent delivery");
     notification_check($fixture->lookups === [[$missing, $missing === 'ASP' ? '22' : '11']], "$first resolves only correct missing profile");
     $message = $fixture->messages[0];
-    notification_check($message->recipient === strtolower($missing) . '@example.test' && str_contains($message->body,$ref)
+    notification_check($message->emailType === 'discount_reminder'
+        && $message->recipient === strtolower($missing) . '@example.test' && str_contains($message->body,$ref)
         && !str_contains($message->body, '129.67') && !str_contains($message->body, '382.91'), "$first reminder body and private amounts");
     notification_check($fixture->attempts === [["discount:1:$missing:1",1,D\DiscountMailOutcome::Sent,110,null,150]], "$first first occurrence history and next due");
     $fixture->now = 149;
@@ -241,7 +242,8 @@ foreach (['member'=>'ASP','ASP'=>'member'] as $first=>$second) {
     notification_check($fixture->lookups === [['organisation'],['organisation']] && count($fixture->messages) === 2, "$first organisation only");
     foreach ($fixture->messages as $index=>$mail) {
         $source = [$one,$two][$index];
-        notification_check($mail->recipient === 'organisation@example.test' && str_contains($mail->body,$source->receiptReference)
+        notification_check($mail->emailType === 'discount_submission'
+            && $mail->recipient === 'organisation@example.test' && str_contains($mail->body,$source->receiptReference)
             && !str_contains($mail->body, [$two,$one][$index]->receiptReference)
             && !preg_match('/129\.67|382\.91|10\.67|27\.91/', $mail->body), "$first notice $index omits other receipt and amounts");
     }

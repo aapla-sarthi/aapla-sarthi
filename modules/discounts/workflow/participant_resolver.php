@@ -57,7 +57,7 @@ function discount_admin_authorised(PDO $pdo, bool $lock = false): bool
     $stmt = $pdo->prepare("SELECT u.id FROM users u
         JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
         WHERE u.id=CAST(:account AS UNSIGNED) AND u.status='active' AND r.name='admin' AND r.is_active=1"
-        . ($lock ? ' FOR UPDATE' : ''));
+        . ($lock ? ' LOCK IN SHARE MODE' : ''));
     if (!$stmt || !$stmt->execute(['account' => discount_id($account)])) {
         throw new RuntimeException('Admin validation unavailable.');
     }
