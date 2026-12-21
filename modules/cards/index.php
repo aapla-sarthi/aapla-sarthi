@@ -45,7 +45,7 @@ if ($requestedPlan !== '' || $requestedCard === 'health' || $requestedCard === '
     }
 }
 
-// Load plans and handle optional Area / PIN Code Partner Search.
+// Load plans and handle the public Authorised Service Provider area / PIN search.
 $pdo = null;
 try {
     $pdo = get_db_connection();
@@ -87,7 +87,7 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
             <div class="as-hero-actions">
                 <a href="#plans-grid" class="btn btn-accent"><?= cards_label('Explore 5 Membership Plans') ?></a>
-                <a href="#partner-search" class="btn btn-outline-light"><?= cards_label('Search Area / PIN Partners') ?></a>
+                <a href="#partner-search" class="btn btn-outline-light"><?= cards_label('Search Authorised Service Providers') ?></a>
                 <a href="free_registration.php" class="btn btn-outline-light"><?= cards_label('Free Health Awareness') ?></a>
             </div>
         </div>
@@ -105,14 +105,14 @@ require_once __DIR__ . '/../../includes/header.php';
 <section class="as-cards-page">
     <div class="container">
 
-        <!-- Area / PIN Code Partner Search -->
+        <!-- Public Authorised Service Provider Search -->
         <section id="partner-search" class="as-partner-search-box" aria-labelledby="partnerSearchHeading">
             <div class="as-partner-search-head">
                 <div>
-                    <span class="as-badge as-badge-blue"><?= cards_label('Live Partner Availability') ?></span>
-                    <h2 id="partnerSearchHeading"><?= cards_label('Check Active Partners in Your Area or PIN Code') ?></h2>
+                    <span class="as-badge as-badge-blue"><?= cards_label('Live Authorised Service Provider Availability') ?></span>
+                    <h2 id="partnerSearchHeading"><?= cards_label('Find Active Authorised Service Providers in Your Area or PIN Code') ?></h2>
                     <p>
-                        <?= cards_label('Enter your city, area, or 6-digit PIN code to see active partner counts per category and which Aapla Suvidha plan unlocks them.') ?>
+                        <?= cards_label('Search approved and active Authorised Service Providers by city, area, or 6-digit PIN code. Results are grouped by category and show the matching Aapla Suvidha plan.') ?>
                     </p>
                 </div>
                 <button type="button" class="btn btn-outline" id="openTieupModalBtn" data-open-modal="tieupRequestModal">
@@ -131,7 +131,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     placeholder="<?= cards_label('Enter Area, City, District, or 6-digit PIN code (e.g. 411001 or Pune)') ?>"
                     value="<?php echo e($searchQuery); ?>"
                 >
-                <button type="submit" class="btn btn-primary"><?= cards_label('Search Partners') ?></button>
+                <button type="submit" class="btn btn-primary"><?= cards_label('Search Authorised Service Providers') ?></button>
                 <?php if ($searchQuery !== ''): ?>
                     <a href="index.php#partner-search" class="btn btn-outline"><?= cards_label('Reset') ?></a>
                 <?php endif; ?>
@@ -141,13 +141,13 @@ require_once __DIR__ . '/../../includes/header.php';
                 <?php if ($searchQuery !== ''): ?>
                     <div class="as-partner-summary-bar">
                         <span>
-                            <?= cards_label('Showing') ?> <strong><?php echo (int) $partnerResult['total']; ?></strong> <?= cards_label('active partner(s) for “') ?><strong><?php echo e($searchQuery); ?></strong>&rdquo;
+                            <?= cards_label('Showing') ?> <strong><?php echo (int) $partnerResult['total']; ?></strong> <?= cards_label('active Authorised Service Provider(s) for “') ?><strong><?php echo e($searchQuery); ?></strong>&rdquo;
                         </span>
                     </div>
                 <?php else: ?>
                     <div class="as-partner-summary-bar">
                         <span>
-                            <?= cards_label('Currently active across all areas:') ?> <strong><?php echo (int) $partnerResult['total']; ?></strong> <?= cards_label('verified partner(s)') ?>
+                            <?= cards_label('Currently active across all areas:') ?> <strong><?php echo (int) $partnerResult['total']; ?></strong> <?= cards_label('approved and active Authorised Service Provider(s)') ?>
                         </span>
                     </div>
                 <?php endif; ?>
@@ -173,9 +173,9 @@ require_once __DIR__ . '/../../includes/header.php';
                     <div class="as-partner-empty">
                         <p>
                             <?php if ($searchQuery !== ''): ?>
-                                <?= cards_label('No active partners found matching “') ?><?php echo e($searchQuery); ?><?= cards_label('” yet. Want your local clinic, pharmacy, or store to join?') ?>
+                                <?= cards_label('No active Authorised Service Providers found matching “') ?><?php echo e($searchQuery); ?><?= cards_label('” yet. Want your local clinic, pharmacy, or store to join?') ?>
                             <?php else: ?>
-                                <?= cards_label('Partner directory is growing! Search by your PIN code or request a new partner tie-up in your area.') ?>
+                                <?= cards_label('Authorised Service Provider directory is growing! Search by your PIN code or request a new tie-up in your area.') ?>
                             <?php endif; ?>
                         </p>
                         <button type="button" class="btn btn-accent btn-sm" data-open-modal="tieupRequestModal">
@@ -188,6 +188,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <div class="as-partner-mini-grid">
                         <?php foreach ($partnerResult['partners'] as $partner): ?>
                             <article class="as-partner-mini-card">
+                                <span class="as-badge as-badge-blue"><?= cards_label('Authorised Service Provider') ?></span>
                                 <div class="as-partner-mini-cat"><?php echo cards_label((string) $partner['category_name']); ?></div>
                                 <h3><?php echo e((string) $partner['business_name']); ?></h3>
                                 <p class="as-partner-mini-loc">
