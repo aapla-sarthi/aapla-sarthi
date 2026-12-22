@@ -11,9 +11,11 @@ require_once __DIR__.'/razorpay.php';
 header('Cache-Control: no-store');
 $id = (int)filter_input(INPUT_GET, 'card_id', FILTER_VALIDATE_INT);
 $reg = (int)filter_input(INPUT_GET, 'registration_id', FILTER_VALIDATE_INT);
-$handoff = $_SESSION['cards_checkout'] ?? null;
-if (!$renew && current_user_role() !== "member" && $handoff && $handoff[0] === $id && $handoff[1] === $reg && $handoff[3] > time()) {
-    $owner = $handoff[2];
+require_once __DIR__.'/recovery.php';
+$db = cards_payment_db();
+$restricted = !$renew && current_user_role() !== 'member';
+if ($restricted) {
+    $owner = cards_recovery_owner($db);
 } else {
     require_role(['member'], 'login.php');
     $owner = (int)current_user_id();
@@ -22,18 +24,47 @@ $post = $_SERVER['REQUEST_METHOD'] === 'POST';
 if ($post) {
     require_valid_csrf();
 }
-$error = null;
-$order = null;
+$error = $order = $review = null;
+$paymentStatus = 'Pending Payment';
+$check = !$renew && $post && ($_POST['action'] ?? '') === 'check';
 try {
-    $db = cards_payment_db();
-    if ($post) {
+    if (!$renew) {
+        $state = cards_query($db, "SELECT r.status FROM member_cards c JOIN member_registrations r
+            ON r.id=c.registration_id AND r.member_id=c.member_id JOIN members m ON m.id=c.member_id
+            WHERE c.id=? AND r.id=? AND m.user_id=? AND r.amount>0 AND c.card_type IN ('health','gold')",
+            [$id,$reg,$owner])->fetchColumn();
+        if ($state === 'successful') {
+            if ($restricted) {
+                cards_recovery_paid();
+            }
+            cards_redirect('dashboard.php');
+        }
+        $card = cards_purchase($db,$id,$owner,false,$reg);
+        if ($post) {
+            $review = cards_review_orders($db,$card,'cards_api');
+            if ($review['paid']) {
+                if ($restricted) {
+                    cards_recovery_paid();
+                }
+                cards_redirect('dashboard.php');
+            }
+            $paymentStatus = $review['status'];
+        } else {
+            $last = cards_query($db,"SELECT status FROM payments WHERE registration_id=? AND member_id=?
+                ORDER BY id DESC LIMIT 1",[$reg,$card['member_id']])->fetchColumn();
+            $paymentStatus = match ($last) {
+                'failed'=>'Payment failed', 'cancelled'=>'Payment cancelled',
+                default=>'Pending Payment'
+            };
+        }
+    }
+    if ($post && !$check) {
         $checkoutKey = cards_key('KEY_ID');
         cards_key('KEY_SECRET');
-        // Only signed webhook requests need the separate webhook secret.
-        [$card,$order] = cards_order($db, $id, $owner, $renew, $reg, fn($data)=>cards_api('orders', $data));
-        $_SESSION['cards_orders'][$order] = time() + 3600;
-    } else {
-        $card = cards_purchase($db, $id, $owner, $renew, $reg);
+        [$card,$order] = cards_order($db,$id,$owner,$renew,$reg,fn($data)=>cards_api('orders',$data),$review);
+        $_SESSION['cards_orders'][$order] = $restricted ? $_SESSION['cards_recovery'][2] : time()+3600;
+    } elseif ($renew) {
+        $card = cards_purchase($db,$id,$owner,true,$reg);
     }
 } catch (DomainException $e) {
     http_response_code(409);
@@ -59,14 +90,25 @@ require __DIR__.'/../../../includes/header.php';
 .card-summary dd {text-align:right;font-weight:bold;margin:0}
 .card-summary button {background:#FFDF00;color:#173A8A;width:100%;white-space:normal}
 .card-summary button:disabled {opacity:.65;cursor:wait}
+.card-summary p {margin:0}
+.as-checkout-container .card-summary .recovery-exit button {background:transparent!important;border:none!important;text-decoration:underline}
+.as-checkout-container .card-summary button.recovery-check {background:white!important;border:1px solid #173a8a!important}
+@media(max-width:480px){
+    .as-checkout-container .card-summary {padding:16px!important;gap:12px}
+    .as-checkout-container .card-summary dl {padding:12px!important;grid-template-columns:38% 1fr;font-size:14px}
+}
 </style>
-<main class="card-summary">
+<section class="card-summary">
     <h1 style="color:#173a8a"><?= e($pageTitle) ?></h1>
     <?php if ($error): ?>
         <p role="alert"><?= cards_label($error) ?></p>
         <?php if ($post): ?><a href="<?= e($renew ? 'renew.php?card_id='.$id :
             'payment.php?registration_id='.$reg.'&card_id='.$id) ?>"><?= cards_label('Review order') ?></a><?php endif; ?>
     <?php else: ?>
+        <?php if (!$renew): ?>
+            <strong role="status"><?= e($paymentStatus) ?></strong>
+            <p>Your registration is incomplete. Your details are saved. We’ll check payment status before opening checkout.</p>
+        <?php endif; ?>
         <h2><?= cards_label('Order summary') ?></h2>
         <dl>
             <dt><?= cards_label('Selected Plan') ?></dt><dd><?= cards_label((string) ($card['plan_name'] ?? ucfirst($card['card_type']) . ' Card')) ?></dd>
@@ -79,11 +121,11 @@ require __DIR__.'/../../../includes/header.php';
             <dt><?= cards_label('Final Payable Amount') ?></dt><dd>₹<?= e($card['amount']) ?></dd>
         </dl>
         <p><?= cards_label($renew ? 'Your next 365-day validity starts the day after current expiry, or today if already expired.' :
-            'Your Aapla Suvidha membership activates immediately for 365 days upon server-side payment verification. Not an insurance card.') ?></p>
+            'Payment verification starts your card term. Member access requires approval. Not an insurance card.') ?></p>
         <?php if (!$order): ?>
             <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='<?= cards_label('Preparing checkout…') ?>'">
                 <?= csrf_input() ?>
-                <button class="btn btn-primary"><?= cards_label('Continue to payment · ₹') ?><?= e($card['amount']) ?></button>
+                <button class="btn btn-primary"><?= $renew ? cards_label('Continue to payment · ₹') : ($paymentStatus==='Pending Payment' ? 'Continue Payment · ₹' : 'Retry Payment · ₹') ?><?= e($card['amount']) ?></button>
             </form>
         <?php else: ?>
             <form method="POST" action="verify_payment.php" id="verification">
@@ -109,11 +151,14 @@ require __DIR__.'/../../../includes/header.php';
                 }
                 let verifying = false;
                 const options = {
+                    <?php if (!$renew): ?>retry: {enabled: false},<?php endif; ?>
                     theme: {color: '#173A8A'},
                     modal: {ondismiss() {
                         if (verifying) return;
-                        notice.textContent = <?= json_encode(cards_text('Checkout closed. If debited, wait for confirmation before retrying.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+                        notice.textContent = 'Payment has not been confirmed. Your details are saved. Check payment status or continue later.';
+                        pay.textContent = 'Review and retry payment';
                         pay.disabled = false;
+                        pay.onclick = () => location.replace(location.href);
                     }},
                     ...<?= json_encode(['key'=>$checkoutKey,'order_id'=>$order,'amount'=>$card['paise'],
                         'currency'=>'INR','name'=>'Aapla Sarthi','description'=>(string) ($card['plan_name'] ?? $pageTitle)], JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>,
@@ -138,6 +183,10 @@ require __DIR__.'/../../../includes/header.php';
                     return;
                 }
                 checkout.on('payment.failed', () => {
+                    if (verifying) return;
+                    pay.textContent = 'Review and retry payment';
+                    pay.disabled = false;
+                    pay.onclick = () => location.replace(location.href);
                     notice.textContent = <?= json_encode(cards_text('Payment failed. Retry only if no money was debited.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                 });
                 notice.textContent = '';
@@ -148,24 +197,36 @@ require __DIR__.'/../../../includes/header.php';
                     notice.textContent = <?= json_encode(cards_text('Opening secure checkout…'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                     try {
                         checkout.open();
-                        // A blocked automatic open can return silently.
+                        // Never reopen a stale order without another server-side review.
                         setTimeout(() => {
                             if (!verifying && pay.disabled) {
-                                notice.textContent = <?= json_encode(cards_text('If checkout did not open, select Pay Now.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
-                                pay.disabled = false;
+                                notice.textContent = 'If checkout did not open, review payment status before trying again.';
                             }
-                        }, 4000);
+                        }, 8000);
                     }
                     catch {
                         notice.textContent = <?= json_encode(cards_text('Unable to open checkout. Please retry.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
                         pay.disabled = false;
+                        pay.onclick = () => location.replace(location.href);
                     }
                 };
+                window.addEventListener('pageshow', event => {
+                    if (event.persisted) location.replace(location.href);
+                });
+                window.addEventListener('offline', () => {
+                    notice.textContent = 'Connection lost. Reconnect and check payment status before retrying.';
+                });
                 pay.click();
             })();
             </script>
         <?php endif; ?>
     <?php endif; ?>
-    <p><a href="<?= current_user_role() === "member" ? 'dashboard.php' : 'login.php' ?>"><?= current_user_role() === "member" ? 'Dashboard' : 'Member login' ?></a></p>
-</main>
+    <?php if (!$renew): ?>
+        <form method="post"><?= csrf_input() ?><button class="btn recovery-check" name="action" value="check">Check Payment Status</button></form>
+    <?php endif; ?>
+    <?php if ($restricted): ?>
+        <form class="recovery-exit" method="post" action="logout.php"><?= csrf_input() ?><button class="btn">Logout and Return to Login</button></form>
+    <?php endif; ?>
+    <?php if (!$restricted): ?><a href="dashboard.php">Dashboard</a><?php endif; ?>
+</section>
 <?php require __DIR__.'/../../../includes/footer.php'; ?>

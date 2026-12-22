@@ -181,6 +181,15 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
+        <?php if (!$isLoggedInMember): ?>
+            <div class="as-alert as-alert-info" style="display:block" id="continue">
+                <strong>Continue an existing registration</strong>
+                <p>If you have already started registration, sign in to check your payment status and continue.</p>
+                <a class="btn btn-primary" href="login.php">Sign In and Continue</a>
+                <a class="btn btn-outline" href="../../forgot_password.php">Recover Account</a>
+                <a href="register.php#application">Back to Registration</a>
+            </div>
+        <?php endif; ?>
         <?php if ($isLoggedInMember): ?>
             <div class="as-alert as-alert-info" role="status">
                 <span class="as-alert-icon" aria-hidden="true">i</span>
@@ -191,8 +200,9 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
+        <?php if (!isset($_GET['continue']) || $isLoggedInMember): ?>
         <div class="as-panel as-panel-accent">
-            <form method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
+            <form id="application" method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
                 <?php echo csrf_input(); ?>
                 <input type="hidden" name="card_type" id="selectedCardTypeInput" value="<?php echo e($cardParam); ?>">
 
@@ -472,6 +482,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
             </form>
         </div>
+        <?php endif; ?>
     </div>
 </section>
 

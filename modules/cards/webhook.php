@@ -75,7 +75,7 @@ try {
         }
 
         $remote = cards_api('payments/' . $paymentId);
-        $settlement = cards_settle($db, $remote, $orderId, $paymentId);
+        $settlement = cards_settle($db, $remote, $orderId, $paymentId, true);
         cards_deliver_receipt($db, $settlement);
 
         http_response_code(200);

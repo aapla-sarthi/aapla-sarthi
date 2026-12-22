@@ -291,9 +291,7 @@ try {
         if ($existingUserId !== false) {
             $pdo->rollBack();
             @unlink($photoAbsPath);
-            cards_set_old_input($oldInput);
-            cards_set_flash('error', 'An account with this email or mobile already exists. Please log in first to apply.');
-            cards_redirect('register.php?plan=' . urlencode($planKey));
+            cards_redirect('register.php?continue=1');
         }
 
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
@@ -345,6 +343,9 @@ try {
             $pdo->rollBack();
             @unlink($photoAbsPath);
             cards_set_old_input($oldInput);
+            if (!$isDiagnostic) {
+                cards_redirect('dashboard.php');
+            }
             cards_set_flash('error', 'You already have a ' . ucfirst($cardType) . ' Card registration on your account.');
             cards_redirect('register.php?plan=' . urlencode($planKey));
         }
@@ -507,7 +508,10 @@ try {
         $pdo->rollBack();
     }
     @unlink($photoAbsPath);
-    error_log('[Aapla Sarthi Paid Card Reg] Error: ' . $e->getMessage());
+    if ($e instanceof PDOException && ($e->errorInfo[1] ?? null) === 1062) {
+        cards_redirect($isLoggedInMember ? 'dashboard.php' : 'register.php?continue=1');
+    }
+    error_log('[Cards] Registration failed');
     cards_set_old_input($oldInput);
     cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
     cards_redirect('register.php?plan=' . urlencode($planKey));
@@ -567,17 +571,9 @@ if ($isDiagnostic) {
     cards_redirect('register.php?card=diagnostic&registered=1');
 }
 
-$_SESSION['cards_selected_plan'] = $planKey;
-$_SESSION['cards_checkout_plan'] = [
-    'registration_id' => $registrationId,
-    'card_id'         => $cardId,
-    'plan_key'        => $planKey,
-    'card_type'       => $cardType,
-    'amount'          => $amount,
-];
-
 // New accounts cannot sign in until approved. Authorize only this checkout.
 if (!$isLoggedInMember) {
-    $_SESSION["cards_checkout"] = [$cardId, $registrationId, $userId, time() + 1800];
+    require_once __DIR__.'/includes/recovery.php';
+    cards_recovery_start((int)$userId,$passwordHash);
 }
 cards_redirect(getPaymentRedirectUrl($registrationId, $cardId));
