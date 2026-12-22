@@ -28,7 +28,7 @@ function cards_issue_receipt(PDO $db, int $payment, array $card, bool $renew): v
 function cards_receiptable(array $p): bool
 {
     return $p['verification_status'] === 'verified' && $p['amount'] > 0 && !empty($p['payment_date'])
-        && !empty($p['gateway_transaction_id']) && in_array($p['gateway'], ['Razorpay','Razorpay-renewal'], true)
+        && !empty($p['gateway_transaction_id']) && in_array($p['gateway'], ['Razorpay','Razorpay-renewal','vendor_cash'], true)
         && in_array($p['status'], ['successful','refunded','partially_refunded'], true);
 }
 
@@ -88,7 +88,8 @@ function cards_receipt_html(array $r): string
         'Member' => $r['full_name'], 'Member ID' => $r['member_code'], 'Card number' => $r['card_number'],
         'Membership' => ucfirst($r['card_type']).' · '.$r['plan'], 'Payment type' => $r['purpose'],
         'Paid on (IST)' => date('d-m-Y H:i:s', strtotime($r['payment_date'])),
-        'Method' => strtoupper($r['payment_method'] ?: 'Razorpay'), 'Razorpay reference' => $r['gateway_transaction_id'],
+        'Method' => strtoupper($r['payment_method'] ?: 'Razorpay'),
+        ($r['gateway'] === 'vendor_cash' ? 'Cash reference' : 'Razorpay reference') => $r['gateway_transaction_id'],
         'Transaction' => ucfirst(str_replace('_',' ',$r['status'])).' · Verified',
         'Validity purchased' => isset($r['from'],$r['until']) ? paid_date($r['from']).' – '.paid_date($r['until']) : 'Confirm with support',
     ];

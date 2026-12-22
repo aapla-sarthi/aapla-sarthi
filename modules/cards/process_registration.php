@@ -60,6 +60,13 @@ $vendorCode       = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
 if ($registrationMode === 'self') {
     $vendorCode = '';
 }
+$paymentOption    = strtolower($cleanText($_POST['payment_option'] ?? 'online'));
+if (!in_array($paymentOption, ['online', 'cash'], true)) {
+    $paymentOption = 'online';
+}
+if ($isDiagnostic || $registrationMode !== 'vendor' || $vendorCode === '') {
+    $paymentOption = 'online';
+}
 $address         = $cleanText($_POST['address'] ?? '');
 $landmark        = $cleanText($_POST['landmark'] ?? '');
 $district        = $cleanText($_POST['district'] ?? '');
@@ -82,6 +89,7 @@ $oldInput = [
     'email'             => $email,
     'registration_mode' => $registrationMode,
     'vendor_code'       => $vendorCode,
+    'payment_option'    => $paymentOption,
     'address'          => $address,
     'landmark'         => $landmark,
     'district'         => $district,
@@ -501,6 +509,22 @@ try {
     $cardInsert->execute($cardParams);
     $cardId = (int) $pdo->lastInsertId();
 
+    $cashOrderRef = null;
+    if (!$isDiagnostic && $paymentOption === 'cash' && $vendorId !== null) {
+        $cashOrderRef = 'CASH-' . $registrationId . '-' . strtoupper(bin2hex(random_bytes(3)));
+        $pdo->prepare(
+            "INSERT INTO payments
+               (registration_id, member_id, gateway, gateway_order_id, gateway_transaction_id, amount, payment_method, status, verification_status)
+             VALUES
+               (:rid, :mid, 'vendor_cash', :ord, NULL, :amt, 'cash', 'pending', 'unverified')"
+        )->execute([
+            ':rid' => $registrationId,
+            ':mid' => $memberId,
+            ':ord' => $cashOrderRef,
+            ':amt' => $amount,
+        ]);
+    }
+
     $pdo->commit();
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
@@ -579,5 +603,36 @@ $_SESSION['cards_checkout_plan'] = [
 // New accounts cannot sign in until approved. Authorize only this checkout.
 if (!$isLoggedInMember) {
     $_SESSION["cards_checkout"] = [$cardId, $registrationId, $userId, time() + 1800];
+}
+if ($cashOrderRef !== null) {
+    unset($_SESSION['referral_vendor_code']);
+    if ($isLoggedInMember) {
+        cards_set_flash(
+            'success',
+            'Registration saved for Cash to Vendor (' . $vendorCode . '). Pay ₹' . number_format($amount, 0) . ' cash in person to the vendor (Ref: ' . $cashOrderRef . ') to confirm activation.'
+        );
+        cards_redirect('dashboard.php');
+    }
+    $memberCodeVal = '';
+    try {
+        $mcStmt = $pdo->prepare('SELECT member_code FROM members WHERE id = :mid LIMIT 1');
+        $mcStmt->execute([':mid' => $memberId]);
+        $memberCodeVal = (string) ($mcStmt->fetchColumn() ?: '');
+    } catch (Throwable $e) {
+        $memberCodeVal = '';
+    }
+    $_SESSION['cards_cash_pending'] = [
+        'card_number' => $cardNumber,
+        'member_code' => $memberCodeVal,
+        'full_name'   => $fullName,
+        'amount'      => number_format($amount, 0),
+        'vendor_code' => $vendorCode,
+        'order_ref'   => $cashOrderRef,
+    ];
+    cards_set_flash(
+        'success',
+        'Registration saved! Pay ₹' . number_format($amount, 0) . ' cash in person to Authorised Vendor ' . $vendorCode . ' (Ref: ' . $cashOrderRef . ').'
+    );
+    cards_redirect('register.php?plan=' . urlencode($planKey) . '&cash_pending=1');
 }
 cards_redirect(getPaymentRedirectUrl($registrationId, $cardId));

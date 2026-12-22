@@ -95,6 +95,11 @@ if (!in_array($paymentStatus, $allowedStatuses, true)) {
     $paymentStatus = '';
 }
 
+$paymentMethod = strtolower(trim(is_string($_GET['payment_method'] ?? null) ? $_GET['payment_method'] : ''));
+if (!in_array($paymentMethod, ['', 'cash', 'online'], true)) {
+    $paymentMethod = '';
+}
+
 $page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT);
 $page = ($page === false || $page === null) ? 1 : max(1, $page);
 $perPage = 20;
@@ -107,7 +112,8 @@ try {
         $period,
         $period === 'custom' ? ($fromDate !== '' ? $fromDate : null) : null,
         $period === 'custom' ? ($toDate !== '' ? $toDate : null) : null,
-        $paymentStatus !== '' ? $paymentStatus : null
+        $paymentStatus !== '' ? $paymentStatus : null,
+        $paymentMethod
     );
 } catch (Throwable $e) {
     error_log('[Team F Ledger] ' . $e->getMessage());
@@ -125,6 +131,7 @@ $filterQuery = [
     'from_date' => $period === 'custom' ? $fromDate : '',
     'to_date' => $period === 'custom' ? $toDate : '',
     'payment_status' => $paymentStatus,
+    'payment_method' => $paymentMethod,
 ];
 $paginationUrl = static function (int $targetPage) use ($filterQuery): string {
     return 'ledger.php?' . http_build_query($filterQuery + ['page' => $targetPage]);
@@ -317,7 +324,7 @@ require_once __DIR__ . '/../../includes/header.php';
   }
   .vp-filter-grid {
     display: grid;
-    grid-template-columns: 1.2fr 1fr 1fr 1.2fr auto;
+    grid-template-columns: 1.1fr 1fr 1fr 1.1fr 1fr auto;
     gap: 14px;
     align-items: end;
     margin-top: 14px;
@@ -548,6 +555,16 @@ require_once __DIR__ . '/../../includes/header.php';
           </select>
         </div>
 
+        <div class="vp-field">
+          <label for="payment_method">Payment Method</label>
+          <select class="vp-control" id="payment_method" name="payment_method">
+            <option value="">All methods</option>
+            <?php foreach (['cash' => 'Cash (In-Person)', 'online' => 'Online (Razorpay)'] as $value => $label): ?>
+              <option value="<?php echo as_e($value); ?>" <?php echo $paymentMethod === $value ? 'selected' : ''; ?>><?php echo as_e($label); ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+
         <div class="vp-filter-actions">
           <button class="vp-btn-primary" type="submit">Apply</button>
           <a class="vp-btn-sec" href="ledger.php">Reset</a>
@@ -579,6 +596,7 @@ require_once __DIR__ . '/../../includes/header.php';
               <tr>
                 <th>Ledger Date</th>
                 <th>Transaction ID</th>
+                <th>Method</th>
                 <th>Member Name</th>
                 <th>Member ID</th>
                 <th>Card Type</th>
@@ -594,9 +612,11 @@ require_once __DIR__ . '/../../includes/header.php';
             <tbody>
             <?php foreach ($rows as $row): ?>
               <?php $status = (string) ($row['payment_status'] ?? 'unknown'); ?>
+              <?php $methodLabel = vendor_format_payment_method($row['payment_method'] ?? null, $row['payment_gateway'] ?? null); ?>
               <tr>
                 <td><?php echo as_e(!empty($row['ledger_date']) ? date('d M Y', strtotime((string) $row['ledger_date'])) : '—'); ?></td>
                 <td style="font-weight:700;"><?php echo as_e((string) ($row['transaction_id'] ?? '—')); ?></td>
+                <td><?php echo as_e($methodLabel); ?></td>
                 <td><?php echo as_e((string) ($row['member_name'] ?? '—')); ?></td>
                 <td><?php echo as_e((string) ($row['member_id'] ?? '—')); ?></td>
                 <td><?php echo as_e(ucfirst((string) ($row['card_type'] ?? '—'))); ?></td>

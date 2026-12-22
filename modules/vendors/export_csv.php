@@ -124,6 +124,7 @@ if ($exportType === 'summary') {
     $headers = [
         'Date',
         'Transaction ID',
+        'Payment Method',
         'Member Name',
         'Member ID',
         'Card Type',
@@ -150,6 +151,7 @@ if ($exportType === 'summary') {
                 ? date('Y-m-d H:i:s', $ts)
                 : '',
             (string) ($row['transaction_id'] ?? ''),
+            vendor_report_payment_method_label($row['payment_method'] ?? null, $row['payment_gateway'] ?? null),
             (string) ($row['member_name'] ?? ''),
             (string) ($row['member_code'] ?? ''),
             $cardLabel,
