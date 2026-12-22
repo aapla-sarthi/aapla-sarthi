@@ -350,23 +350,33 @@ $navItems = [
     </div>
 </header>
 <script>
-/* If the header does not fit on one line (many buttons when logged in, or a long
-   Marathi/Hindi menu), switch to the ☰ menu instead of running off the screen. */
+/* If the header does not fit on one line (small laptop, Windows scaling, many buttons when
+   logged in, or a long Marathi/Hindi menu), first put the menu on a second row; only if that
+   still does not fit, switch to the ☰ menu instead of running off the screen. */
 (function () {
     var h = document.getElementById('siteHeader');
     var inner = h && h.querySelector('.header-inner');
     if (!inner) { return; }
+    var over = function () { return inner.scrollWidth > inner.clientWidth + 1; };
     var fit = function () {
-        h.classList.remove('header-compact');
-        if (window.innerWidth > 1100 && inner.scrollWidth > inner.clientWidth + 1) {
+        h.classList.remove('header-compact', 'header-tworow');
+        if (window.innerWidth <= 900 || !over()) { return; }
+        h.classList.add('header-tworow');          // 1st fallback: menu on a second row (laptops)
+        if (over()) {                               // still too wide: use the ☰ menu
+            h.classList.remove('header-tworow');
             h.classList.add('header-compact');
         }
     };
-    fit();
+    var fitAll = function () {
+        fit();
+        // Links to a section (#partner, #help) should land below the header, whatever its height
+        document.documentElement.style.scrollPaddingTop = (h.offsetHeight + 12) + 'px';
+    };
+    fitAll();
     var t;
-    window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(fit, 120); });
-    window.addEventListener('load', fit);
-    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+    window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(fitAll, 120); });
+    window.addEventListener('load', fitAll);
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitAll); }
 })();
 </script>
 <main class="site-main" id="main">
