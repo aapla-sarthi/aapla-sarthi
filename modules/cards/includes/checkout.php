@@ -26,7 +26,9 @@ if ($post) {
 }
 $error = $order = $review = null;
 $paymentStatus = 'Pending Payment';
+$isCashPending = false;
 $check = !$renew && $post && ($_POST['action'] ?? '') === 'check';
+$switchOnline = !$renew && $post && ($_POST['action'] ?? '') === 'switch_online';
 try {
     if (!$renew) {
         $state = cards_query($db, "SELECT r.status FROM member_cards c JOIN member_registrations r
@@ -40,7 +42,16 @@ try {
             cards_redirect('dashboard.php');
         }
         $card = cards_purchase($db,$id,$owner,false,$reg);
-        if ($post) {
+        if ($switchOnline) {
+            cards_query($db, "UPDATE payments SET status='cancelled' WHERE registration_id=? AND member_id=? AND gateway='Cash-Vendor' AND status='pending' AND verification_status='unverified'", [$reg, $card['member_id']]);
+        }
+        $lastRow = cards_query($db,"SELECT gateway, status, verification_status FROM payments WHERE registration_id=? AND member_id=?
+            ORDER BY id DESC LIMIT 1",[$reg,$card['member_id']])->fetch(PDO::FETCH_ASSOC);
+        $isCashPending = is_array($lastRow)
+            && ($lastRow['gateway'] ?? '') === 'Cash-Vendor'
+            && ($lastRow['status'] ?? '') === 'pending'
+            && ($lastRow['verification_status'] ?? '') === 'unverified';
+        if ($post && !$isCashPending) {
             $review = cards_review_orders($db,$card,'cards_api');
             if ($review['paid']) {
                 if ($restricted) {
@@ -49,16 +60,17 @@ try {
                 cards_redirect('dashboard.php');
             }
             $paymentStatus = $review['status'];
+        } elseif ($isCashPending) {
+            $paymentStatus = 'Cash Payment Pending Verification';
         } else {
-            $last = cards_query($db,"SELECT status FROM payments WHERE registration_id=? AND member_id=?
-                ORDER BY id DESC LIMIT 1",[$reg,$card['member_id']])->fetchColumn();
+            $last = is_array($lastRow) ? ($lastRow['status'] ?? '') : '';
             $paymentStatus = match ($last) {
                 'failed'=>'Payment failed', 'cancelled'=>'Payment cancelled',
                 default=>'Pending Payment'
             };
         }
     }
-    if ($post && !$check) {
+    if ($post && !$check && !$isCashPending) {
         $checkoutKey = cards_key('KEY_ID');
         cards_key('KEY_SECRET');
         [$card,$order] = cards_order($db,$id,$owner,$renew,$reg,fn($data)=>cards_api('orders',$data),$review);
@@ -125,7 +137,17 @@ require __DIR__.'/../../../includes/header.php';
         </dl>
         <p><?= cards_label($renew ? 'Your next 365-day validity starts the day after current expiry, or today if already expired.' :
             'Payment verification starts your card term. Member access requires approval. Not an insurance card.') ?></p>
-        <?php if (!$order): ?>
+        <?php if ($isCashPending): ?>
+            <div class="as-alert as-alert-warning" role="status">
+                <strong><?= cards_label('Cash Payment To Vendor — Pending Verification') ?></strong><br>
+                <?= cards_label('Your registration draft is saved, but your membership card is NOT active yet. Please pay ₹') . e($card['amount']) . ' ' . cards_label('to your authorised vendor. Activation happens only after vendor/admin verification.') ?>
+            </div>
+            <form method="POST">
+                <?= csrf_input() ?>
+                <input type="hidden" name="action" value="switch_online">
+                <button class="btn btn-primary"><?= cards_label('Switch to Online Payment · ₹') ?><?= e($card['amount']) ?></button>
+            </form>
+        <?php elseif (!$order): ?>
             <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='<?= cards_label('Preparing checkout…') ?>'">
                 <?= csrf_input() ?>
                 <button class="btn btn-primary"><?= $renew ? cards_label('Continue to payment · ₹') : ($paymentStatus==='Pending Payment' ? 'Continue Payment · ₹' : 'Retry Payment · ₹') ?><?= e($card['amount']) ?></button>
@@ -219,7 +241,6 @@ require __DIR__.'/../../../includes/header.php';
                 window.addEventListener('offline', () => {
                     notice.textContent = 'Connection lost. Reconnect and check payment status before retrying.';
                 });
-                pay.click();
             })();
             </script>
         <?php endif; ?>

@@ -84,9 +84,20 @@
             feeTotal.textContent = '₹' + planPrice;
         }
         if (submitBtnLabel) {
-            submitBtnLabel.textContent = (labels.pay || 'Proceed to Payment (₹') + planPrice + ')';
+            submitBtnLabel.textContent = (labels.review || 'Review & Confirm Registration (₹') + planPrice + ')';
         }
     }
+
+    document.querySelectorAll('input[name="payment_method"]').forEach(function (pm) {
+        pm.addEventListener('change', function () {
+            document.querySelectorAll('input[name="payment_method"]').forEach(function (other) {
+                var box = other.closest('.as-tier-option');
+                if (box) {
+                    box.classList.toggle('is-selected', other.checked);
+                }
+            });
+        });
+    });
 
     if (tierCards.length) {
         syncTierUi();

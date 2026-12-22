@@ -65,6 +65,7 @@ $landmark        = $cleanText($_POST['landmark'] ?? '');
 $district        = $cleanText($_POST['district'] ?? '');
 $districtCode    = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $cleanText($_POST['district_code'] ?? '')) ?? '');
 $pincode         = preg_replace('/\D+/', '', $cleanText($_POST['pincode'] ?? '')) ?? '';
+$paymentMethod   = strtolower($cleanText($_POST['payment_method'] ?? ''));
 $termsAccepted   = !empty($_POST['terms_accepted']);
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
@@ -87,6 +88,7 @@ $oldInput = [
     'district'         => $district,
     'district_code'    => $districtCode,
     'pincode'          => $pincode,
+    'payment_method'   => $paymentMethod,
     'terms_accepted'   => $termsAccepted ? '1' : '',
 ];
 
@@ -94,6 +96,10 @@ $errors = [];
 
 if (!$isDiagnostic && !array_key_exists($planKey, $defaultPlans)) {
     $errors[] = 'Please select a valid Aapla Suvidha membership plan.';
+}
+
+if (!$isDiagnostic && !in_array($paymentMethod, ['online', 'cash_vendor'], true)) {
+    $errors[] = 'Please select a payment method: Online Payment or Cash Payment To Vendor.';
 }
 
 if ($fullName === '' || mb_strlen($fullName) > 200) {
@@ -508,6 +514,27 @@ try {
     ));
     $cardInsert->execute($cardParams);
     $cardId = (int) $pdo->lastInsertId();
+
+    // 5. If Cash Payment To Vendor was selected, record a pending unverified payment entry.
+    //    Card & registration remain 'pending' until Vendor/Admin verifies cash receipt.
+    if (!$isDiagnostic && $paymentMethod === 'cash_vendor') {
+        $cashRef = 'CASH-' . ($registrationRef !== '' ? $registrationRef : (date('Ymd') . '-' . $registrationId));
+        $cashInsert = $pdo->prepare(
+            "INSERT INTO payments (
+               registration_id, member_id, gateway, gateway_order_id,
+               amount, payment_method, status, verification_status
+             ) VALUES (
+               :registration_id, :member_id, 'Cash-Vendor', :gateway_order_id,
+               :amount, 'cash_vendor', 'pending', 'unverified'
+             )"
+        );
+        $cashInsert->execute([
+            ':registration_id'  => $registrationId,
+            ':member_id'        => $memberId,
+            ':gateway_order_id' => $cashRef,
+            ':amount'           => $amount,
+        ]);
+    }
 
     $pdo->commit();
 } catch (Throwable $e) {

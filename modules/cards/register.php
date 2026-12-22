@@ -455,9 +455,44 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                 <?php endif; ?>
 
+                <?php $paymentMethodOld = (string) ($old['payment_method'] ?? ''); ?>
+                <div class="as-form-section <?php echo $isDiagnosticSelected ? 'as-hidden' : ''; ?>" id="paymentMethodSection">
+                    <h2 class="as-section-heading">
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Select Payment Method') ?> <span class="as-req">*</span>
+                    </h2>
+                    <div class="as-tier-selector" role="radiogroup" aria-label="<?= cards_label('Payment Method') ?>">
+                        <label class="as-tier-option <?php echo $paymentMethodOld === 'online' ? 'is-selected' : ''; ?>">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="payment_method" value="online" <?php echo $paymentMethodOld === 'online' ? 'checked' : ''; ?>>
+                                    <?= cards_label('Online Payment') ?>
+                                </span>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('Pay securely via Razorpay (UPI, Card, NetBanking). Your card activates only after server-side payment verification.') ?>
+                            </p>
+                        </label>
+
+                        <label class="as-tier-option <?php echo $paymentMethodOld === 'cash_vendor' ? 'is-selected' : ''; ?>">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="payment_method" value="cash_vendor" <?php echo $paymentMethodOld === 'cash_vendor' ? 'checked' : ''; ?>>
+                                    <?= cards_label('Cash Payment To Vendor') ?>
+                                </span>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('Pay cash to your authorised vendor. Registration stays in Pending Verification until cash receipt is verified.') ?>
+                            </p>
+                        </label>
+                    </div>
+                    <p id="paymentMethodError" class="as-hint as-hidden" style="color:#B91C1C;font-weight:700;margin-top:6px;">
+                        <?= cards_label('Please select either Online Payment or Cash Payment To Vendor before continuing.') ?>
+                    </p>
+                </div>
+
                 <div class="as-form-section">
                     <h2 class="as-section-heading">
-                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Terms & Conditions') ?>
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '5' : '6'; ?></span> <?= cards_label('Terms & Conditions') ?>
                     </h2>
                     <div class="as-terms-box">
                         <p style="margin:0 0 8px;">
@@ -478,7 +513,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-form-actions">
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
-                            <?php echo $isDiagnosticSelected ? cards_label('Register 10% Discount Card In Home Diagnosis (₹0)') : (cards_label('Proceed to Payment (₹') . e($activePrice) . ')'); ?>
+                            <?php echo $isDiagnosticSelected ? cards_label('Register 10% Discount Card In Home Diagnosis (₹0)') : (cards_label('Review & Confirm Registration (₹') . e($activePrice) . ')'); ?>
                         </button>
                         <a href="index.php" class="btn btn-outline"><?= cards_label('Back to Plans') ?></a>
                     </div>
@@ -503,9 +538,19 @@ document.addEventListener('DOMContentLoaded', function () {
     var submitBtn = document.getElementById('registerSubmitBtn');
     var radios = document.querySelectorAll('input[name="plan_key"]');
 
+    var paymentSection = document.getElementById('paymentMethodSection');
+    var paymentError = document.getElementById('paymentMethodError');
+    var regForm = document.querySelector('form[action="process_registration.php"]');
+
     function syncDiagnosticSummary() {
         var checked = document.querySelector('input[name="plan_key"]:checked');
         var isDiag = Boolean(checked && checked.value === 'diagnostic');
+        if (paymentSection) {
+            paymentSection.classList.toggle('as-hidden', isDiag);
+        }
+        if (paymentError && isDiag) {
+            paymentError.classList.add('as-hidden');
+        }
         if (feeBox) {
             feeBox.classList.toggle('is-diagnostic', isDiag);
         }
@@ -571,6 +616,33 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
     syncVendorMode(false);
+
+    if (regForm) {
+        regForm.addEventListener('submit', function (ev) {
+            var checkedPlan = document.querySelector('input[name="plan_key"]:checked');
+            var isDiag = Boolean(checkedPlan && checkedPlan.value === 'diagnostic');
+            if (!isDiag) {
+                var selectedMethod = document.querySelector('input[name="payment_method"]:checked');
+                if (!selectedMethod) {
+                    ev.preventDefault();
+                    if (paymentError) {
+                        paymentError.classList.remove('as-hidden');
+                    }
+                    if (paymentSection) {
+                        paymentSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                }
+            }
+        });
+    }
+
+    document.querySelectorAll('input[name="payment_method"]').forEach(function (pm) {
+        pm.addEventListener('change', function () {
+            if (paymentError) {
+                paymentError.classList.add('as-hidden');
+            }
+        });
+    });
 });
 </script>
 <?php
