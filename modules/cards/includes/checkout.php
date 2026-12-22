@@ -24,9 +24,50 @@ if ($post) {
 }
 $error = null;
 $order = null;
+$cashSelected = false;
+$cashOrderRef = null;
+$vendorInfo = null;
+$pendingCashRef = null;
 try {
     $db = cards_payment_db();
-    if ($post) {
+    if ($post && ($_POST['payment_option'] ?? '') === 'cash') {
+        if ($renew) {
+            throw new DomainException('Cash to vendor is only available for initial vendor-referred registrations.');
+        }
+        $db->beginTransaction();
+        try {
+            $card = cards_purchase($db, $id, $owner, false, $reg, true);
+            if (empty($card['vendor_id'])) {
+                throw new DomainException('Cash payment is only available for registrations linked to an Authorised Vendor.');
+            }
+            $existingCash = cards_query(
+                $db,
+                "SELECT gateway_order_id FROM payments
+                 WHERE registration_id=? AND member_id=? AND gateway='vendor_cash' AND amount=? AND status='pending'
+                 ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                [$card['registration_id'], $card['member_id'], $card['amount']]
+            )->fetchColumn();
+            if ($existingCash) {
+                $cashOrderRef = (string) $existingCash;
+            } else {
+                $cashOrderRef = 'CASH-' . $card['registration_id'] . '-' . strtoupper(bin2hex(random_bytes(3)));
+                cards_query(
+                    $db,
+                    "INSERT INTO payments (registration_id, member_id, gateway, gateway_order_id, gateway_transaction_id, amount, payment_method, status, verification_status)
+                     VALUES (?, ?, 'vendor_cash', ?, NULL, ?, 'cash', 'pending', 'unverified')",
+                    [$card['registration_id'], $card['member_id'], $cashOrderRef, $card['amount']]
+                );
+            }
+            $db->commit();
+            $cashSelected = true;
+            $pendingCashRef = $cashOrderRef;
+        } catch (Throwable $cashErr) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $cashErr;
+        }
+    } elseif ($post) {
         $checkoutKey = cards_key('KEY_ID');
         cards_key('KEY_SECRET');
         // Only signed webhook requests need the separate webhook secret.
@@ -34,6 +75,23 @@ try {
         $_SESSION['cards_orders'][$order] = time() + 3600;
     } else {
         $card = cards_purchase($db, $id, $owner, $renew, $reg);
+    }
+
+    if (!empty($card['vendor_id']) && !$renew) {
+        $vRow = cards_query($db, 'SELECT vendor_code, business_name FROM vendors WHERE id=? LIMIT 1', [$card['vendor_id']])->fetch(PDO::FETCH_ASSOC);
+        $vendorInfo = $vRow ?: null;
+        if ($pendingCashRef === null) {
+            $pendingCash = cards_query(
+                $db,
+                "SELECT gateway_order_id FROM payments
+                 WHERE registration_id=? AND member_id=? AND gateway='vendor_cash' AND status='pending'
+                 ORDER BY id DESC LIMIT 1",
+                [$card['registration_id'], $card['member_id']]
+            )->fetchColumn();
+            if ($pendingCash) {
+                $pendingCashRef = (string) $pendingCash;
+            }
+        }
     }
 } catch (DomainException $e) {
     http_response_code(409);
@@ -81,10 +139,28 @@ require __DIR__.'/../../../includes/header.php';
         <p><?= cards_label($renew ? 'Your next 365-day validity starts the day after current expiry, or today if already expired.' :
             'Your Aapla Suvidha membership activates immediately for 365 days upon server-side payment verification. Not an insurance card.') ?></p>
         <?php if (!$order): ?>
+            <?php if ($pendingCashRef !== null && $vendorInfo !== null): ?>
+                <div style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:12px 14px;border-radius:12px;font-size:14px;">
+                    <strong><?= cards_label('Cash to Vendor Selected') ?></strong><br>
+                    <?= cards_label('Pay') ?> <strong>₹<?= e($card['amount']) ?></strong> <?= cards_label('cash in person to') ?>
+                    <strong><?= e((string) $vendorInfo['business_name']) ?></strong> (<code><?= e((string) $vendorInfo['vendor_code']) ?></code>)
+                    &bull; <?= cards_label('Ref:') ?> <code><?= e($pendingCashRef) ?></code>.<br>
+                    <?= cards_label('Your card activation begins once the vendor confirms cash receipt. Or pay online below:') ?>
+                </div>
+            <?php endif; ?>
             <form method="POST" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='<?= cards_label('Preparing checkout…') ?>'">
                 <?= csrf_input() ?>
                 <button class="btn btn-primary"><?= cards_label('Continue to payment · ₹') ?><?= e($card['amount']) ?></button>
             </form>
+            <?php if (!$renew && $vendorInfo !== null && $pendingCashRef === null): ?>
+                <form method="POST">
+                    <?= csrf_input() ?>
+                    <input type="hidden" name="payment_option" value="cash">
+                    <button type="submit" style="background:#eef4ff;color:#173A8A;border:1.5px solid #173A8A;">
+                        <?= cards_label('Or Pay Cash to Vendor in Person') ?> (<?= e((string) $vendorInfo['vendor_code']) ?>)
+                    </button>
+                </form>
+            <?php endif; ?>
         <?php else: ?>
             <form method="POST" action="verify_payment.php" id="verification">
                 <?= csrf_input() ?>
