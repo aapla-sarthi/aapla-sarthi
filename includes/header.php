@@ -17,6 +17,20 @@
 require_once __DIR__ . '/i18n.php';
 require_once __DIR__ . '/../config/auth.php';
 
+if (!function_exists('as_asset')) {
+    /**
+     * Link to a file in assets/ with ?v=<last change time>, so browsers load the new
+     * file after every update instead of an old cached copy (22 Dec: people kept seeing
+     * the old logo and old header styles after deploys).
+     */
+    function as_asset(string $basePath, string $file): string
+    {
+        $full = __DIR__ . '/../' . $file;
+        $ver = is_file($full) ? (string) filemtime($full) : '1';
+        return $basePath . $file . '?v=' . $ver;
+    }
+}
+
 $basePath = isset($basePath) ? (string) $basePath : as_base_path();
 if ($basePath !== '' && substr($basePath, -1) !== '/') {
     $basePath .= '/';
@@ -229,11 +243,11 @@ $navItems = [
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="manifest" href="<?php echo as_e($basePath); ?>manifest.webmanifest">
     <link rel="apple-touch-icon" href="<?php echo as_e($basePath); ?>assets/images/icons/icon-192.png">
-    <link rel="icon" type="image/png" href="<?php echo as_e($basePath); ?>assets/images/favicon.png">
+    <link rel="icon" type="image/png" href="<?php echo as_e(as_asset($basePath, 'assets/images/favicon.png')); ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="<?php echo as_e($basePath); ?>assets/css/style.css">
+    <link rel="stylesheet" href="<?php echo as_e(as_asset($basePath, 'assets/css/style.css')); ?>">
 </head>
 <body class="lang-<?php echo as_e($lang); ?>">
 <a class="skip-link" href="#main"><?php echo as_e(t('skip')); ?></a>
@@ -242,7 +256,7 @@ $navItems = [
     <div class="container header-inner">
         <!-- Left: Logo + brand -->
         <a href="<?php echo as_e($asLinks['home']); ?>" class="brand" aria-label="<?php echo as_e(t('brand')); ?> – <?php echo as_e(t('nav_home')); ?>">
-            <img src="<?php echo as_e($basePath); ?>assets/images/aapla-sarthi-header-logo.webp"
+            <img src="<?php echo as_e(as_asset($basePath, 'assets/images/aapla-sarthi-header-logo.webp')); ?>"
                  alt="आपला सारथी (Aapla Sarthi) – We Believe in Humanity" class="brand-logo" width="760" height="236">
         </a>
 

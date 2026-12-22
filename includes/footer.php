@@ -159,12 +159,15 @@ $footerGroups = [
     <div class="footer-bottom">
         <div class="container">
             <p><?php echo $fCopyright !== '' ? as_e($fCopyright) : '&copy; ' . date('Y') . ' Aapla Sarthi. All Rights Reserved.'; ?></p>
+            <!-- Ma'am / sir, 22 Dec: footer wording -->
+            <p class="footer-credit">Developed by Vidyalankar Institute of Technology</p>
+            <p class="footer-credit footer-humanity">We Work For Humanity ❤️</p>
             <?php if ($fAbout !== ''): ?><p><?php echo as_e($fAbout); ?></p><?php endif; ?>
             <p><?php echo as_e(t('tagline_1')); ?> | <?php echo as_e(t('tagline_2')); ?></p>
             <p class="footer-tagline-3"><?php echo as_e(t('tagline_3')); ?></p>
         </div>
     </div>
 </footer>
-<script src="<?php echo as_e($basePath); ?>assets/js/main.js"></script>
+<script src="<?php echo as_e(as_asset($basePath, 'assets/js/main.js')); ?>"></script>
 </body>
 </html>
