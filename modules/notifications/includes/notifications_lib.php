@@ -467,7 +467,8 @@ if (!function_exists('send_logged_email')) {
         string $emailType = 'general',
         ?int $userId = null,
         ?string $htmlBody = null,
-        array $attachments = []
+        array $attachments = [],
+        ?string $profile = null
     ): bool {
         $recipient = trim($toEmail);
         $safeSubject = trim(str_replace(["\r", "\n"], ' ', $subject));
@@ -479,12 +480,16 @@ if (!function_exists('send_logged_email')) {
             return false;
         }
 
-        if (!is_mail_configured()) {
+        $resolvedProfile = ($profile !== null && trim($profile) !== '')
+            ? strtolower(trim($profile))
+            : (function_exists('mail_profile_for_email_type') ? mail_profile_for_email_type($emailType) : 'general');
+
+        if (!is_mail_configured($resolvedProfile)) {
             $GLOBALS['aapla_last_email_log_id'] = log_email_delivery($pdo, $recipient, $safeSubject, $emailType, 'failed', $userId, 'SMTP mail settings are not configured in .env.');
             return false;
         }
 
-        $cfg = mail_config();
+        $cfg = function_exists('mail_profile_config') ? mail_profile_config($resolvedProfile) : mail_config();
         $password = (string) ($cfg['password'] ?? '');
 
         try {
