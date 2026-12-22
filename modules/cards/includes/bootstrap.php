@@ -295,3 +295,86 @@ if (!function_exists('cards_generate_registration_reference')) {
         return $prefix . strtoupper(bin2hex(random_bytes(5)));
     }
 }
+
+if (!function_exists('cards_maharashtra_districts')) {
+    /**
+     * Return all 36 Maharashtra districts in alphabetical order.
+     *
+     * @return array<int, string>
+     */
+    function cards_maharashtra_districts(): array
+    {
+        return [
+            'Ahmednagar',
+            'Akola',
+            'Amravati',
+            'Aurangabad [Chh. Sambhajinagar]',
+            'Beed',
+            'Bhandara',
+            'Buldhana',
+            'Chandrapur',
+            'Dhule',
+            'Gadchiroli',
+            'Gondia',
+            'Hingoli',
+            'Jalgaon',
+            'Jalna',
+            'Kolhapur',
+            'Latur',
+            'Mumbai City',
+            'Mumbai Suburban',
+            'Nagpur',
+            'Nanded',
+            'Nandurbar',
+            'Nashik',
+            'Osmanabad [Dharashiv]',
+            'Palghar',
+            'Parbhani',
+            'Pune',
+            'Raigad',
+            'Ratnagiri',
+            'Sangli',
+            'Satara',
+            'Sindhudurg',
+            'Solapur',
+            'Thane',
+            'Wardha',
+            'Washim',
+            'Yavatmal',
+        ];
+    }
+}
+
+if (!function_exists('cards_resolve_maharashtra_district')) {
+    /**
+     * Validate and normalize a Maharashtra district name (including renamed aliases).
+     */
+    function cards_resolve_maharashtra_district(string $input): ?string
+    {
+        $trimmed = trim(preg_replace('/\s+/u', ' ', $input) ?? $input);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $lower = mb_strtolower($trimmed);
+        foreach (cards_maharashtra_districts() as $dist) {
+            if (mb_strtolower($dist) === $lower) {
+                return $dist;
+            }
+        }
+
+        $aliases = [
+            'ahilyanagar'            => 'Ahmednagar',
+            'ahmednagar'             => 'Ahmednagar',
+            'aurangabad'             => 'Aurangabad [Chh. Sambhajinagar]',
+            'chh. sambhajinagar'     => 'Aurangabad [Chh. Sambhajinagar]',
+            'chhatrapati sambhajinagar' => 'Aurangabad [Chh. Sambhajinagar]',
+            'sambhajinagar'          => 'Aurangabad [Chh. Sambhajinagar]',
+            'osmanabad'              => 'Osmanabad [Dharashiv]',
+            'dharashiv'              => 'Osmanabad [Dharashiv]',
+            'mumbai'                 => 'Mumbai City',
+        ];
+
+        return $aliases[$lower] ?? null;
+    }
+}

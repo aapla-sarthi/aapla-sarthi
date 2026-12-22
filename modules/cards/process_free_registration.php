@@ -209,6 +209,11 @@ if ($errors !== []) {
     cards_redirect('free_registration.php');
 }
 
+if ($district !== '') {
+    $district = cards_resolve_maharashtra_district($district) ?? $district;
+    $oldInput['district'] = $district;
+}
+
 if ($districtCode === '' && $district !== '') {
     $districtCode = cards_normalize_district_code($district);
 }

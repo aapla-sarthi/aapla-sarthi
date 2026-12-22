@@ -193,8 +193,15 @@ require_once __DIR__ . '/../../includes/header.php';
                     <div class="as-grid-2">
                         <div class="as-field">
                             <label class="as-label" for="district"><?= cards_label('District') ?></label>
-                            <input class="as-input" id="district" name="district" type="text" maxlength="100" placeholder="<?= cards_label('e.g. Pune') ?>"
+                            <input class="as-input" id="district" name="district" type="text" maxlength="100"
+                                   list="maharashtraDistrictsList" autocomplete="address-level2"
+                                   placeholder="<?= cards_label('e.g. Pune') ?>"
                                    value="<?php echo e((string) ($old['district'] ?? '')); ?>">
+                            <datalist id="maharashtraDistrictsList">
+                                <?php foreach (cards_maharashtra_districts() as $mhDist): ?>
+                                    <option value="<?php echo e($mhDist); ?>"></option>
+                                <?php endforeach; ?>
+                            </datalist>
                         </div>
                         <div class="as-field">
                             <label class="as-label" for="district_code"><?= cards_label('District Code') ?></label>

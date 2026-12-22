@@ -104,14 +104,7 @@ if ($isLoggedInMember && $pdo instanceof PDO) {
     }
 }
 
-$districts = [
-    'Ahmednagar', 'Akola', 'Amravati', 'Aurangabad [Chh. Sambhajinagar]', 'Beed',
-    'Bhandara', 'Buldhana', 'Chandrapur', 'Dhule', 'Gadchiroli', 'Gondia', 'Hingoli',
-    'Jalgaon', 'Jalna', 'Kolhapur', 'Latur', 'Mumbai City', 'Mumbai Suburban',
-    'Nagpur', 'Nanded', 'Nandurbar', 'Nashik', 'Osmanabad [Dharashiv]', 'Palghar',
-    'Parbhani', 'Pune', 'Raigad', 'Ratnagiri', 'Sangli', 'Satara', 'Sindhudurg',
-    'Solapur', 'Thane', 'Wardha', 'Washim', 'Yavatmal',
-];
+$districts = cards_maharashtra_districts();
 
 $basePath  = '../../';
 $pageTitle = cards_text((string) $activePlan['full_name']) . ' ' . cards_text('Registration');

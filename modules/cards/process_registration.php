@@ -137,8 +137,12 @@ if ($address === '' || mb_strlen($address) > 1000) {
     $errors[] = 'Full Address is required (max 1000 characters).';
 }
 
-if ($district === '') {
+$resolvedDistrict = cards_resolve_maharashtra_district($district);
+if ($district === '' || $resolvedDistrict === null) {
     $errors[] = 'Please select your District.';
+} else {
+    $district = $resolvedDistrict;
+    $oldInput['district'] = $district;
 }
 
 if (!preg_match('/^[1-9]\d{5}$/', $pincode)) {
