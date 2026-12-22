@@ -205,6 +205,14 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
         if ($card[$role . '_id'] === null) {
             continue;
         }
+        // A registration-sourced award uses a different trigger key. Never add a second
+        // credit over one already posted by another writer. Reconcile the conflict.
+        if (cards_query($db, "SELECT id FROM commission_ledger
+            WHERE recipient_type=? AND source_type='member_registration'
+            AND (source_payment_id=? OR source_registration_id=?) LIMIT 1",
+            [$role, $payment, $card['registration_id']])->fetchColumn()) {
+            throw new DomainException('Existing registration commission requires reconciliation.');
+        }
         // The shared rule is a percentage (20.00 = 20%), effective on the payment date.
         $rule = resolve_active_commission_rule($db, $role, 'member_registration', $registered);
         $percent = number_format($rule['commission_percent'], 2, '.', '');
