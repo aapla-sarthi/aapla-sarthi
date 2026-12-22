@@ -19,6 +19,9 @@ if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'me
 if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_cards', 'plan_key')) {
     $extraCols .= ', c.plan_key AS card_plan_key';
 }
+if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_registrations', 'registration_reference')) {
+    $extraCols .= ', r.registration_reference';
+}
 
 $cards = cards_query($db, "SELECT c.id, c.verification_token, c.card_type, c.card_number, c.registration_date,
     c.payment_date, c.activation_date, c.expiry_date, r.amount{$extraCols},
@@ -85,6 +88,9 @@ $details = [
     'Validity' => $period,
     'Support' => $phone,
 ];
+if (!empty($c['registration_reference'])) {
+    $details['Reg. Ref'] = (string) $c['registration_reference'];
+}
 $coverage = match ($plan['key']) {
     'diagnostic' => 'फक्त घरपोच निदान चाचण्यांवर १०% सवलत.',
     'basic_health' => 'सहभागी निदान केंद्रांमध्ये सवलत.',

@@ -236,3 +236,145 @@ if (!function_exists('cards_generate_member_code')) {
         return $prefix . strtoupper(bin2hex(random_bytes(3)));
     }
 }
+
+if (!function_exists('cards_ensure_registration_reference_column')) {
+    /**
+     * Ensure member_registrations.registration_reference exists (call outside transactions).
+     */
+    function cards_ensure_registration_reference_column(PDO $pdo): bool
+    {
+        static $checked = false;
+        static $available = false;
+
+        if ($checked) {
+            return $available;
+        }
+
+        try {
+            $stmt = $pdo->query("SHOW COLUMNS FROM member_registrations LIKE 'registration_reference'");
+            if ($stmt && $stmt->fetchColumn() !== false) {
+                $checked = true;
+                $available = true;
+                return true;
+            }
+
+            $pdo->exec('ALTER TABLE member_registrations ADD COLUMN registration_reference VARCHAR(40) NULL UNIQUE AFTER card_type');
+            $checked = true;
+            $available = true;
+            return true;
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Cards] registration_reference column check skipped: ' . $e->getMessage());
+            $checked = true;
+            $available = false;
+            return false;
+        }
+    }
+}
+
+if (!function_exists('cards_generate_registration_reference')) {
+    /**
+     * Generate a unique server-side New Registration reference: REG-YYYYMMDD-XXXXXX.
+     * Verifies uniqueness against member_registrations.registration_reference.
+     */
+    function cards_generate_registration_reference(PDO $pdo): string
+    {
+        $prefix = 'REG-' . date('Ymd') . '-';
+        $hasCol = cards_ensure_registration_reference_column($pdo);
+
+        if ($hasCol) {
+            $checkStmt = $pdo->prepare('SELECT 1 FROM member_registrations WHERE registration_reference = :ref LIMIT 1');
+            for ($attempt = 0; $attempt < 15; $attempt++) {
+                $candidate = $prefix . strtoupper(bin2hex(random_bytes(3)));
+                $checkStmt->execute([':ref' => $candidate]);
+                if ($checkStmt->fetchColumn() === false) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return $prefix . strtoupper(bin2hex(random_bytes(5)));
+    }
+}
+
+if (!function_exists('cards_maharashtra_districts')) {
+    /**
+     * Return all 36 Maharashtra districts in alphabetical order.
+     *
+     * @return array<int, string>
+     */
+    function cards_maharashtra_districts(): array
+    {
+        return [
+            'Ahmednagar',
+            'Akola',
+            'Amravati',
+            'Aurangabad [Chh. Sambhajinagar]',
+            'Beed',
+            'Bhandara',
+            'Buldhana',
+            'Chandrapur',
+            'Dhule',
+            'Gadchiroli',
+            'Gondia',
+            'Hingoli',
+            'Jalgaon',
+            'Jalna',
+            'Kolhapur',
+            'Latur',
+            'Mumbai City',
+            'Mumbai Suburban',
+            'Nagpur',
+            'Nanded',
+            'Nandurbar',
+            'Nashik',
+            'Osmanabad [Dharashiv]',
+            'Palghar',
+            'Parbhani',
+            'Pune',
+            'Raigad',
+            'Ratnagiri',
+            'Sangli',
+            'Satara',
+            'Sindhudurg',
+            'Solapur',
+            'Thane',
+            'Wardha',
+            'Washim',
+            'Yavatmal',
+        ];
+    }
+}
+
+if (!function_exists('cards_resolve_maharashtra_district')) {
+    /**
+     * Validate and normalize a Maharashtra district name (including renamed aliases).
+     */
+    function cards_resolve_maharashtra_district(string $input): ?string
+    {
+        $trimmed = trim(preg_replace('/\s+/u', ' ', $input) ?? $input);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $lower = mb_strtolower($trimmed);
+        foreach (cards_maharashtra_districts() as $dist) {
+            if (mb_strtolower($dist) === $lower) {
+                return $dist;
+            }
+        }
+
+        $aliases = [
+            'ahilyanagar'            => 'Ahmednagar',
+            'ahmednagar'             => 'Ahmednagar',
+            'aurangabad'             => 'Aurangabad [Chh. Sambhajinagar]',
+            'chh. sambhajinagar'     => 'Aurangabad [Chh. Sambhajinagar]',
+            'chhatrapati sambhajinagar' => 'Aurangabad [Chh. Sambhajinagar]',
+            'sambhajinagar'          => 'Aurangabad [Chh. Sambhajinagar]',
+            'osmanabad'              => 'Osmanabad [Dharashiv]',
+            'dharashiv'              => 'Osmanabad [Dharashiv]',
+            'mumbai'                 => 'Mumbai City',
+        ];
+
+        return $aliases[$lower] ?? null;
+    }
+}

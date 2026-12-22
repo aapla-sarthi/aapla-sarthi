@@ -32,8 +32,8 @@ if ($vendorCodeValue === '' && $prefilledVendorCode !== '') {
 $regModeOld      = strtolower(trim((string) ($old['registration_mode'] ?? '')));
 $isVendorRegMode = ($vendorCodeValue !== '') || ($regModeOld === 'vendor');
 $payOptFromQuery = strtolower(trim((string) ($_GET['pay'] ?? '')));
-$paymentOptOld   = strtolower(trim((string) ($old['payment_option'] ?? ($payOptFromQuery === 'cash' ? 'cash' : 'online'))));
-$isCashPaymentSelected = $isVendorRegMode && ($paymentOptOld === 'cash');
+
+$isCashPaymentSelected = $isVendorRegMode && ($old['payment_method'] ?? '') === 'cash_vendor';
 
 $pdo = null;
 try {
@@ -109,14 +109,7 @@ if ($isLoggedInMember && $pdo instanceof PDO) {
     }
 }
 
-$districts = [
-    'Ahmednagar', 'Akola', 'Amravati', 'Aurangabad [Chh. Sambhajinagar]', 'Beed',
-    'Bhandara', 'Buldhana', 'Chandrapur', 'Dhule', 'Gadchiroli', 'Gondia', 'Hingoli',
-    'Jalgaon', 'Jalna', 'Kolhapur', 'Latur', 'Mumbai City', 'Mumbai Suburban',
-    'Nagpur', 'Nanded', 'Nandurbar', 'Nashik', 'Osmanabad [Dharashiv]', 'Palghar',
-    'Parbhani', 'Pune', 'Raigad', 'Ratnagiri', 'Sangli', 'Satara', 'Sindhudurg',
-    'Solapur', 'Thane', 'Wardha', 'Washim', 'Yavatmal',
-];
+$districts = cards_maharashtra_districts();
 
 $basePath  = '../../';
 $pageTitle = cards_text((string) $activePlan['full_name']) . ' ' . cards_text('Registration');
@@ -173,6 +166,9 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?php if (!empty($diagnosticSuccess['member_code'])): ?>
                         <?= cards_label('· Member ID:') ?> <strong><?php echo e((string) $diagnosticSuccess['member_code']); ?></strong>
                     <?php endif; ?>
+                    <?php if (!empty($diagnosticSuccess['registration_reference'])): ?>
+                        <?= cards_label('· Registration Ref:') ?> <strong><?php echo e((string) $diagnosticSuccess['registration_reference']); ?></strong>
+                    <?php endif; ?>
                 </p>
                 <p style="margin:0 0 14px;font-size:13.5px;">
                     <strong><?= cards_label('Status:') ?></strong> <?= cards_label('Pending Activation (30-Day Waiting Period) •') ?>
@@ -205,7 +201,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <strong><?= cards_label('Payable Cash:') ?></strong> ₹<?php echo e((string) ($cashPendingSuccess['amount'] ?? '0')); ?> &bull;
                     <strong><?= cards_label('Vendor Code:') ?></strong> <code><?php echo e((string) ($cashPendingSuccess['vendor_code'] ?? '')); ?></code> &bull;
                     <strong><?= cards_label('Ref:') ?></strong> <code><?php echo e((string) ($cashPendingSuccess['order_ref'] ?? '')); ?></code><br>
-                    <?= cards_label('Please hand over the cash in person to your Authorised Vendor. Your 30-day card activation starts once the vendor confirms cash receipt.') ?>
+                    <?= cards_label('Please hand over the cash in person to your Authorised Vendor. Your membership remains pending until cash receipt is verified.') ?>
                 </p>
                 <div style="display:flex;flex-wrap:wrap;gap:10px;">
                     <a href="login.php" class="btn btn-primary"><?= cards_label('Member Login') ?></a>
@@ -214,6 +210,15 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
+        <?php if (!$isLoggedInMember): ?>
+            <div class="as-alert as-alert-info" style="display:block" id="continue">
+                <strong>Continue an existing registration</strong>
+                <p>If you have already started registration, sign in to check your payment status and continue.</p>
+                <a class="btn btn-primary" href="login.php">Sign In and Continue</a>
+                <a class="btn btn-outline" href="../../forgot_password.php">Recover Account</a>
+                <a href="register.php#application">Back to Registration</a>
+            </div>
+        <?php endif; ?>
         <?php if ($isLoggedInMember): ?>
             <div class="as-alert as-alert-info" role="status">
                 <span class="as-alert-icon" aria-hidden="true">i</span>
@@ -224,8 +229,9 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
+        <?php if (!$cashPendingSuccess && (!isset($_GET['continue']) || $isLoggedInMember)): ?>
         <div class="as-panel as-panel-accent">
-            <form method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
+            <form id="application" method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
                 <?php echo csrf_input(); ?>
                 <input type="hidden" name="card_type" id="selectedCardTypeInput" value="<?php echo e($cardParam); ?>">
 
@@ -389,22 +395,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                    value="<?php echo e($vendorCodeValue); ?>">
                             <p class="as-hint" style="margin:6px 0 0;"><?= cards_label('Enter the Authorised Vendor Code to link your registration to the referring vendor.') ?></p>
                         </div>
-                        <div id="vendorPaymentOptionWrap" class="as-field <?php echo $isDiagnosticSelected ? 'as-hidden' : ''; ?>" style="margin-top:14px;margin-bottom:0;">
-                            <label class="as-label"><?= cards_label('Payment Method') ?></label>
-                            <div class="as-pills" role="radiogroup" aria-label="<?= cards_label('Payment Method') ?>">
-                                <label class="as-pill">
-                                    <input type="radio" name="payment_option" value="online" <?php echo !$isCashPaymentSelected ? 'checked' : ''; ?>>
-                                    <?= cards_label('Pay Online Now (Razorpay)') ?>
-                                </label>
-                                <label class="as-pill">
-                                    <input type="radio" name="payment_option" value="cash" <?php echo $isCashPaymentSelected ? 'checked' : ''; ?>>
-                                    <?= cards_label('Pay Cash to Vendor (In-Person)') ?>
-                                </label>
-                            </div>
-                            <p id="vendorCashHint" class="as-hint <?php echo $isCashPaymentSelected ? '' : 'as-hidden'; ?>" style="margin:6px 0 0;color:#065F46;font-weight:600;">
-                                <?= cards_label('Hand over the card fee in cash to your Authorised Vendor. Your card activates once the vendor confirms cash receipt.') ?>
-                            </p>
-                        </div>
+
                     </div>
                 </div>
 
@@ -491,9 +482,48 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                 <?php endif; ?>
 
+                <?php $paymentMethodOld = (string) ($old['payment_method'] ?? ''); ?>
+                <div class="as-form-section <?php echo $isDiagnosticSelected ? 'as-hidden' : ''; ?>" id="paymentMethodSection">
+                    <input type="hidden" name="payment_option" value="">
+                    <?php if ($payOptFromQuery === 'cash'): ?>
+                        <p class="as-hint">Confirm Cash Payment To Vendor below to pay in person.</p>
+                    <?php endif; ?>
+                    <h2 class="as-section-heading">
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Select Payment Method') ?> <span class="as-req">*</span>
+                    </h2>
+                    <div class="as-tier-selector" role="radiogroup" aria-label="<?= cards_label('Payment Method') ?>">
+                        <label class="as-tier-option <?php echo $paymentMethodOld === 'online' ? 'is-selected' : ''; ?>">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="payment_method" value="online" <?php echo $paymentMethodOld === 'online' ? 'checked' : ''; ?>>
+                                    <?= cards_label('Online Payment') ?>
+                                </span>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('Pay securely via Razorpay (UPI, Card, NetBanking). Your card activates only after server-side payment verification.') ?>
+                            </p>
+                        </label>
+
+                        <label class="as-tier-option <?php echo $paymentMethodOld === 'cash_vendor' ? 'is-selected' : ''; ?>">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="payment_method" value="cash_vendor" <?php echo $paymentMethodOld === 'cash_vendor' ? 'checked' : ''; ?>>
+                                    <?= cards_label('Cash Payment To Vendor') ?>
+                                </span>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('Select vendor registration and enter your authorised vendor code to pay cash. Registration stays in Pending Verification until cash receipt is verified.') ?>
+                            </p>
+                        </label>
+                    </div>
+                    <p id="paymentMethodError" class="as-hint as-hidden" style="color:#B91C1C;font-weight:700;margin-top:6px;">
+                        <?= cards_label('Please select either Online Payment or Cash Payment To Vendor before continuing.') ?>
+                    </p>
+                </div>
+
                 <div class="as-form-section">
                     <h2 class="as-section-heading">
-                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Terms & Conditions') ?>
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '5' : '6'; ?></span> <?= cards_label('Terms & Conditions') ?>
                     </h2>
                     <div class="as-terms-box">
                         <p style="margin:0 0 8px;">
@@ -520,7 +550,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             } elseif ($isCashPaymentSelected) {
                                 echo cards_label('Register & Pay Cash to Vendor (₹') . e($activePrice) . ')';
                             } else {
-                                echo cards_label('Proceed to Payment (₹') . e($activePrice) . ')';
+                                echo cards_label('Review & Confirm Registration (₹') . e($activePrice) . ')';
                             }
                             ?>
                         </button>
@@ -529,6 +559,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
             </form>
         </div>
+        <?php endif; ?>
     </div>
 </section>
 
@@ -546,9 +577,19 @@ document.addEventListener('DOMContentLoaded', function () {
     var submitBtn = document.getElementById('registerSubmitBtn');
     var radios = document.querySelectorAll('input[name="plan_key"]');
 
+    var paymentSection = document.getElementById('paymentMethodSection');
+    var paymentError = document.getElementById('paymentMethodError');
+    var regForm = document.querySelector('form[action="process_registration.php"]');
+
     function syncDiagnosticSummary() {
         var checked = document.querySelector('input[name="plan_key"]:checked');
         var isDiag = Boolean(checked && checked.value === 'diagnostic');
+        if (paymentSection) {
+            paymentSection.classList.toggle('as-hidden', isDiag);
+        }
+        if (paymentError && isDiag) {
+            paymentError.classList.add('as-hidden');
+        }
         if (feeBox) {
             feeBox.classList.toggle('is-diagnostic', isDiag);
         }
@@ -586,38 +627,28 @@ document.addEventListener('DOMContentLoaded', function () {
     var modeRadios = document.querySelectorAll('input[name="registration_mode"]');
     var vendorWrap = document.getElementById('vendorCodeWrap');
     var vendorInput = document.getElementById('vendor_code');
-    var payOptionWrap = document.getElementById('vendorPaymentOptionWrap');
-    var payOptionRadios = document.querySelectorAll('input[name="payment_option"]');
-    var cashHint = document.getElementById('vendorCashHint');
+    var payOptionRadios = document.querySelectorAll('input[name="payment_method"]');
 
     function syncPaymentOptionUi() {
         var checkedPlan = document.querySelector('input[name="plan_key"]:checked');
         var isDiag = Boolean(checkedPlan && checkedPlan.value === 'diagnostic');
         var selectedMode = document.querySelector('input[name="registration_mode"]:checked');
-        var hasCode = Boolean(vendorInput && vendorInput.value.trim() !== '');
-        var isVendorMode = Boolean(selectedMode && selectedMode.value === 'vendor') || hasCode;
-
-        if (payOptionWrap) {
-            payOptionWrap.classList.toggle('as-hidden', !isVendorMode || isDiag);
+        var cash = document.querySelector('input[name="payment_method"][value="cash_vendor"]');
+        if (!cash || !regForm) return;
+        cash.disabled = isDiag || !selectedMode || selectedMode.value !== 'vendor';
+        if (cash.disabled) {
+            cash.checked = false;
+            cash.closest('.as-tier-option').classList.remove('is-selected');
         }
-        var selectedPayOpt = document.querySelector('input[name="payment_option"]:checked');
-        if ((!isVendorMode || isDiag) && selectedPayOpt && selectedPayOpt.value === 'cash') {
-            var onlineRadio = document.querySelector('input[name="payment_option"][value="online"]');
-            if (onlineRadio) {
-                onlineRadio.checked = true;
-                selectedPayOpt = onlineRadio;
-            }
-        }
-        var isCash = isVendorMode && !isDiag && Boolean(selectedPayOpt && selectedPayOpt.value === 'cash');
-        if (cashHint) {
-            cashHint.classList.toggle('as-hidden', !isCash);
-        }
+        var selected = document.querySelector('input[name="payment_method"]:checked');
+        var isCash = cash.checked;
+        regForm.elements.payment_option.value = !selected || isDiag ? '' : (isCash ? 'cash' : 'online');
         if (submitBtn && !isDiag) {
-            var activeLabel = document.querySelector('.as-tier-option.is-selected');
+            var activeLabel = checkedPlan && checkedPlan.closest('[data-plan-price]');
             var price = activeLabel ? (activeLabel.getAttribute('data-plan-price') || '50') : '50';
             submitBtn.textContent = isCash
                 ? <?= json_encode(cards_text('Register & Pay Cash to Vendor (₹'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> + price + ')'
-                : <?= json_encode(cards_text('Proceed to Payment (₹'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> + price + ')';
+                : <?= json_encode(cards_text('Review & Confirm Registration (₹'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> + price + ')';
         }
     }
 
@@ -656,7 +687,35 @@ document.addEventListener('DOMContentLoaded', function () {
             syncVendorMode(true);
         });
     });
+    if (vendorInput) vendorInput.addEventListener('input', function () { syncVendorMode(false); });
     syncVendorMode(false);
+
+    if (regForm) {
+        regForm.addEventListener('submit', function (ev) {
+            var checkedPlan = document.querySelector('input[name="plan_key"]:checked');
+            var isDiag = Boolean(checkedPlan && checkedPlan.value === 'diagnostic');
+            if (!isDiag) {
+                var selectedMethod = document.querySelector('input[name="payment_method"]:checked');
+                if (!selectedMethod) {
+                    ev.preventDefault();
+                    if (paymentError) {
+                        paymentError.classList.remove('as-hidden');
+                    }
+                    if (paymentSection) {
+                        paymentSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                }
+            }
+        });
+    }
+
+    document.querySelectorAll('input[name="payment_method"]').forEach(function (pm) {
+        pm.addEventListener('change', function () {
+            if (paymentError) {
+                paymentError.classList.add('as-hidden');
+            }
+        });
+    });
 });
 </script>
 <?php

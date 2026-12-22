@@ -24,7 +24,7 @@ Use the team-b branch with the shared database schema and Member 2's registratio
 
 ## Acceptance checks
 
-- Register a Health or Gold card. The same browser has 30 minutes to open checkout for that registration. Account approval remains separate. Approved members can resume through Complete Payment.
+- Register a Health or Gold card. If checkout is interrupted, sign in with the original credentials and choose Check Payment Status. An eligible pending applicant gets a restricted 30-minute session. Continue only after the server checks the existing order. If verification is pending, wait and check again. Account approval remains separate. Approved members can resume through Complete Payment.
 - Complete a test payment and confirm a verified payment, successful registration and inactive card. Confirm activation 30 days after verification and expiry one calendar year minus one day after activation. The vendor and distributor receive pending ledger credits of ₹24 and ₹12 for Health or ₹40 and ₹20 for Gold when linked. These are ledger entries awaiting payout.
 - Close checkout without paying. No activation or commission should be recorded. Resume to reuse the pending order. A failed attempt leaves the order available for retry.
 - Test a card within 30 days of expiry and an expired card. Renewals use the original tier fee and start the next inclusive year on the later of today and the day after expiry. Only initial registrations earn commission. Renewal clears the cached PDF reference so the next download can reflect the new expiry.
@@ -32,7 +32,9 @@ Use the team-b branch with the shared database schema and Member 2's registratio
 
 ## Automated local checks
 
-Use an empty disposable database named cards_test on 127.0.0.1. Load both the shared schema and seed data in that order, replacing the database name aapla_sarthi with cards_test in both input streams before import. Verify the disposable target before executing either stream. The commission tests check the seeded rule IDs. Never run the fixtures on production. Set TEST_PORT, TEST_USER and TEST_PASSWORD as needed (defaults 3306, root and empty). From project root run `php modules/cards/tests/payments.php`. Recreate the empty test database before each run. The suite uses simulated gateway data and real MariaDB/MySQL transactions. It never charges a card.
+Keep `cards_test` as the local commission baseline. With its schema already installed and backed up, run `php modules/cards/tests/seed_commissions.php --apply=cards_test` from the repository root. This CLI targets 127.0.0.1 port 3306 only. It checks both membership rules before inserting missing rows. A conflicting rate, disabled baseline or overlapping active period requires review. Repeating a clean seed writes nothing.
+
+For settlement tests use a separate empty numbered database on 127.0.0.1 as shown below. Import the schema first. The shared seed is optional for the commission suite. Both paths initialize the two membership rules before the first order. The suite adds test members, changes synthetic rates and creates simulated payments. It does not clear the tables. Use a fresh disposable database for each run. Set TEST_PORT, TEST_USER and TEST_PASSWORD for the local test account.
 
 ## File map and transaction boundaries
 
@@ -42,7 +44,7 @@ Use an empty disposable database named cards_test on 127.0.0.1. Load both the sh
 - New `includes/card_payments.php` locks the payment and card. One transaction updates payments, member_cards and member_registrations and writes either commission_ledger or card_renewals. Duplicate verified callbacks return without another update. The unique transaction ID and trigger-generated commission key provide additional checks. Commission recipients come from the paid registration (`member_registrations.vendor_id` and `member_registrations.distributor_id`). A NULL referral stays NULL even if the member profile has an older referral. Missing recipients earn nothing. This protects replays through this handler. Do not invoke a second registration-based commission writer for the same payment. Use the active member registration percentage for each role on the payment date. The central resolver falls back to the configured defaults when no active rule is available. Convert percent to basis points and round half up to a paisa once. For example, 20% of INR 299 is 5980 paise (INR 59.80). Store the effective rate and rule ID with the payment-sourced credit.
 - Signed refund events update the payment total from completed refund rows only. Duplicate IDs cannot change the payment or amount. Conflicting IDs, inconsistent history and excess totals require reconciliation. No automatic ledger reversal or payout recovery is performed. Hold affected payouts for finance review.
 - New `update_card_status.php` handles CLI refresh. The registration trigger supplies a provisional date even for unpaid cards. Verification replaces it using payment time. Expiry is inclusive through the end of the stored date in Asia/Kolkata. Renewal opens 30 days before expiry, takes effect immediately and preserves the verification token.
-- New `tests/payments.php` covers simulated capture, signed events, timeouts, rollback, expiry and referrals. This guide is `PAYMENTS.md`.
+- New `tests/payments.php` covers simulated capture, signed events, timeouts, rollback, expiry and referrals. Run `tests/recovery.php` instead of `tests/payments.php` on a fresh disposable database to include the payment suite plus recovery cases.
 
 ## Windows and hosting
 
@@ -66,10 +68,11 @@ $env:TEST_DB = 'cards_test_2'
 ## Reproducing the referral and renewal checks
 
 1. Use a separate test database with the seed roles. Create an approved, active distributor and an approved, active vendor whose distributor_id points to that distributor.
-2. Register a new Gold member with that vendor code. Confirm both IDs on the member and registration before paying. Use Razorpay Test Mode only. Confirm the order is 20000 paise and the database amount is 200.00 INR.
-3. After capture, check for two pending credits linked by source_payment_id, INR 40 for the vendor and INR 20 for the distributor. For Health expect INR 24 and INR 12. Replaying the signed event must leave these amounts and row counts unchanged.
-4. In disposable fixtures only, move activation into the past, run the CLI job and confirm activation. Test renewal exactly 30 days before expiry and one day after expiry. Verify one successful history record per order, synchronized expiry dates, and no renewal credits.
-5. The CLI suite simulates both checkout-first and webhook-first delivery. To test real delivery, configure the public test endpoint and matching secret, verify HTTP 204 in the Razorpay dashboard and check that the local payment is successful and verified. HTTP 204 alone can also mean an unrelated event was ignored.
+2. Use the registration's referral IDs. With the current Gold baseline expect 29900 paise and INR 299.00. Use simulated captures for regression tests.
+3. At the baseline rates Team B records INR 59.80 and INR 29.90 against the initial payment. Verify unchanged counts after signed replays. INR 200 Gold and INR 120 Health are legacy fixtures. Confirm linked distributor eligibility and a single commission writer with Finance before releasing payouts.
+4. A pre-existing registration award now stops settlement for reconciliation. Check gateway capture and the ledger before retrying. Do not ask the member to pay again. A separate writer running after Team B can still duplicate a credit.
+5. In disposable fixtures only, move activation into the past, run the CLI job and confirm activation. Test renewal exactly 30 days before expiry and one day after expiry. Verify one successful history record per order, synchronized expiry dates, and no renewal credits.
+6. The CLI suite simulates both checkout-first and webhook-first delivery. For an authorized external test, check the webhook response and verify successful settlement in the database. An ignored event alone does not confirm settlement.
 
 ## Troubleshooting and release checks
 

@@ -29,7 +29,7 @@ if (is_string($checkoutHtml) && $checkoutHtml !== '') {
     $stepTitle = $renew ? 'Renew Your Aapla Suvidha Card' : 'Complete Your Card Payment';
     $stepSub   = $renew
         ? 'Review your renewal quote and pay securely via Razorpay to extend validity by 365 days.'
-        : 'Pay securely via Razorpay. Your membership activates immediately for 365 days upon verified payment.';
+        : 'Pay securely via Razorpay. Your saved registration can be resumed after signing in.';
 
     $wrapperOpen = '<section class="as-cards-page">'
         . '<div class="container as-checkout-container">'
@@ -45,7 +45,7 @@ if (is_string($checkoutHtml) && $checkoutHtml !== '') {
         . '</div></div></section>';
 
     $wrapped = preg_replace(
-        '/(<main\s+class="card-summary">[\s\S]*?<\/main>)/i',
+        '/(<section\s+class="card-summary">[\s\S]*?<\/section>)/i',
         $wrapperOpen . '$1' . $wrapperClose,
         $checkoutHtml,
         1

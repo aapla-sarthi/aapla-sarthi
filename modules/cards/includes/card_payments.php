@@ -45,40 +45,39 @@ function cards_resolve_purchase_plan(PDO $db, array $row, bool $renew = false): 
 {
     $plans = cards_get_plans($db);
 
-    $dbPlanKey = strtolower(trim((string) ($row['reg_plan_key'] ?? ($row['plan_key'] ?? ''))));
-    if ($dbPlanKey !== '' && isset($plans[$dbPlanKey])) {
-        return $plans[$dbPlanKey];
+    $dbPlanKey = strtolower(trim((string) ($row['reg_plan_key'] ?? $row['card_plan_key'] ?? $row['plan_key'] ?? '')));
+    if ($dbPlanKey !== '') {
+        return $plans[$dbPlanKey] ?? throw new DomainException('Plan unavailable. Contact support.');
     }
 
-    if (!$renew && PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
-        $checkoutPlan = $_SESSION['cards_checkout_plan'] ?? null;
-        if (
-            is_array($checkoutPlan)
-            && (int) ($checkoutPlan['registration_id'] ?? 0) === (int) ($row['registration_id'] ?? 0)
-            && !empty($checkoutPlan['plan_key'])
-            && isset($plans[(string) $checkoutPlan['plan_key']])
-        ) {
-            return $plans[(string) $checkoutPlan['plan_key']];
-        }
-
-        $sessionPlan = strtolower(trim((string) ($_SESSION['cards_selected_plan'] ?? '')));
-        if ($sessionPlan !== '' && isset($plans[$sessionPlan])) {
-            $candidate = $plans[$sessionPlan];
-            if ($candidate['card_type'] === ($row['card_type'] ?? '')) {
-                return $candidate;
-            }
+    // Older schemas lack plan_key. Use the original registration audit, never
+    // an unrelated plan selected in a later browser session.
+    if (!$renew && !empty($row['registration_id'])) {
+        $details = cards_query($db, "SELECT new_values FROM audit_logs WHERE module='member_registrations'
+            AND action='member_card_registered' AND record_id=? ORDER BY id LIMIT 1",
+            [(string)$row['registration_id']])->fetchColumn();
+        $note = json_decode((string)$details,true)['details'] ?? '';
+        if (preg_match('/^Plan: ([a-z0-9_]+),/', $note, $match)) {
+            return $plans[$match[1]] ?? throw new DomainException('Plan unavailable. Contact support.');
         }
     }
 
     $rowAmount = number_format((float) ($row['amount'] ?? 0), 2, '.', '');
     $rowCardType = strtolower(trim((string) ($row['card_type'] ?? 'health')));
+    $matches = [];
     foreach ($plans as $plan) {
         if (
             $plan['card_type'] === $rowCardType
             && number_format((float) $plan['price'], 2, '.', '') === $rowAmount
         ) {
-            return $plan;
+            $matches[] = $plan;
         }
+    }
+    if (count($matches) === 1) {
+        return $matches[0];
+    }
+    if (!$renew) {
+        throw new DomainException('Plan or fee has changed. Contact support before paying.');
     }
 
     $fallbackKey = cards_resolve_plan_key($rowCardType, $db);
@@ -93,6 +92,9 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
     }
     if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_cards', 'plan_key')) {
         $regPlanSelect .= ', c.plan_key AS card_plan_key';
+    }
+    if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_registrations', 'registration_reference')) {
+        $regPlanSelect .= ', r.registration_reference';
     }
 
     $row = cards_query($db, "SELECT c.*, r.status AS reg_status, r.amount{$regPlanSelect},
@@ -135,12 +137,30 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
     return $row;
 }
 
-function cards_order(PDO $db, int $id, int $user, bool $renew, int $registration, callable $create): array
+function cards_order(PDO $db, int $id, int $user, bool $renew, int $registration, callable $create, ?array $review = null): array
 {
     $db->beginTransaction();
     try {
         // Serialize checkout attempts for this card and reuse unfinished orders.
         $card = cards_purchase($db, $id, $user, $renew, $registration, true);
+        if (!$renew && $review !== null) {
+            // Recheck under the card lock after the network calls. A concurrent
+            // checkout, failure or webhook invalidates the earlier decision.
+            $latest = cards_query($db, "SELECT id,gateway_order_id,status,amount FROM payments
+                WHERE registration_id=? AND NOT (gateway IN ('Cash-Vendor','vendor_cash')
+                AND status='cancelled' AND verification_status='unverified' AND gateway_transaction_id IS NULL)
+            ORDER BY id DESC LIMIT 1 FOR UPDATE", [$registration])->fetch(PDO::FETCH_ASSOC);
+            $seen = $review['order'];
+            if (($latest['id']??null)!==($seen['id']??null) || ($latest && (
+                $latest['gateway_order_id']!==$seen['gateway_order_id'] || $latest['status']!==$seen['status']
+                || $latest['amount']!==$card['amount']))) {
+                throw new DomainException('Payment status changed. Check payment status again.');
+            }
+            if ($latest) {
+                $db->commit();
+                return [$card,$latest['gateway_order_id']];
+            }
+        }
         $gateway = $renew ? 'Razorpay-renewal' : 'Razorpay';
         $params = [$card['registration_id'], $card['member_id'], $gateway, $card['amount']];
         $order = cards_query($db, "SELECT gateway_order_id FROM payments
@@ -205,6 +225,14 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
         if ($card[$role . '_id'] === null) {
             continue;
         }
+        // A registration-sourced award uses a different trigger key. Never add a second
+        // credit over one already posted by another writer. Reconcile the conflict.
+        if (cards_query($db, "SELECT id FROM commission_ledger
+            WHERE recipient_type=? AND source_type='member_registration'
+            AND (source_payment_id=? OR source_registration_id=?) LIMIT 1",
+            [$role, $payment, $card['registration_id']])->fetchColumn()) {
+            throw new DomainException('Existing registration commission requires reconciliation.');
+        }
         // The shared rule is a percentage (20.00 = 20%), effective on the payment date.
         $rule = resolve_active_commission_rule($db, $role, 'member_registration', $registered);
         $percent = number_format($rule['commission_percent'], 2, '.', '');
@@ -247,7 +275,7 @@ function cards_extend(PDO $db, array $card, int $payment): void
  *
  * @return array{status: string, payment_id: int, card_id: int, registration_id: int, renew: bool}
  */
-function cards_settle(PDO $db, array $remote, string $order, string $transaction): array
+function cards_settle(PDO $db, array $remote, string $order, string $transaction, bool $reconciled = false): array
 {
     if (($remote['id'] ?? null) !== $transaction || ($remote['order_id'] ?? null) !== $order
         || ($remote['currency'] ?? null) !== 'INR' || ($remote['status'] ?? null) !== 'captured'
@@ -294,11 +322,20 @@ function cards_settle(PDO $db, array $remote, string $order, string $transaction
         $renew = $p['gateway'] === 'Razorpay-renewal';
         $card = cards_purchase($db, (int) $p['card_id'], (int) $p['user_id'], $renew, (int) $p['registration_id'], true);
 
-        if ($p['status'] !== 'pending' || $p['refund_status'] !== 'none' || $p['refunded_amount'] !== '0.00'
+        // A failed attempt may be followed by a different captured payment on
+        // the same order. Explicit cancellations require a gateway reconciliation.
+        $retry = !$renew && ($p['status']==='failed' || ($reconciled && $p['status']==='cancelled'));
+        if ((!$retry && $p['status'] !== 'pending') || $p['refund_status'] !== 'none' || $p['refunded_amount'] !== '0.00'
             || $p['amount'] !== $card['amount'] || ($remote['amount'] ?? null) !== $card['paise']) {
             throw new DomainException('Payment mismatch.');
         }
 
+        if ($retry) {
+            cards_query($db, "INSERT INTO audit_logs(module,action,record_id,previous_values)
+                VALUES('cards','payment_attempt_reconciled',?,?)", [(string)$p['id'],json_encode([
+                    'status'=>$p['status'],'transaction'=>$p['gateway_transaction_id']
+                ],JSON_THROW_ON_ERROR)]);
+        }
         cards_query($db, "UPDATE payments SET status='successful', verification_status='verified',
             payment_date=NOW(), verification_date=NOW(), gateway_transaction_id=?, payment_method=? WHERE id=?",
             [$transaction, $remote['method'] ?? null, $p['id']]);

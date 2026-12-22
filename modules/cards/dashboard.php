@@ -58,6 +58,9 @@ if ($member !== null) {
     if (function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_cards', 'plan_key')) {
         $extraPlanCols .= ', mc.plan_key AS card_plan_key';
     }
+    if (function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_registrations', 'registration_reference')) {
+        $extraPlanCols .= ', mr.registration_reference';
+    }
 
     $cardsStmt = $pdo->prepare(
         "SELECT mc.id, mc.registration_id, mc.card_type, mc.card_number,
@@ -316,6 +319,9 @@ $fmtDate = static function (?string $dt): string {
                                                 <div style="min-width:0;flex:1;">
                                                     <div class="as-vc-number"><?php echo $esc($card['card_number']); ?></div>
                                                     <div class="as-vc-package"><?= cards_label('Package:') ?> <strong><?php echo cards_label($packageName); ?></strong></div>
+                                                    <?php if (!empty($card['registration_reference'])): ?>
+                                                        <div class="as-vc-package"><?= cards_label('Registration Ref:') ?> <strong><?php echo $esc((string) $card['registration_reference']); ?></strong></div>
+                                                    <?php endif; ?>
                                                     <?php if ($isDiagnostic): ?>
                                                         <div class="as-vc-package"><?= cards_label('Category:') ?> <strong><?= cards_label('Basic Facility Health Card') ?></strong></div>
                                                     <?php endif; ?>
