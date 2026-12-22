@@ -12,7 +12,7 @@ use function AaplaSarthi\Discounts\{discount_profile_sql,discount_stored_amounts
 require_once __DIR__.'/../workflow/participant_resolver.php';
 
 const STATUSES = ['all'=>'All purchases','member_pending'=>'Member submission pending','asp_pending'=>'ASP submission pending','both_submitted'=>'Both submitted','neither_submitted'=>'Neither submitted'];
-const REVIEWS = ['all'=>'All review states','pending'=>'Pending / incomplete','verified'=>'Both verified, amounts match','rejected'=>'At least one rejected','disputed'=>'Amounts differ'];
+const REVIEWS = ['all'=>'All review states','pending'=>'Pending / incomplete','verified'=>'Both verified, amounts match','rejected'=>'At least one rejected','disputed'=>'Amounts differ','held'=>'Reconciliation hold'];
 
 function id(mixed $value): string {
     if ((!is_string($value) && !is_int($value)) || !preg_match('/\A[1-9][0-9]{0,19}\z/', (string)$value) || (strlen((string)$value) === 20 && strcmp((string)$value, '18446744073709551615') > 0)) throw new InvalidArgumentException('Invalid account.');
@@ -26,7 +26,7 @@ function dateValue(mixed $v): string {
 }
 function filters(array $input, ?DateTimeImmutable $now = null): array {
     $now ??= new DateTimeImmutable('today');
-    $f = ['period'=>'all','from'=>'','to'=>'','q'=>'','progress'=>'all','review'=>'all','page'=>1];
+    $f = ['period'=>'all','from'=>'','to'=>'','q'=>'','progress'=>'all','review'=>'all','financial_scope'=>'all','page'=>1];
     foreach ($f as $k=>$default) {
         if (!array_key_exists($k,$input)) continue;
         if (!is_string($input[$k]) && !is_int($input[$k])) throw new InvalidArgumentException('Invalid filter.');
@@ -36,6 +36,9 @@ function filters(array $input, ?DateTimeImmutable $now = null): array {
         } else $f[$k]=trim((string)$input[$k]);
     }
     if (!isset(STATUSES[$f['progress']], REVIEWS[$f['review']]) || strlen($f['q'])>100 || !preg_match('//u',$f['q']) || preg_match('/[\x00-\x1f\x7f]/',$f['q'])) throw new InvalidArgumentException('Invalid search or status.');
+    if (!in_array($f['financial_scope'], ['all', 'cleared'], true)) {
+        throw new InvalidArgumentException('Invalid financial scope.');
+    }
     $today=$now->format('Y-m-d');
     switch ($f['period']) {
         case 'all': $f['from']=$f['to']=''; break;
@@ -55,7 +58,11 @@ function profileSql(string $role): string {
     return discount_profile_sql($role, false);
 }
 /** Build one row per purchase. Opposite-side financial values are used only for comparison, never returned. */
-function queryPlan(string $role, mixed $account, array $f): array {
+function queryPlan(string $role, mixed $account, array $f, bool $withClearance = false): array {
+    $clearedOnly = ($f['financial_scope'] ?? 'all') === 'cleared';
+    if ($clearedOnly && !$withClearance) {
+        throw new RuntimeException('The cleared financial scope requires reconciliation evidence.');
+    }
     $account=id($account);
     $profile=profileSql($role);
     $own=$role==='member'?'m':'a'; $party=$role==='member'?'member_id':'asp_id';
@@ -63,12 +70,16 @@ function queryPlan(string $role, mixed $account, array $f): array {
     $code=$role==='member'?'sp.asp_code':'mem.member_code';
     $match=discount_stored_amounts_match_sql();
     $progress="CASE WHEN m.id IS NOT NULL AND a.id IS NOT NULL THEN 'both_submitted' WHEN m.id IS NOT NULL THEN 'asp_pending' WHEN a.id IS NOT NULL THEN 'member_pending' ELSE 'neither_submitted' END";
+    $clearance = $withClearance ? "(SELECT JSON_UNQUOTE(JSON_EXTRACT(h.reconciliation_details, '$.team_d_clearance'))
+        FROM discount_reconciliation_history h WHERE h.purchase_id=p.purchase_id
+        AND JSON_CONTAINS_PATH(h.reconciliation_details, 'one', '$.team_d_clearance') ORDER BY h.id DESC LIMIT 1)" : 'NULL';
+    $held = $withClearance ? "WHEN $clearance = 'held' THEN 'held' " : '';
     // Before one's own submission, no opposite-side amounts or comparison result are revealed.
-    $review="CASE WHEN $own.id IS NULL THEN 'pending' WHEN m.status='rejected' OR a.status='rejected' THEN 'rejected' WHEN m.id IS NOT NULL AND a.id IS NOT NULL AND NOT ($match) THEN 'disputed' WHEN ($match) AND m.status='verified' AND a.status='verified' AND m.verified_by=a.verified_by AND m.verified_at=a.verified_at AND m.entered_by=mem.user_id AND a.entered_by=sp.user_id THEN 'verified' ELSE 'pending' END";
+    $review="CASE WHEN $own.id IS NULL THEN 'pending' {$held}WHEN m.status='rejected' OR a.status='rejected' THEN 'rejected' WHEN m.id IS NOT NULL AND a.id IS NOT NULL AND NOT ($match) THEN 'disputed' WHEN ($match) AND m.status='verified' AND a.status='verified' AND m.verified_by=a.verified_by AND m.verified_at=a.verified_at AND m.entered_by=mem.user_id AND a.entered_by=sp.user_id THEN 'verified' ELSE 'pending' END";
     $base="SELECT p.purchase_id,p.purchase_reference,p.created_at AS purchase_date,$name AS counterparty_name,$code AS counterparty_code,
         $own.reference_id AS submission_reference,$own.created_at AS submission_date,$own.invoice_number,
         $own.bill_amount,$own.discount_amount,$own.discount_percent,$own.payable_amount,$own.status AS own_verification,
-        $progress AS progress,$review AS review
+        $progress AS progress,$review AS review,$clearance AS clearance
         FROM discount_purchases p
         JOIN ($profile) actor ON actor.id=p.$party
         LEFT JOIN members mem ON mem.id=p.member_id
@@ -85,9 +96,14 @@ function queryPlan(string $role, mixed $account, array $f): array {
     }
     if ($f['progress']!=='all') {$where[]='progress=:progress';$params['progress']=$f['progress'];}
     if ($f['review']!=='all') {$where[]='review=:review';$params['review']=$f['review'];}
+    $include = $withClearance ? "review='verified' AND clearance='clear'" : "review='verified'";
+    if ($clearedOnly) {
+        $where[] = $include;
+    }
     $source=" FROM ($base) scoped".($where?' WHERE '.implode(' AND ',$where):'');
-    $summary="SELECT COUNT(*) AS purchases,COALESCE(SUM(CASE WHEN review='verified' THEN 1 ELSE 0 END),0) AS verified_count,COALESCE(SUM(CASE WHEN review='verified' THEN bill_amount ELSE 0 END),0) AS bill_total,COALESCE(SUM(CASE WHEN review='verified' THEN discount_amount ELSE 0 END),0) AS discount_total,COALESCE(SUM(CASE WHEN review='verified' THEN payable_amount ELSE 0 END),0) AS payable_total".$source;
-    $page="SELECT purchase_reference,purchase_date,counterparty_name,counterparty_code,submission_reference,submission_date,invoice_number,bill_amount,discount_amount,discount_percent,payable_amount,own_verification,progress,review".$source.' ORDER BY purchase_date DESC,purchase_id DESC LIMIT :lim OFFSET :off';
+    $availability = $withClearance ? ", COUNT(CASE WHEN review='verified' AND (clearance IS NULL OR clearance <> 'clear') THEN 1 END) = 0 AS financial_reporting_available" : '';
+    $summary="SELECT COUNT(*) AS purchases,COALESCE(SUM(CASE WHEN $include THEN 1 ELSE 0 END),0) AS verified_count,COALESCE(SUM(CASE WHEN $include THEN bill_amount ELSE 0 END),0) AS bill_total,COALESCE(SUM(CASE WHEN $include THEN discount_amount ELSE 0 END),0) AS discount_total,COALESCE(SUM(CASE WHEN $include THEN payable_amount ELSE 0 END),0) AS payable_total".$availability.$source;
+    $page="SELECT purchase_reference,purchase_date,counterparty_name,counterparty_code,submission_reference,submission_date,invoice_number,bill_amount,discount_amount,discount_percent,payable_amount,own_verification,progress,review,clearance".$source.' ORDER BY purchase_date DESC,purchase_id DESC LIMIT :lim OFFSET :off';
     return ['profile'=>$profile,'profile_params'=>['account'=>$account,'role'=>$role],'summary'=>$summary,'page'=>$page,'params'=>$params];
 }
 function pageBounds(int $count,int $requested,int $size=15): array {
@@ -103,8 +119,8 @@ function displayMoney(mixed $value): string {
 }
 function h(mixed $v): string {return htmlspecialchars((string)($v??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 /** Read-only, consistent MySQL/MariaDB snapshot. Caller provides current shared session role/account. */
-function loadHistory(PDO $pdo,string $role,mixed $account,array $f): array {
-    $plan=queryPlan($role,$account,$f);
+function loadHistory(PDO $pdo,string $role,mixed $account,array $f,bool $withClearance=false): array {
+    $plan=queryPlan($role,$account,$f,$withClearance);
     if ($pdo->inTransaction()) throw new RuntimeException('History requires its own read snapshot.');
     if ($pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION ||
         $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY') === false ||

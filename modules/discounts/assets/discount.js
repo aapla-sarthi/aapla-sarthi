@@ -54,7 +54,7 @@
         details.disabled = !write || !ready;
         fields.purchase_reference.disabled = action !== 'join';
         submit.textContent = write ? 'Submit Discount' : 'Continue';
-        for (const field of ['action', 'purchase_reference', 'member_code', 'asp_code']) {
+        for (const field of ['action', 'purchase_reference', 'member_code', 'asp_code', 'card_number']) {
             setError(field, '');
         }
     }
@@ -106,6 +106,10 @@
                     setError(field, 'Enter the code for this participant.');
                     firstBad = fields[field];
                 }
+            }
+            if (!fields.card_number.value.trim()) {
+                setError('card_number', 'Enter the H or G card used for this purchase.');
+                firstBad = fields.card_number;
             }
             if (action === 'join' && !fields.purchase_reference.value) {
                 setError('purchase_reference', 'Select a pending purchase.');

@@ -332,7 +332,7 @@ if (!function_exists('cards_category_unlock_plan')) {
 
 if (!function_exists('cards_get_area_partners')) {
     /**
-     * Safely query active partners by area, city, district, or PIN code.
+     * Safely query public Authorised Service Providers by area, city, district, or PIN code.
      * Detects available tables & columns via SHOW TABLES / SHOW COLUMNS inside try/catch
      * so it never throws SQL errors even if schema varies.
      *
@@ -355,7 +355,7 @@ if (!function_exists('cards_get_area_partners')) {
         ];
 
         $sourceTable = null;
-        foreach (['public_partners', 'service_providers', 'partners'] as $candidate) {
+        foreach (['public_partners', 'service_providers'] as $candidate) {
             try {
                 $stmt = $pdo->prepare('SHOW TABLES LIKE :tbl');
                 $stmt->execute([':tbl' => $candidate]);
@@ -392,18 +392,35 @@ if (!function_exists('cards_get_area_partners')) {
         $selectParts[] = isset($colSet['contact_number']) ? 'p.contact_number' : "'' AS contact_number";
 
         $joinSql = '';
-        if (isset($colSet['category_name'])) {
-            $selectParts[] = 'p.category_name';
-        } elseif (isset($colSet['category_id'])) {
+        $whereParts = [];
+        $hasCategoriesTable = false;
+        try {
+            $cTbl = $pdo->query("SHOW TABLES LIKE 'business_categories'");
+            $hasCategoriesTable = ($cTbl && $cTbl->fetchColumn() !== false);
+        } catch (Throwable $e) {
             $hasCategoriesTable = false;
-            try {
-                $cTbl = $pdo->query("SHOW TABLES LIKE 'business_categories'");
-                $hasCategoriesTable = ($cTbl && $cTbl->fetchColumn() !== false);
-            } catch (Throwable $e) {
-                $hasCategoriesTable = false;
+        }
+
+        if ($hasCategoriesTable && isset($colSet['category_id'])) {
+            $joinSql .= ' LEFT JOIN business_categories bc ON bc.id = p.category_id ';
+            if (isset($colSet['subcategory_id'])) {
+                $joinSql .= ' LEFT JOIN business_categories bsc ON bsc.id = p.subcategory_id ';
             }
+            if (isset($colSet['is_active']) || $sourceTable === 'public_partners') {
+                $joinSql .= ' LEFT JOIN business_categories bc_parent ON bc_parent.id = bc.parent_id ';
+                $whereParts[] = "(bc.id IS NULL OR (bc.is_active = 1 AND bc_parent.id IS NOT NULL AND bc_parent.parent_id IS NULL AND bc_parent.is_active = 1 AND LOWER(bc_parent.name) IN ('healthcare', 'general business')))";
+                if (isset($colSet['subcategory_id'])) {
+                    $whereParts[] = '(bsc.id IS NULL OR bsc.is_active = 1)';
+                }
+            }
+        }
+
+        if (isset($colSet['category_name'])) {
+            $selectParts[] = $sourceTable === 'public_partners' && $hasCategoriesTable
+                ? 'COALESCE(bc.name, p.category_name) AS category_name'
+                : 'p.category_name';
+        } elseif (isset($colSet['category_id'])) {
             if ($hasCategoriesTable) {
-                $joinSql = ' LEFT JOIN business_categories bc ON bc.id = p.category_id ';
                 $selectParts[] = 'COALESCE(bc.name, "Other Partner") AS category_name';
             } else {
                 $selectParts[] = '"Other Partner" AS category_name';
@@ -414,7 +431,6 @@ if (!function_exists('cards_get_area_partners')) {
             $selectParts[] = '"Other Partner" AS category_name';
         }
 
-        $whereParts = [];
         if ($sourceTable !== 'public_partners') {
             if (isset($colSet['approval_status'])) {
                 $whereParts[] = "p.approval_status = 'approved'";
@@ -430,19 +446,29 @@ if (!function_exists('cards_get_area_partners')) {
             if (isset($colSet['tieup_end'])) {
                 $whereParts[] = '(p.tieup_end IS NULL OR p.tieup_end >= CURDATE())';
             }
+            if (isset($colSet['tieup_start'])) {
+                $whereParts[] = '(p.tieup_start IS NULL OR p.tieup_start <= CURDATE())';
+            }
         }
 
         $params = [];
         if ($cleanQuery !== '') {
             $searchCols = [];
-            foreach (['pincode', 'city', 'district', 'address', 'business_name', 'area'] as $sc) {
-                if (isset($colSet[$sc])) {
-                    $searchCols[] = "p.`{$sc}` LIKE :q";
+            if (ctype_digit($cleanQuery) && isset($colSet['pincode'])) {
+                $searchCols[] = 'p.pincode LIKE :q';
+                $params[':q'] = $cleanQuery . '%';
+            } else {
+                foreach (['city', 'district', 'address', 'business_name', 'area'] as $sc) {
+                    if (isset($colSet[$sc])) {
+                        $searchCols[] = "p.`{$sc}` LIKE :q";
+                    }
                 }
+                $params[':q'] = '%' . $cleanQuery . '%';
             }
             if ($searchCols !== []) {
                 $whereParts[] = '(' . implode(' OR ', $searchCols) . ')';
-                $params[':q'] = '%' . $cleanQuery . '%';
+            } else {
+                $params = [];
             }
         }
 

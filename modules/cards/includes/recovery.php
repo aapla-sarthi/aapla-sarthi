@@ -74,7 +74,9 @@ function cards_review_orders(PDO $db, array $card, callable $fetch): array
 {
     $rows = cards_query($db, "SELECT id,gateway,gateway_order_id,amount,status,verification_status,
         gateway_transaction_id,refund_status,refunded_amount,member_id FROM payments
-        WHERE registration_id=? ORDER BY id DESC", [$card['registration_id']])->fetchAll(PDO::FETCH_ASSOC);
+        WHERE registration_id=? AND NOT (gateway IN ('Cash-Vendor','vendor_cash')
+                AND status='cancelled' AND verification_status='unverified' AND gateway_transaction_id IS NULL)
+            ORDER BY id DESC", [$card['registration_id']])->fetchAll(PDO::FETCH_ASSOC);
     $wait = 'Your payment is being verified. Please check your payment status before trying again.';
     $result = ['status'=>'Pending Payment','order'=>null,'paid'=>false];
     $captured = [];

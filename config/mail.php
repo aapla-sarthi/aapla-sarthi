@@ -95,16 +95,82 @@ if (!function_exists('mail_recipient_for_purpose')) {
     }
 }
 
+if (!function_exists('mail_profile_for_email_type')) {
+    /**
+     * Map an email_type to the outgoing SMTP sender profile ('support' vs 'general').
+     */
+    function mail_profile_for_email_type(string $emailType): string
+    {
+        $norm = strtolower(trim($emailType));
+        if ($norm === 'support' || str_starts_with($norm, 'support_')) {
+            return 'support';
+        }
+        return 'general';
+    }
+}
+
+if (!function_exists('mail_profile_config')) {
+    /**
+     * Return SMTP configuration for a sender profile ('general' or 'support').
+     * Support emails use SUPPORT_SMTP_* when configured and fall back cleanly to general SMTP_*.
+     */
+    function mail_profile_config(string $profile = 'general'): array
+    {
+        $base = mail_config();
+        if (strtolower(trim($profile)) !== 'support') {
+            return $base;
+        }
+
+        $supportUser = trim((string) env_value('SUPPORT_SMTP_USERNAME', ''));
+        $supportPass = (string) env_value('SUPPORT_SMTP_PASSWORD', '');
+        $supportHost = trim((string) env_value('SUPPORT_SMTP_HOST', ''));
+        $supportPortRaw = trim((string) env_value('SUPPORT_SMTP_PORT', ''));
+        $supportEncRaw = strtolower(trim((string) env_value('SUPPORT_SMTP_ENCRYPTION', '')));
+        $supportFrom = trim((string) env_value('SUPPORT_SMTP_FROM_EMAIL', ''));
+        $supportFromName = trim((string) env_value('SUPPORT_SMTP_FROM_NAME', ''));
+
+        $cfg = $base;
+        if ($supportHost !== '') {
+            $cfg['host'] = $supportHost;
+        }
+        if ($supportPortRaw !== '' && is_numeric($supportPortRaw)) {
+            $cfg['port'] = (int) $supportPortRaw;
+        }
+        if (in_array($supportEncRaw, ['tls', 'ssl', 'none'], true)) {
+            $cfg['encryption'] = $supportEncRaw;
+        }
+
+        if ($supportUser !== '' && $supportPass !== '') {
+            $cfg['username'] = $supportUser;
+            $cfg['password'] = $supportPass;
+            $resolvedFrom = filter_var($supportFrom, FILTER_VALIDATE_EMAIL) !== false
+                ? $supportFrom
+                : (filter_var($supportUser, FILTER_VALIDATE_EMAIL) !== false ? $supportUser : AAPLA_SUPPORT_EMAIL);
+            $cfg['from'] = [
+                'address' => $resolvedFrom,
+                'name'    => $supportFromName !== '' ? $supportFromName : 'Aapla Sarthi Support',
+            ];
+        } elseif ($supportFrom !== '' && filter_var($supportFrom, FILTER_VALIDATE_EMAIL) !== false) {
+            $cfg['from']['address'] = $supportFrom;
+            if ($supportFromName !== '') {
+                $cfg['from']['name'] = $supportFromName;
+            }
+        }
+
+        return $cfg;
+    }
+}
+
 if (!function_exists('is_mail_configured')) {
     /**
      * Check whether the minimum SMTP configuration values are available.
      */
-    function is_mail_configured(): bool
+    function is_mail_configured(?string $profile = null): bool
     {
-        $cfg = mail_config();
+        $cfg = $profile !== null ? mail_profile_config($profile) : mail_config();
         return $cfg['host'] !== ''
             && $cfg['port'] !== null
-            && $cfg['from']['address'] !== '';
+            && ($cfg['from']['address'] ?? '') !== '';
     }
 }
 

@@ -44,6 +44,16 @@ interface DiscountPurchaseEvidenceInitializer
 /** The purchase has no recorded reconciliation decision. Infrastructure errors use a different exception. */
 final class DiscountReconciliationUnrecorded extends RuntimeException {}
 
+/** A missing decision is unknown. Connectivity and integrity failures still fail the operation. */
+function discount_reconciliation_for_review(PDO $pdo, ?DiscountStorageEvidence $evidence, string $purchaseId): ?bool
+{
+    try {
+        return $evidence?->reconciliationRequired($pdo, $purchaseId);
+    } catch (DiscountReconciliationUnrecorded) {
+        return null;
+    }
+}
+
 /** @internal Converted to a workflow retry only after rollback. */
 final class DiscountWriteConflict extends RuntimeException
 {

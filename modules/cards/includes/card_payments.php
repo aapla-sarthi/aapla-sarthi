@@ -147,7 +147,9 @@ function cards_order(PDO $db, int $id, int $user, bool $renew, int $registration
             // Recheck under the card lock after the network calls. A concurrent
             // checkout, failure or webhook invalidates the earlier decision.
             $latest = cards_query($db, "SELECT id,gateway_order_id,status,amount FROM payments
-                WHERE registration_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE", [$registration])->fetch(PDO::FETCH_ASSOC);
+                WHERE registration_id=? AND NOT (gateway IN ('Cash-Vendor','vendor_cash')
+                AND status='cancelled' AND verification_status='unverified' AND gateway_transaction_id IS NULL)
+            ORDER BY id DESC LIMIT 1 FOR UPDATE", [$registration])->fetch(PDO::FETCH_ASSOC);
             $seen = $review['order'];
             if (($latest['id']??null)!==($seen['id']??null) || ($latest && (
                 $latest['gateway_order_id']!==$seen['gateway_order_id'] || $latest['status']!==$seen['status']

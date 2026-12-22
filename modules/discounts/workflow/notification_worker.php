@@ -112,7 +112,7 @@ final readonly class DiscountNotificationWorker
                 $profile = discount_id($purchase[$role === 'member' ? 'member_id' : 'asp_id']);
                 $address = $this->recipients->participant($role, $profile);
                 $draft = discount_reminder_draft($event->purchaseReference, $role);
-                return $this->message($address, $draft['subject'], $draft['body']);
+                return $this->message($address, $draft['subject'], $draft['body'], 'discount_reminder');
             });
         } catch (Throwable) {
             return 'unavailable';
@@ -141,7 +141,7 @@ final readonly class DiscountNotificationWorker
                     $role = $submission->entryMode === 'member' ? 'Member' : 'ASP';
                     $body .= "\nSubmission: $role\nReceipt: " . $submission->receiptReference;
                 }
-                return $this->message($this->recipients->organisation(), 'Discount submission received', $body);
+                return $this->message($this->recipients->organisation(), 'Discount submission received', $body, 'discount_submission');
             });
         } catch (Throwable) {
             return 'unavailable';
@@ -183,12 +183,12 @@ final readonly class DiscountNotificationWorker
         return ($this->noticePolicy->isDue)($event, $purchase, $now) === true;
     }
 
-    private function message(?string $address, string $subject, string $body): DiscountMailMessage
+    private function message(?string $address, string $subject, string $body, string $emailType): DiscountMailMessage
     {
         if ($address === null) {
             throw new RuntimeException('Notification recipient unavailable.');
         }
-        return new DiscountMailMessage($address, $subject, $body);
+        return new DiscountMailMessage($address, $subject, $body, $emailType);
     }
 
     /** Reserve against another worker, recheck under lock, then deliver outside that transaction. */
@@ -266,6 +266,23 @@ final readonly class DiscountNotificationWorker
 
 function approved_discount_notification_worker(): ?DiscountNotificationWorker
 {
-    // Team G must supply the approved policy, directory, durable notification store and SMTP composition.
-    return null;
+    require_once __DIR__ . '/activation.php';
+    require_once __DIR__ . '/shared_discount_mail.php';
+    $settings = discount_activation_settings();
+    if ($settings === null || !SharedDiscountMailTransport::configured()) {
+        return null;
+    }
+    [$reminder, $notice, $mailbox] = discount_notification_policy($settings);
+    $reminder = $reminder !== null && discount_activation_ready('reminders') ? $reminder : null;
+    $notice = $notice !== null && discount_activation_ready('notices') ? $notice : null;
+    if ($reminder === null && $notice === null) {
+        return null;
+    }
+    require_once __DIR__ . '/../storage/notification_store.php';
+    $pdo = \get_db_connection();
+    return new DiscountNotificationWorker(
+        new PdoDiscountNotificationStore($pdo, new PdoDiscountEvidence(), $reminder, $notice),
+        new SharedDiscountRecipients($pdo, $mailbox),
+        new SharedDiscountMailTransport($pdo), time(...), $reminder, $notice,
+    );
 }

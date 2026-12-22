@@ -60,12 +60,17 @@ $vendorCode       = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
 if ($registrationMode === 'self') {
     $vendorCode = '';
 }
+$paymentOption = strtolower($cleanText($_POST['payment_option'] ?? ''));
 $address         = $cleanText($_POST['address'] ?? '');
 $landmark        = $cleanText($_POST['landmark'] ?? '');
 $district        = $cleanText($_POST['district'] ?? '');
 $districtCode    = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $cleanText($_POST['district_code'] ?? '')) ?? '');
 $pincode         = preg_replace('/\D+/', '', $cleanText($_POST['pincode'] ?? '')) ?? '';
-$paymentMethod   = strtolower($cleanText($_POST['payment_method'] ?? ''));
+// Accept the earlier vendor form as well as the explicit method selector.
+$legacyMethod = match ($paymentOption) {
+    'cash' => 'cash_vendor', 'online' => 'online', default => '',
+};
+$paymentMethod = strtolower($cleanText($_POST['payment_method'] ?? $legacyMethod));
 $termsAccepted   = !empty($_POST['terms_accepted']);
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
@@ -83,6 +88,7 @@ $oldInput = [
     'email'             => $email,
     'registration_mode' => $registrationMode,
     'vendor_code'       => $vendorCode,
+    'payment_option'    => $paymentOption,
     'address'          => $address,
     'landmark'         => $landmark,
     'district'         => $district,
@@ -98,6 +104,12 @@ if (!$isDiagnostic && !array_key_exists($planKey, $defaultPlans)) {
     $errors[] = 'Please select a valid Aapla Suvidha membership plan.';
 }
 
+if (!$isDiagnostic && $paymentOption !== '' && $paymentMethod !== $legacyMethod) {
+    $errors[] = 'Please confirm one payment method.';
+}
+if (!$isDiagnostic && $paymentMethod === 'cash_vendor' && ($registrationMode !== 'vendor' || $vendorCode === '')) {
+    $errors[] = 'Cash payment requires an authorised vendor code.';
+}
 if (!$isDiagnostic && !in_array($paymentMethod, ['online', 'cash_vendor'], true)) {
     $errors[] = 'Please select a payment method: Online Payment or Cash Payment To Vendor.';
 }
@@ -519,23 +531,24 @@ try {
     $cardInsert->execute($cardParams);
     $cardId = (int) $pdo->lastInsertId();
 
+    $cashOrderRef = null;
     // 5. If Cash Payment To Vendor was selected, record a pending unverified payment entry.
     //    Card & registration remain 'pending' until Vendor/Admin verifies cash receipt.
     if (!$isDiagnostic && $paymentMethod === 'cash_vendor') {
-        $cashRef = 'CASH-' . ($registrationRef !== '' ? $registrationRef : (date('Ymd') . '-' . $registrationId));
+        $cashOrderRef = 'CASH-' . ($registrationRef !== '' ? $registrationRef : (date('Ymd') . '-' . $registrationId));
         $cashInsert = $pdo->prepare(
             "INSERT INTO payments (
                registration_id, member_id, gateway, gateway_order_id,
                amount, payment_method, status, verification_status
              ) VALUES (
                :registration_id, :member_id, 'Cash-Vendor', :gateway_order_id,
-               :amount, 'cash_vendor', 'pending', 'unverified'
+               :amount, 'cash', 'pending', 'unverified'
              )"
         );
         $cashInsert->execute([
             ':registration_id'  => $registrationId,
             ':member_id'        => $memberId,
-            ':gateway_order_id' => $cashRef,
+            ':gateway_order_id' => $cashOrderRef,
             ':amount'           => $amount,
         ]);
     }
@@ -616,5 +629,37 @@ $_SESSION['cards_last_registration_ref'] = $registrationRef;
 if (!$isLoggedInMember) {
     require_once __DIR__.'/includes/recovery.php';
     cards_recovery_start((int)$userId,$passwordHash);
+}
+if ($cashOrderRef !== null) {
+    unset($_SESSION['referral_vendor_code']);
+    if ($isLoggedInMember) {
+        cards_set_flash(
+            'success',
+            'Registration saved for Cash to Vendor (' . $vendorCode . '). Pay ₹' . number_format($amount, 0) . ' cash in person to the vendor (Ref: ' . $cashOrderRef . ') to confirm activation.'
+        );
+        cards_redirect('dashboard.php');
+    }
+    $memberCodeVal = '';
+    try {
+        $mcStmt = $pdo->prepare('SELECT member_code FROM members WHERE id = :mid LIMIT 1');
+        $mcStmt->execute([':mid' => $memberId]);
+        $memberCodeVal = (string) ($mcStmt->fetchColumn() ?: '');
+    } catch (Throwable $e) {
+        $memberCodeVal = '';
+    }
+    $_SESSION['cards_cash_pending'] = [
+        'card_number' => $cardNumber,
+        'member_code' => $memberCodeVal,
+        'full_name'   => $fullName,
+        'amount'      => number_format($amount, 0),
+        'vendor_code' => $vendorCode,
+        'order_ref'   => $cashOrderRef,
+        'registration_reference' => $registrationRef,
+    ];
+    cards_set_flash(
+        'success',
+        'Registration saved! Pay ₹' . number_format($amount, 0) . ' cash in person to Authorised Vendor ' . $vendorCode . ' (Ref: ' . $cashOrderRef . ').'
+    );
+    cards_redirect('register.php?plan=' . urlencode($planKey) . '&cash_pending=1');
 }
 cards_redirect(getPaymentRedirectUrl($registrationId, $cardId));

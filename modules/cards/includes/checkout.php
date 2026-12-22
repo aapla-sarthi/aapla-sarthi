@@ -27,9 +27,14 @@ if ($post) {
 $error = $order = $review = null;
 $paymentStatus = 'Pending Payment';
 $isCashPending = false;
+$vendorInfo = $pendingCashRef = null;
+$selectCash = $post && ($_POST['payment_option'] ?? '') === 'cash';
 $check = !$renew && $post && ($_POST['action'] ?? '') === 'check';
 $switchOnline = !$renew && $post && ($_POST['action'] ?? '') === 'switch_online';
 try {
+    if ($selectCash && ($renew || $switchOnline || $check)) {
+        throw new DomainException('Invalid cash payment request.');
+    }
     if (!$renew) {
         $state = cards_query($db, "SELECT r.status FROM member_cards c JOIN member_registrations r
             ON r.id=c.registration_id AND r.member_id=c.member_id JOIN members m ON m.id=c.member_id
@@ -42,15 +47,49 @@ try {
             cards_redirect('dashboard.php');
         }
         $card = cards_purchase($db,$id,$owner,false,$reg);
-        if ($switchOnline) {
-            cards_query($db, "UPDATE payments SET status='cancelled' WHERE registration_id=? AND member_id=? AND gateway='Cash-Vendor' AND status='pending' AND verification_status='unverified'", [$reg, $card['member_id']]);
+        if ($selectCash || $switchOnline) {
+            $db->beginTransaction();
+            try {
+                $card = cards_purchase($db,$id,$owner,false,$reg,true);
+                if ($switchOnline) {
+                    $changed = cards_query($db, "UPDATE payments SET status='cancelled'
+                        WHERE registration_id=? AND member_id=? AND gateway IN ('Cash-Vendor','vendor_cash')
+                        AND status='pending' AND verification_status='unverified' AND gateway_transaction_id IS NULL",
+                        [$reg,$card['member_id']]);
+                    if ($changed->rowCount() !== 1) {
+                        throw new DomainException('Payment status changed. Check payment status again.');
+                    }
+                } else {
+                    $vendor = cards_query($db, "SELECT id FROM vendors WHERE id=? AND approval_status='approved'
+                        AND activation_status='active' FOR UPDATE", [$card['vendor_id']])->fetchColumn();
+                    if (!$vendor) {
+                        throw new DomainException('Cash payment requires an active authorised vendor.');
+                    }
+                    $existing = cards_query($db, "SELECT gateway FROM payments WHERE registration_id=?
+                        ORDER BY id DESC LIMIT 1 FOR UPDATE", [$reg])->fetchColumn();
+                    if (!$existing) {
+                        $ref = 'CASH-' . (($card['registration_reference'] ?? '') ?: $reg.'-'.bin2hex(random_bytes(4)));
+                        cards_query($db, "INSERT INTO payments
+                            (registration_id,member_id,gateway,gateway_order_id,amount,payment_method,status,verification_status)
+                            VALUES (?,?,'Cash-Vendor',?,?,'cash','pending','unverified')",
+                            [$reg,$card['member_id'],$ref,$card['amount']]);
+                    } elseif (!in_array($existing,['Cash-Vendor','vendor_cash'],true)) {
+                        throw new DomainException('An online order exists. Check payment status before retrying.');
+                    }
+                }
+                $db->commit();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $exception;
+            }
         }
-        $lastRow = cards_query($db,"SELECT gateway, status, verification_status FROM payments WHERE registration_id=? AND member_id=?
-            ORDER BY id DESC LIMIT 1",[$reg,$card['member_id']])->fetch(PDO::FETCH_ASSOC);
-        $isCashPending = is_array($lastRow)
-            && ($lastRow['gateway'] ?? '') === 'Cash-Vendor'
-            && ($lastRow['status'] ?? '') === 'pending'
-            && ($lastRow['verification_status'] ?? '') === 'unverified';
+        $lastRow = cards_query($db,"SELECT gateway,gateway_order_id,status,verification_status FROM payments
+            WHERE registration_id=? AND member_id=? ORDER BY id DESC LIMIT 1",[$reg,$card['member_id']])->fetch(PDO::FETCH_ASSOC);
+        $isCashPending = $lastRow && in_array($lastRow['gateway'],['Cash-Vendor','vendor_cash'],true)
+            && $lastRow['status']==='pending' && $lastRow['verification_status']==='unverified';
+        if ($isCashPending) {
+            $pendingCashRef = $lastRow['gateway_order_id'];
+        }
         if ($post && !$isCashPending) {
             $review = cards_review_orders($db,$card,'cards_api');
             if ($review['paid']) {
@@ -70,13 +109,19 @@ try {
             };
         }
     }
-    if ($post && !$check && !$isCashPending) {
+    if ($post && !$check && !$selectCash && !$isCashPending) {
         $checkoutKey = cards_key('KEY_ID');
         cards_key('KEY_SECRET');
         [$card,$order] = cards_order($db,$id,$owner,$renew,$reg,fn($data)=>cards_api('orders',$data),$review);
         $_SESSION['cards_orders'][$order] = $restricted ? $_SESSION['cards_recovery'][2] : time()+3600;
     } elseif ($renew) {
         $card = cards_purchase($db,$id,$owner,true,$reg);
+    }
+
+    if (!empty($card['vendor_id']) && !$renew) {
+        $vRow = cards_query($db, 'SELECT vendor_code, business_name FROM vendors WHERE id=? LIMIT 1', [$card['vendor_id']])->fetch(PDO::FETCH_ASSOC);
+        $vendorInfo = $vRow ?: null;
+
     }
 } catch (DomainException $e) {
     http_response_code(409);
@@ -141,6 +186,10 @@ require __DIR__.'/../../../includes/header.php';
             <div class="as-alert as-alert-warning" role="status">
                 <strong><?= cards_label('Cash Payment To Vendor — Pending Verification') ?></strong><br>
                 <?= cards_label('Your registration draft is saved, but your membership card is NOT active yet. Please pay ₹') . e($card['amount']) . ' ' . cards_label('to your authorised vendor. Activation happens only after vendor/admin verification.') ?>
+                <?php if ($vendorInfo): ?>
+                    <strong><?= e($vendorInfo['business_name']) ?></strong> (<?= e($vendorInfo['vendor_code']) ?>)
+                <?php endif; ?>
+                <?= cards_label('Ref:') ?> <code><?= e($pendingCashRef) ?></code>
             </div>
             <form method="POST">
                 <?= csrf_input() ?>
@@ -152,6 +201,15 @@ require __DIR__.'/../../../includes/header.php';
                 <?= csrf_input() ?>
                 <button class="btn btn-primary"><?= $renew ? cards_label('Continue to payment · ₹') : ($paymentStatus==='Pending Payment' ? 'Continue Payment · ₹' : 'Retry Payment · ₹') ?><?= e($card['amount']) ?></button>
             </form>
+            <?php if (!$renew && $vendorInfo !== null && !$lastRow): ?>
+                <form method="POST">
+                    <?= csrf_input() ?>
+                    <input type="hidden" name="payment_option" value="cash">
+                    <button type="submit" style="background:#eef4ff;color:#173A8A;border:1.5px solid #173A8A;">
+                        <?= cards_label('Or Pay Cash to Vendor in Person') ?> (<?= e((string) $vendorInfo['vendor_code']) ?>)
+                    </button>
+                </form>
+            <?php endif; ?>
         <?php else: ?>
             <form method="POST" action="verify_payment.php" id="verification">
                 <?= csrf_input() ?>
