@@ -112,6 +112,9 @@ require __DIR__.'/../../../includes/header.php';
         <h2><?= cards_label('Order summary') ?></h2>
         <dl>
             <dt><?= cards_label('Selected Plan') ?></dt><dd><?= cards_label((string) ($card['plan_name'] ?? ucfirst($card['card_type']) . ' Card')) ?></dd>
+            <?php if (!empty($card['registration_reference'])): ?>
+                <dt><?= cards_label('Registration Ref') ?></dt><dd><?= e((string) $card['registration_reference']) ?></dd>
+            <?php endif; ?>
             <dt><?= cards_label('Card Number') ?></dt><dd><?= e($card['card_number']) ?></dd>
             <dt><?= cards_label('Eligible Categories') ?></dt><dd><?= e(implode(', ', array_map('cards_text', (array) ($card['plan_categories'] ?? ['Authorised Partners'])))) ?></dd>
             <dt><?= cards_label('Validity') ?></dt><dd><?= (int) ($card['validity_days'] ?? 365) ?> <?= cards_label('Days (Unlimited Usage)') ?></dd>

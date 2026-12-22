@@ -267,8 +267,10 @@ if ($isDiagnostic) {
     $regType        = $vendorId !== null ? 'vendor' : 'self';
     $cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
 }
-$registrationId = 0;
-$cardId         = 0;
+$registrationId  = 0;
+$cardId          = 0;
+$registrationRef = '';
+$hasRegRefCol    = cards_ensure_registration_reference_column($pdo);
 
 try {
     $pdo->beginTransaction();
@@ -399,6 +401,7 @@ try {
     }
 
     // 3. Insert into member_registrations (paid: pending payment; diagnostic: ₹0 successful, 30-day wait + 6-month validity).
+    $registrationRef = cards_generate_registration_reference($pdo);
     $regCols = [
         'member_id', 'vendor_id', 'distributor_id', 'registration_type',
         'card_type', 'status', 'amount', 'registration_date', 'terms_accepted',
@@ -415,6 +418,10 @@ try {
         ':card_type'         => $cardType,
         ':amount'            => $amount,
     ];
+    if ($hasRegRefCol) {
+        $regCols[] = 'registration_reference';
+        $regParams[':registration_reference'] = $registrationRef;
+    }
     if (cards_table_has_column($pdo, 'member_registrations', 'plan_key')) {
         $regCols[] = 'plan_key';
         $regParams[':plan_key'] = $planKey;
@@ -555,21 +562,24 @@ if ($isDiagnostic) {
     if ($isLoggedInMember) {
         cards_set_flash(
             'success',
-            '10% Discount Card In Home Diagnosis (' . $cardNumber . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
+            '10% Discount Card In Home Diagnosis (' . $cardNumber . ' | Ref: ' . $registrationRef . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
         );
         cards_redirect('dashboard.php');
     }
 
     $_SESSION['cards_diagnostic_success'] = [
-        'card_number'     => $cardNumber,
-        'member_code'     => $memberCodeDisplay,
-        'full_name'       => $fullName,
-        'activation_date' => $actDisplay,
-        'expiry_date'     => $expDisplay,
+        'card_number'            => $cardNumber,
+        'member_code'            => $memberCodeDisplay,
+        'registration_reference' => $registrationRef,
+        'full_name'              => $fullName,
+        'activation_date'        => $actDisplay,
+        'expiry_date'            => $expDisplay,
     ];
     cards_set_flash('success', '10% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
     cards_redirect('register.php?card=diagnostic&registered=1');
 }
+
+$_SESSION['cards_last_registration_ref'] = $registrationRef;
 
 // New accounts cannot sign in until approved. Authorize only this checkout.
 if (!$isLoggedInMember) {

@@ -93,6 +93,9 @@ function cards_purchase(PDO $db, int $card, int $user, bool $renew, int $registr
     if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_cards', 'plan_key')) {
         $regPlanSelect .= ', c.plan_key AS card_plan_key';
     }
+    if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'member_registrations', 'registration_reference')) {
+        $regPlanSelect .= ', r.registration_reference';
+    }
 
     $row = cards_query($db, "SELECT c.*, r.status AS reg_status, r.amount{$regPlanSelect},
             r.vendor_id, r.distributor_id, c.expiry_date<=DATE_ADD(CURDATE(), INTERVAL 30 DAY) AS due

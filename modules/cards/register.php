@@ -168,6 +168,9 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?php if (!empty($diagnosticSuccess['member_code'])): ?>
                         <?= cards_label('· Member ID:') ?> <strong><?php echo e((string) $diagnosticSuccess['member_code']); ?></strong>
                     <?php endif; ?>
+                    <?php if (!empty($diagnosticSuccess['registration_reference'])): ?>
+                        <?= cards_label('· Registration Ref:') ?> <strong><?php echo e((string) $diagnosticSuccess['registration_reference']); ?></strong>
+                    <?php endif; ?>
                 </p>
                 <p style="margin:0 0 14px;font-size:13.5px;">
                     <strong><?= cards_label('Status:') ?></strong> <?= cards_label('Pending Activation (30-Day Waiting Period) •') ?>

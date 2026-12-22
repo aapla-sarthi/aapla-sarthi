@@ -236,3 +236,62 @@ if (!function_exists('cards_generate_member_code')) {
         return $prefix . strtoupper(bin2hex(random_bytes(3)));
     }
 }
+
+if (!function_exists('cards_ensure_registration_reference_column')) {
+    /**
+     * Ensure member_registrations.registration_reference exists (call outside transactions).
+     */
+    function cards_ensure_registration_reference_column(PDO $pdo): bool
+    {
+        static $checked = false;
+        static $available = false;
+
+        if ($checked) {
+            return $available;
+        }
+
+        try {
+            $stmt = $pdo->query("SHOW COLUMNS FROM member_registrations LIKE 'registration_reference'");
+            if ($stmt && $stmt->fetchColumn() !== false) {
+                $checked = true;
+                $available = true;
+                return true;
+            }
+
+            $pdo->exec('ALTER TABLE member_registrations ADD COLUMN registration_reference VARCHAR(40) NULL UNIQUE AFTER card_type');
+            $checked = true;
+            $available = true;
+            return true;
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Cards] registration_reference column check skipped: ' . $e->getMessage());
+            $checked = true;
+            $available = false;
+            return false;
+        }
+    }
+}
+
+if (!function_exists('cards_generate_registration_reference')) {
+    /**
+     * Generate a unique server-side New Registration reference: REG-YYYYMMDD-XXXXXX.
+     * Verifies uniqueness against member_registrations.registration_reference.
+     */
+    function cards_generate_registration_reference(PDO $pdo): string
+    {
+        $prefix = 'REG-' . date('Ymd') . '-';
+        $hasCol = cards_ensure_registration_reference_column($pdo);
+
+        if ($hasCol) {
+            $checkStmt = $pdo->prepare('SELECT 1 FROM member_registrations WHERE registration_reference = :ref LIMIT 1');
+            for ($attempt = 0; $attempt < 15; $attempt++) {
+                $candidate = $prefix . strtoupper(bin2hex(random_bytes(3)));
+                $checkStmt->execute([':ref' => $candidate]);
+                if ($checkStmt->fetchColumn() === false) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return $prefix . strtoupper(bin2hex(random_bytes(5)));
+    }
+}
