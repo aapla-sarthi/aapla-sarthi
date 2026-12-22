@@ -41,17 +41,22 @@ if (!function_exists('as_tutorial_categories')) {
 
 if (!function_exists('as_tutorial_category_key')) {
     /** Admin category text → tab key. Unknown or empty categories go to "other". */
-    function as_tutorial_category_key(?string $dbCategory): string
+    function as_tutorial_category_key(?string $dbCategory, string $title = ''): string
     {
         $c = strtolower(trim((string) $dbCategory));
+        // Vague category ("Tutorial", "Video", empty…) → guess the tab from the video title instead
+        if (in_array($c, ['', 'tutorial', 'tutorials', 'video', 'videos', 'help', 'guide', 'general'], true)) {
+            $c = strtolower($title);
+        }
         foreach (as_tutorial_categories() as $key => $cat) {
             if ($c === strtolower($cat['db'])) {
                 return $key;
             }
         }
         // Loose matches for categories typed by hand in Admin
-        $map = ['member' => 'member', 'asp' => 'asp', 'service provider' => 'asp', 'vendor' => 'vendor',
-                'distributor' => 'distributor', 'discount' => 'discount', 'service entry' => 'discount', 'admin' => 'admin'];
+        // Most specific roles first, so "How vendors add members" goes to Vendors
+        $map = ['admin' => 'admin', 'distributor' => 'distributor', 'vendor' => 'vendor', 'asp' => 'asp',
+                'service provider' => 'asp', 'discount' => 'discount', 'service entry' => 'discount', 'member' => 'member'];
         foreach ($map as $needle => $key) {
             if ($c !== '' && strpos($c, $needle) !== false) {
                 return $key;
@@ -94,7 +99,7 @@ if (!function_exists('as_get_tutorials')) {
                 foreach (($stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : []) as $v) {
                     $items[] = [
                         'key'       => 'v' . (int) $v['id'],
-                        'cat'       => as_tutorial_category_key($v['category'] ?? ''),
+                        'cat'       => as_tutorial_category_key($v['category'] ?? '', (string) $v['title']),
                         'title'     => (string) $v['title'],
                         'desc'      => (string) ($v['description'] ?? ''),
                         'steps'     => [],
