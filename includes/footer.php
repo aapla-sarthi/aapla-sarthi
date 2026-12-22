@@ -14,6 +14,13 @@ if ($basePath !== '' && substr($basePath, -1) !== '/') {
     $basePath .= '/';
 }
 $L = isset($asLinks) && is_array($asLinks) ? $asLinks : [];
+// Footer "How to…" links open the matching tab / tutorial on the Help & Tutorials page (22 Dec)
+$helpPage = $basePath . 'modules/home/help.php';
+$L += [
+    'help_member'   => $helpPage . '?cat=member',
+    'help_discount' => $helpPage . '?cat=discount',
+    'help_find'     => $helpPage . '?cat=other#tut-w-find-provider',
+];
 $link = static function (string $key) use ($L, $basePath): string {
     return $L[$key] ?? ($basePath . 'modules/home/index.php');
 };
@@ -65,9 +72,9 @@ $footerGroups = [
     ],
     'Help & Customer Support' => [
         ['Frequently Asked Questions (FAQs)', 'help'], ['Help & Tutorials', 'help'],
-        ['How to Register', 'help'], ['How to Download Digital Card', 'help'],
-        ['How to Use Health Card', 'help'], ['How to Use Gold Card', 'help'],
-        ['How to Find Service Providers', 'help'], ['How to Enter Discount Details', 'help'],
+        ['How to Register', 'help_member'], ['How to Download Digital Card', 'help_member'],
+        ['How to Use Health Card', 'help_member'], ['How to Use Gold Card', 'help_member'],
+        ['How to Find Service Providers', 'help_find'], ['How to Enter Discount Details', 'help_discount'],
         ['Raise a Support Request', 'support'], ['Contact Support', 'contact'],
     ],
     'Legal Information' => [

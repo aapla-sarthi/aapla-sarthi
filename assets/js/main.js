@@ -137,3 +137,39 @@ document.addEventListener('DOMContentLoaded', function () {
         if (e.key === 'Escape') { drops.forEach(function (d) { d.open = false; }); }
     });
 })();
+
+/* Help & Tutorials (Team A, 22 Dec): play YouTube videos on the page, instant search. */
+(function () {
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('.tut-video[data-yt]') : null;
+        if (!btn) { return; }
+        var id = btn.getAttribute('data-yt');
+        if (!/^[A-Za-z0-9_-]{11}$/.test(id)) { return; }
+        var frame = document.createElement('iframe');
+        frame.className = 'tut-frame';
+        frame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0';
+        frame.title = btn.getAttribute('aria-label') || 'Video';
+        frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+        frame.allowFullscreen = true;
+        btn.replaceWith(frame);
+    });
+
+    var search = document.querySelector('[data-help-search]');
+    var list = document.querySelector('[data-help-list]');
+    if (!search || !list) { return; }
+    var cards = Array.prototype.slice.call(list.querySelectorAll('.tut-card'));
+    var noMatch = document.querySelector('[data-help-nomatch]');
+    search.addEventListener('input', function () {
+        var q = search.value.trim().toLowerCase();
+        var shown = 0;
+        cards.forEach(function (card) {
+            var hit = q === '' || card.textContent.toLowerCase().indexOf(q) !== -1;
+            card.hidden = !hit;
+            if (hit) {
+                shown++;
+                if (q !== '') { var d = card.querySelector('details'); if (d) { d.open = true; } }
+            }
+        });
+        if (noMatch) { noMatch.hidden = shown !== 0; }
+    });
+})();

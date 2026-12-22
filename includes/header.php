@@ -160,7 +160,7 @@ $asLinks = [
     'vendor_reg'  => $basePath . 'modules/vendors/register.php',
     'dist_reg'    => $basePath . 'modules/distributors/register.php',
     'partner'     => $basePath . 'modules/home/index.php#partner',
-    'help'        => $basePath . 'modules/home/index.php#help',
+    'help'        => $basePath . 'modules/home/help.php',
     'contact'     => $basePath . 'modules/home/index.php#contact',
     /*
      * Request New Tie-up: points to the public tie-up request form page.

@@ -34,13 +34,6 @@ $goldExtra = [
     ['🏍️', 'cat_mechanic'], ['🚗', 'cat_washing'], ['🌴', 'cat_resort'], ['➕', 'cat_more'],
 ];
 
-$tutorialGroups = [
-    ['👤', 'Member Tutorials',                    'Free registration, Health Card, Gold Card'],
-    ['🏥', 'Authorised Service Provider Tutorials', 'ASP registration and service entry'],
-    ['🏪', 'Vendor Tutorials',                     'Vendor registration and member sign-up'],
-    ['🧾', 'Discount & Service Entry Tutorials',   'Entering bill and discount details'],
-    ['❓', 'Other Website Tutorials',              'Searching providers, downloading your card'],
-];
 ?>
 
 <!-- 1. Hero with photo slider -->
@@ -324,21 +317,22 @@ if ($ytUrl === '') {
     </div>
 </section>
 
-<!-- 7. Help & Tutorials (permanent section, required by client) -->
+<!-- 7. Help & Tutorials (permanent section, required by client).
+     Each tile opens that tab on the full Help & Tutorials page (modules/home/help.php). -->
 <?php
-$homeVideos = [];
-try {
-    $homePdo = as_db();
-    if ($homePdo) {
-        $vStmt = $homePdo->query(
-            'SELECT title, description, video_url, category FROM videos
-             WHERE is_active = 1 ORDER BY display_order ASC, id DESC LIMIT 6'
-        );
-        $homeVideos = $vStmt ? $vStmt->fetchAll(PDO::FETCH_ASSOC) : [];
-    }
-} catch (Throwable $ignored) {
-    $homeVideos = [];
+require_once __DIR__ . '/../../includes/tutorials.php';
+$helpCats   = as_tutorial_categories();
+$helpCounts = array_fill_keys(array_keys($helpCats), 0);
+foreach (as_get_tutorials() as $helpItem) {
+    $helpCounts[$helpItem['cat']]++;
 }
+$helpTiles = [
+    'member'   => 'help_tile_member',
+    'asp'      => 'help_tile_asp',
+    'vendor'   => 'help_tile_vendor',
+    'discount' => 'help_tile_discount',
+    'other'    => 'help_tile_other',
+];
 ?>
 <section class="section" id="help" aria-labelledby="helpTitle">
     <div class="container">
@@ -347,32 +341,21 @@ try {
             <p class="section-subtitle"><?php echo as_e(t('help_sub')); ?></p>
         </div>
         <div class="tutorial-grid">
-            <?php if ($homeVideos): ?>
-                <?php foreach ($homeVideos as $hv): ?>
-                    <?php $vUrl = as_content_link($hv['video_url'] ?? '', $basePath); ?>
-                    <div class="tutorial-card">
-                        <span class="tutorial-icon" aria-hidden="true">🎥</span>
-                        <h3><?php echo as_e((string) $hv['title']); ?></h3>
-                        <?php if (!empty($hv['description'])): ?>
-                            <p><?php echo as_e((string) $hv['description']); ?></p>
-                        <?php elseif (!empty($hv['category'])): ?>
-                            <p><?php echo as_e((string) $hv['category']); ?></p>
-                        <?php endif; ?>
-                        <?php if ($vUrl !== ''): ?>
-                            <a class="tutorial-status" href="<?php echo as_e($vUrl); ?>" target="_blank" rel="noopener noreferrer">▶ Watch Tutorial →</a>
-                        <?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
-            <?php else: ?>
-                <?php foreach ($tutorialGroups as [$icon, $title, $desc]): ?>
-                    <div class="tutorial-card">
-                        <span class="tutorial-icon" aria-hidden="true"><?php echo $icon; ?></span>
-                        <h3><?php echo as_e($title); ?></h3>
-                        <p><?php echo as_e($desc); ?></p>
-                        <span class="tutorial-status">▶ Videos coming soon</span>
-                    </div>
-                <?php endforeach; ?>
-            <?php endif; ?>
+            <?php foreach ($helpTiles as $hKey => $hDesc): ?>
+                <a class="tutorial-card tutorial-card-link" href="<?php echo as_e($asLinks['help'] . '?cat=' . $hKey); ?>">
+                    <span class="tutorial-icon" aria-hidden="true"><?php echo $helpCats[$hKey]['icon']; ?></span>
+                    <h3><?php echo as_e(t($helpCats[$hKey]['label'])); ?></h3>
+                    <p><?php echo as_e(t($hDesc)); ?></p>
+                    <span class="tutorial-status">
+                        <?php echo $helpCounts[$hKey] > 0
+                            ? '▶ ' . (int) $helpCounts[$hKey] . ' ' . as_e(t($helpCounts[$hKey] === 1 ? 'help_count_one' : 'help_count_word'))
+                            : as_e(t('help_soon')); ?>
+                    </span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+        <div class="help-home-cta">
+            <a class="btn btn-primary" href="<?php echo as_e($asLinks['help']); ?>"><?php echo as_e(t('help_btn_all')); ?> →</a>
         </div>
     </div>
 </section>
