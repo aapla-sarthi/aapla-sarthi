@@ -97,6 +97,12 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
                 <p style="margin:0 0 14px;font-size:14.5px;">
                     <?= cards_label('Applicant:') ?> <strong><?php echo e((string) ($lastAwareness['full_name'] ?? '')); ?></strong>
+                    <?php if (!empty($lastAwareness['mobile'])): ?>
+                        <?= cards_label('· Mobile:') ?> <strong><?php echo e((string) $lastAwareness['mobile']); ?></strong>
+                    <?php endif; ?>
+                    <?php if (!empty($lastAwareness['registration_category'])): ?>
+                        <?= cards_label('· Category:') ?> <strong><?php echo e((string) $lastAwareness['registration_category']); ?></strong>
+                    <?php endif; ?>
                     <?= cards_label('· Card PDF email queued for:') ?> <strong><?php echo e((string) ($lastAwareness['email'] ?? '')); ?></strong>
                 </p>
                 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
@@ -331,7 +337,14 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
 
                 <div class="as-form-section">
-                    <h2 class="as-section-heading"><span class="as-step-num">3</span> <?= cards_label('Health Survey Categories (All 6 Sections)') ?></h2>
+                    <h2 class="as-section-heading"><span class="as-step-num">3</span> <?= cards_label('Health Survey Categories') ?></h2>
+
+                    <div class="as-cat <?php echo in_array('Register For Free Health Awareness', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
+                        <label class="as-cat-head">
+                            <input type="checkbox" name="categories[]" value="Register For Free Health Awareness" <?php echo in_array('Register For Free Health Awareness', $selectedCats, true) ? 'checked' : ''; ?>>
+                            <span><?= cards_label('Register For Free Health Awareness') ?></span>
+                        </label>
+                    </div>
 
                     <div class="as-cat <?php echo in_array('PATIENT', $selectedCats, true) ? 'is-open' : ''; ?>" data-cat>
                         <label class="as-cat-head">
