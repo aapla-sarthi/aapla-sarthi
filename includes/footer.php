@@ -124,7 +124,7 @@ $footerGroups = [
             $fSupport  = trim((string) ($footerSettings['asp_support_email'] ?? '')) ?: 'support.aaplasarthi@gmail.com';
             // Office address (sir, 18 Dec). Admin → Settings → Office address can change it.
             $fAddress  = trim((string) ($footerSettings['contact_address'] ?? ''))
-                ?: "Shop No. 2, Chhatrapati Shivaji Mandai,\nWadala Bridge ke neeche,\nWadala East, Mumbai – 400037.";
+                ?: "Shop No. 2, Chhatrapati Shivaji Mandai,\nBelow Wadala Bridge,\nWadala East, Mumbai – 400037.";
             $fAbout    = trim((string) ($footerSettings['footer_text'] ?? ''));
             $fCopyright = trim((string) ($footerSettings['copyright_text'] ?? ''));
             ?>

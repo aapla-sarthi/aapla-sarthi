@@ -690,3 +690,10 @@ a.hero-slide-label strong { color: var(--yellow); }
 
 /* Terms line under amounts (sir, 18 Dec) */
 .plan-disclaimer { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); font-style: italic; }
+
+/* 22 Dec: logo now has 2 text lines (registration line removed, as sir asked) and the
+   menu says "Our Service Provider", so the logo takes a little less width on laptops. */
+@media (max-width: 1600px) { .brand-logo { width: 192px; } }
+@media (max-width: 1440px) { .brand-logo { width: 164px; } }
+@media (max-width: 1300px) { .brand-logo { width: 146px; } }
+@media (max-width: 1100px) { .brand-logo { width: 200px; } }
