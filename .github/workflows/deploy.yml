@@ -49,7 +49,7 @@ jobs:
           REMOTE_PATH="/home/u808138700/domains/aaplasarthi.in/public_html"
 
           rsync -az \
-	    --exclude='/.git/' \
+            --exclude='/.git/' \
             --exclude='/.github/' \
             --no-perms \
             --no-owner \
