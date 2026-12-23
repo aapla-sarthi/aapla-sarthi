@@ -3,8 +3,8 @@
  * Public Authorised Service Provider (ASP) Details Page
  * Owners: Ketaki Tagad (Provider Details), Chirag Bangal (Privacy Enforcement)
  *
- * Strictly displays only approved, currently active providers and omits all
- * private contact details, admin notes, and verification documents.
+ * Strictly displays only approved, currently active providers and shows their
+ * primary contact number without exposing applicant email or admin-only data.
  */
 declare(strict_types=1);
 
@@ -75,6 +75,12 @@ asp_render_public_top($pageTitle, 'search');
 
     <dt>Pincode</dt>
     <dd><?= e($provider['pincode']) ?></dd>
+
+    <?php if (!empty($provider['contact_number'])): ?>
+      <?php $publicPhone = preg_replace('/\D+/', '', (string) $provider['contact_number']); ?>
+      <dt>Contact Number</dt>
+      <dd><a href="tel:<?= e($publicPhone) ?>"><?= e($provider['contact_number']) ?></a></dd>
+    <?php endif; ?>
 
     <?php if (!empty($provider['approved_at'])): ?>
       <dt>Approved On</dt>

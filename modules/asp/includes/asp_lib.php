@@ -447,8 +447,8 @@ function asp_public_category_visibility_sql(): string
 }
 
 /**
- * Searches public approved & active providers by pincode, business name, and category.
- * Strictly excludes private contact details, admin notes, and verification documents.
+ * Searches public approved & active providers by business type, category, and pincode.
+ * Strictly excludes contact details, admin notes, and verification documents from search results.
  */
 function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $offset): array
 {
@@ -456,12 +456,8 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
     $params = [];
 
     $pincode = preg_replace('/\D/', '', (string) ($filters['pincode'] ?? ''));
-    $q       = trim((string) ($filters['q'] ?? ''));
     $catId   = (int) ($filters['category'] ?? 0);
-    $subId   = (int) ($filters['subcategory'] ?? 0);
     $group   = in_array(($filters['group'] ?? ''), ['healthcare', 'general'], true) ? $filters['group'] : '';
-    $area = mb_substr(trim((string) ($filters['area'] ?? '')), 0, 100);
-    $sort = in_array(($filters['sort'] ?? ''), ['az', 'za', 'recent'], true) ? $filters['sort'] : 'recent';
 
     if ($group !== '') {
         $where[] = 'LOWER(bc_parent.name) = ?';
@@ -472,21 +468,9 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
         $where[] = 'pp.pincode LIKE ?';
         $params[] = $pincode . '%';
     }
-    if ($q !== '') {
-        $where[] = 'pp.business_name LIKE ?';
-        $params[] = '%' . $q . '%';
-    }
     if ($catId > 0) {
         $where[] = 'pp.category_id = ?';
         $params[] = $catId;
-    }
-    if ($subId > 0) {
-        $where[] = 'pp.subcategory_id = ? AND bsc.is_active = 1';
-        $params[] = $subId;
-    }
-    if ($area !== '') {
-        $where[] = '(pp.city LIKE ? OR pp.district LIKE ? OR pp.address LIKE ?)';
-        array_push($params, '%' . $area . '%', '%' . $area . '%', '%' . $area . '%');
     }
 
     $whereSql = implode(' AND ', $where);
@@ -502,12 +486,7 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
     $cntStmt->execute($params);
     $total = (int) $cntStmt->fetchColumn();
 
-    // Privacy-safe projection: private applicant phones, email, and admin data stay hidden.
-    $orderBy = match ($sort) {
-        'az' => 'pp.business_name ASC, pp.id ASC',
-        'za' => 'pp.business_name DESC, pp.id DESC',
-        default => 'sp.created_at DESC, pp.id DESC',
-    };
+    // Search projection excludes phone numbers, email, and admin-only data.
     $listStmt = $pdo->prepare(
         "SELECT pp.id, pp.asp_code, pp.business_name,
                 bc.name AS category_name,
@@ -520,7 +499,7 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
          LEFT JOIN business_categories bsc ON bsc.id = pp.subcategory_id
          LEFT JOIN business_categories bc_parent ON bc_parent.id = bc.parent_id
          WHERE {$whereSql}
-         ORDER BY {$orderBy}
+         ORDER BY sp.created_at DESC, pp.id DESC
          LIMIT ? OFFSET ?"
     );
     $listParams = $params;
@@ -539,7 +518,7 @@ function asp_search_public_providers(PDO $pdo, array $filters, int $limit, int $
 
 /**
  * Fetches one approved & active provider for the public details page.
- * Strictly excludes private contact details, admin notes, and verification documents.
+ * Returns the primary provider contact number and omits other applicant/admin data.
  */
 function asp_get_public_provider(PDO $pdo, int $id): ?array
 {
@@ -553,7 +532,7 @@ function asp_get_public_provider(PDO $pdo, int $id): ?array
                 bc.name AS category_name,
                 CASE WHEN LOWER(bc_parent.name) = 'healthcare' THEN 'healthcare' ELSE 'general' END AS cat_group,
                 bsc.name AS subcategory_name,
-                pp.address, pp.city, pp.district, pp.pincode,
+                pp.address, pp.city, pp.district, pp.pincode, pp.contact_number,
                 pp.approved_at
          FROM public_partners pp
          LEFT JOIN business_categories bc ON bc.id = pp.category_id

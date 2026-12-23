@@ -78,14 +78,11 @@
     renderSubcategories(true);
   }
 
-  // ASP directory: category/subcategory and category group filters.
+  // ASP directory filters: business type, category, and PIN code.
   var searchForm = document.querySelector('[data-asp-live-search]');
   var searchCategory = document.querySelector('[data-search-category]');
-  var searchSubcategory = document.querySelector('[data-search-subcategory]');
   var groupSelect = searchForm && searchForm.querySelector('[name="group"]');
-  var liveSubMap = {};
-  if (subDataEl) { try { liveSubMap = JSON.parse(subDataEl.textContent || '{}'); } catch (err) {} }
-  function updateSearchOptions(resetSub) {
+  function updateSearchOptions() {
     if (!searchForm) return;
     var group = groupSelect ? groupSelect.value : '';
     if (searchCategory) {
@@ -95,35 +92,17 @@
         if (option.hidden && option.selected) searchCategory.value = '';
       });
     }
-    if (searchSubcategory && searchCategory) {
-      var selected = resetSub ? '' : (searchSubcategory.getAttribute('data-selected') || searchSubcategory.value);
-      var items = liveSubMap[searchCategory.value] || [];
-      searchSubcategory.innerHTML = '';
-      var placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = 'All active subcategories';
-      searchSubcategory.appendChild(placeholder);
-      items.forEach(function (item) {
-        var opt = document.createElement('option'); opt.value = String(item.id); opt.textContent = item.name;
-        if (String(item.id) === String(selected)) opt.selected = true;
-        searchSubcategory.appendChild(opt);
-      });
-    }
   }
   if (searchForm) {
-    updateSearchOptions(false);
+    updateSearchOptions();
     var searchTimer = null;
     function submitSearch() {
       if (searchForm.requestSubmit) searchForm.requestSubmit();
       else HTMLFormElement.prototype.submit.call(searchForm);
     }
-    if (groupSelect) groupSelect.addEventListener('change', function () { updateSearchOptions(true); submitSearch(); });
-    if (searchCategory) searchCategory.addEventListener('change', function () { updateSearchOptions(true); submitSearch(); });
-    var searchSubcategory = searchForm.querySelector('[name="subcategory"]');
-    var sortSelect = searchForm.querySelector('[name="sort"]');
-    if (searchSubcategory) searchSubcategory.addEventListener('change', submitSearch);
-    if (sortSelect) sortSelect.addEventListener('change', submitSearch);
-    searchForm.querySelectorAll('[name="area"], [name="q"], [name="pincode"]').forEach(function (input) {
+    if (groupSelect) groupSelect.addEventListener('change', function () { updateSearchOptions(); submitSearch(); });
+    if (searchCategory) searchCategory.addEventListener('change', function () { updateSearchOptions(); submitSearch(); });
+    searchForm.querySelectorAll('[name="pincode"]').forEach(function (input) {
       input.addEventListener('input', function () {
         window.clearTimeout(searchTimer);
         searchTimer = window.setTimeout(submitSearch, 450);
