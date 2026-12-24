@@ -606,7 +606,7 @@ if ($isDiagnostic) {
     if ($isLoggedInMember) {
         cards_set_flash(
             'success',
-            '10% Discount Card In Home Diagnosis (' . $cardNumber . ' | Ref: ' . $registrationRef . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
+            '20% Discount Card In Home Diagnosis (' . $cardNumber . ' | Ref: ' . $registrationRef . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
         );
         cards_redirect('dashboard.php');
     }
@@ -619,7 +619,7 @@ if ($isDiagnostic) {
         'activation_date'        => $actDisplay,
         'expiry_date'            => $expDisplay,
     ];
-    cards_set_flash('success', '10% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
+    cards_set_flash('success', '20% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
     cards_redirect('register.php?card=diagnostic&registered=1');
 }
 

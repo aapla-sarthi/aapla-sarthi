@@ -226,7 +226,7 @@ if ($card !== null) {
 
     $diagnostic = $card['card_type'] === 'diagnostic';
     if ($diagnostic) {
-        $cardTypeLabel = $packageName = '10% Home Diagnosis';
+        $cardTypeLabel = $packageName = '20% Home Diagnosis';
         $categories = ['Home Diagnosis Only'];
     }
     $eligible = $card['registration_status'] === 'successful'

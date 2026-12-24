@@ -242,13 +242,13 @@ $fmtDate = static function (?string $dt): string {
                                     || (($card['reg_plan_key'] ?? '') === 'diagnostic');
                                 $planDetails  = cards_resolve_card_plan_details($card, $pdo);
                                 $packageName  = $isDiagnostic
-                                    ? '10% Discount Card In Home Diagnosis'
+                                    ? '20% Discount Card In Home Diagnosis'
                                     : (string) ($planDetails['name'] ?? ($isGold ? 'Aapla Suvidha Gold Card' : 'Basic Health'));
                                 $tierTitle    = $isDiagnostic
-                                    ? '10% Discount Card In Home Diagnosis'
+                                    ? '20% Discount Card In Home Diagnosis'
                                     : ($isGold ? 'Aapla Suvidha Gold Card' : 'Aapla Suvidha Health Card');
                                 $planCats     = $isDiagnostic
-                                    ? ['10% Discount on Home Diagnosis Only']
+                                    ? ['20% Discount on Home Diagnosis Only']
                                     : (array) ($planDetails['categories'] ?? []);
                                 $planCats = array_map('cards_text', $planCats);
                                 $catSummary   = count($planCats) > 4
@@ -293,7 +293,7 @@ $fmtDate = static function (?string $dt): string {
                                                     <div class="as-vc-tier"><?php echo cards_label($tierTitle); ?></div>
                                                 </div>
                                                 <?php if ($isDiagnostic): ?>
-                                                    <span class="as-badge as-badge-diagnostic"><?= cards_label('10% Discount Card In Home Diagnosis') ?></span>
+                                                    <span class="as-badge as-badge-diagnostic"><?= cards_label('20% Discount Card In Home Diagnosis') ?></span>
                                                 <?php endif; ?>
                                                 <?php if ($isUnpaid): ?>
                                                     <span class="as-badge as-badge-blue"><?= cards_label('Pending Payment') ?></span>
@@ -359,7 +359,7 @@ $fmtDate = static function (?string $dt): string {
                                                     <div class="as-vc-brand"><?= cards_label('AAPLA SUVIDHA • BACK') ?></div>
                                                     <div class="as-vc-tier"><?php echo cards_label($packageName); ?></div>
                                                 </div>
-                                                <span class="as-badge <?php echo $isDiagnostic ? 'as-badge-diagnostic' : 'as-badge-gold'; ?>"><?php echo $isDiagnostic ? '6 Months &bull; 10% Off' : '365-Day Unlimited'; ?></span>
+                                                <span class="as-badge <?php echo $isDiagnostic ? 'as-badge-diagnostic' : 'as-badge-gold'; ?>"><?php echo $isDiagnostic ? '6 Months &bull; 20% Off' : '365-Day Unlimited'; ?></span>
                                             </div>
 
                                             <div class="as-vc-back-list">
@@ -412,7 +412,7 @@ $fmtDate = static function (?string $dt): string {
                                     <?php if ($isDiagnostic): ?>
                                         <div class="as-diagnostic-note" style="margin-top:12px;margin-bottom:0;">
                                             <strong><?= cards_label('Category:') ?></strong> <?= cards_label('Basic Facility Health Card •') ?>
-                                            <strong><?= cards_label('Benefit:') ?></strong> <?= cards_label('10% Discount on Home Diagnosis Only (Card Fee: ₹0) •') ?>
+                                            <strong><?= cards_label('Benefit:') ?></strong> <?= cards_label('20% Discount on Home Diagnosis Only (Card Fee: ₹0) •') ?>
                                             <strong><?= cards_label('Waiting Period:') ?></strong> <?= cards_label('30 days •') ?>
                                             <strong><?= cards_label('Validity:') ?></strong> <?= cards_label('6 months •') ?>
                                             <strong><?= cards_label('Card Registration:') ?></strong> <?= $esc(paid_date($card['registration_date'])) . ' |' ?>

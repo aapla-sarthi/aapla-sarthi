@@ -64,17 +64,17 @@ if ($isDiagnosticSelected) {
     $planParam   = 'diagnostic';
     $activePlan  = [
         'key'           => 'diagnostic',
-        'name'          => '10% Discount Card In Home Diagnosis',
-        'full_name'     => 'Aapla Suvidha 10% Discount Card In Home Diagnosis',
+        'name'          => '20% Discount Card In Home Diagnosis',
+        'full_name'     => 'Aapla Suvidha 20% Discount Card In Home Diagnosis',
         'price'         => 0.00,
         'card_type'     => 'diagnostic',
-        'series'        => 'Home Diagnosis (10% Discount)',
+        'series'        => 'Home Diagnosis (20% Discount)',
         'validity_days' => 180,
-        'categories'    => ['10% Discount on Home Diagnosis Only'],
+        'categories'    => ['20% Discount on Home Diagnosis Only'],
     ];
     $cardParam   = 'diagnostic';
     $activePrice = '0';
-    $activeCats  = cards_text('10% Discount on Home Diagnosis Only');
+    $activeCats  = cards_text('20% Discount on Home Diagnosis Only');
 } else {
     $planParam    = cards_resolve_plan_key($rawSelection, $pdo);
     $activePlan   = $plans[$planParam];
@@ -156,7 +156,7 @@ require_once __DIR__ . '/../../includes/header.php';
             <div class="as-receipt-card" role="status">
                 <div class="as-receipt-top">
                     <div>
-                        <span class="as-badge as-badge-diagnostic"><?= cards_label('10% Discount Card In Home Diagnosis • ₹0 Card Fee (No Payment Required)') ?></span>
+                        <span class="as-badge as-badge-diagnostic"><?= cards_label('20% Discount Card In Home Diagnosis • ₹0 Card Fee (No Payment Required)') ?></span>
                         <h2 style="margin:6px 0 0;color:#065F46;font-size:1.3rem;"><?= cards_label('Registration Completed Successfully') ?></h2>
                     </div>
                     <span class="as-survey-code"><?php echo e((string) $diagnosticSuccess['card_number']); ?></span>
@@ -275,20 +275,20 @@ require_once __DIR__ . '/../../includes/header.php';
                         <label class="as-tier-option is-diagnostic <?php echo $isDiagnosticSelected ? 'is-selected' : ''; ?>"
                                data-tier="diagnostic"
                                data-plan-key="diagnostic"
-                               data-plan-name="<?= cards_label('Aapla Suvidha 10% Discount Card In Home Diagnosis') ?>"
+                               data-plan-name="<?= cards_label('Aapla Suvidha 20% Discount Card In Home Diagnosis') ?>"
                                data-plan-price="0"
-                               data-plan-series="<?= cards_label('Home Diagnosis (10% Discount)') ?>"
-                               data-plan-categories="<?= cards_label('10% Discount on Home Diagnosis Only') ?>"
+                               data-plan-series="<?= cards_label('Home Diagnosis (20% Discount)') ?>"
+                               data-plan-categories="<?= cards_label('20% Discount on Home Diagnosis Only') ?>"
                                data-card-type="diagnostic">
                             <div class="as-tier-option-top">
                                 <span class="as-tier-option-name">
                                     <input type="radio" name="plan_key" value="diagnostic" <?php echo $isDiagnosticSelected ? 'checked' : ''; ?>>
-                                    <?= cards_label('10% Discount Card In Home Diagnosis') ?>
+                                    <?= cards_label('20% Discount Card In Home Diagnosis') ?>
                                 </span>
                                 <strong class="as-tier-option-price">&#8377;0</strong>
                             </div>
                             <p class="as-tier-option-cats">
-                                <?= cards_label('10% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months validity') ?>
+                                <?= cards_label('20% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months validity') ?>
                             </p>
                         </label>
                     </div>
@@ -546,7 +546,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
                             <?php
                             if ($isDiagnosticSelected) {
-                                echo cards_label('Register 10% Discount Card In Home Diagnosis (₹0)');
+                                echo cards_label('Register 20% Discount Card In Home Diagnosis (₹0)');
                             } elseif ($isCashPaymentSelected) {
                                 echo cards_label('Register & Pay Cash to Vendor (₹') . e($activePrice) . ')';
                             } else {
@@ -600,7 +600,7 @@ document.addEventListener('DOMContentLoaded', function () {
             benefitLabel.textContent = isDiag ? <?= json_encode(cards_text('Benefit:'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Eligible Categories:'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (feeCategories && isDiag) {
-            feeCategories.textContent = <?= json_encode(cards_text('10% Discount on Home Diagnosis Only'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+            feeCategories.textContent = <?= json_encode(cards_text('20% Discount on Home Diagnosis Only'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (waitRule) {
             waitRule.textContent = isDiag ? <?= json_encode(cards_text('30 Days'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('30 days after payment'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
@@ -615,7 +615,7 @@ document.addEventListener('DOMContentLoaded', function () {
             feeTotal.textContent = <?= json_encode(cards_text('₹0 (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (submitBtn && isDiag) {
-            submitBtn.textContent = <?= json_encode(cards_text('Register 10% Discount Card In Home Diagnosis (₹0)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+            submitBtn.textContent = <?= json_encode(cards_text('Register 20% Discount Card In Home Diagnosis (₹0)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
     }
 
