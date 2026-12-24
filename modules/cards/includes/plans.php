@@ -129,6 +129,50 @@ if (!function_exists('cards_get_plans')) {
             return $plans;
         }
 
+        // Prefer Admin -> Card Plans (card_plans + card_plan_categories) when available so
+        // added, edited, renamed, and closed plans reflect live on cards/index.php & register.php.
+        try {
+            $adminPlansLib = dirname(__DIR__, 2) . '/admin/includes/card_plans_lib.php';
+            if (is_file($adminPlansLib)) {
+                require_once $adminPlansLib;
+                if (function_exists('card_plans_ready') && function_exists('card_plan_list') && card_plans_ready($pdo)) {
+                    $lang = function_exists('as_lang') ? as_lang() : 'en';
+                    $dbPlans = card_plan_list($pdo, $lang);
+                    if ($dbPlans !== []) {
+                        $mapped = [];
+                        foreach ($dbPlans as $dp) {
+                            $k = (string) ($dp['plan_key'] ?? '');
+                            if ($k === '') {
+                                continue;
+                            }
+                            $cats = !empty($dp['category_names'])
+                                ? array_values((array) $dp['category_names'])
+                                : (!empty($dp['benefits']) ? array_values((array) $dp['benefits']) : ['Authorised Partner Outlets']);
+                            $mapped[$k] = [
+                                'key'           => $k,
+                                'name'          => (string) $dp['name'],
+                                'full_name'     => (string) $dp['name'],
+                                'price'         => round((float) $dp['price'], 2),
+                                'renewal_price' => round((float) $dp['renewal_price'], 2),
+                                'card_type'     => (string) ($dp['card_type'] ?? 'health'),
+                                'series'        => (string) ($dp['card_prefix'] ?? 'H') . '-Series',
+                                'validity_days' => max(30, (int) ($dp['validity_months'] ?? 12) * 30),
+                                'badge'         => (string) ($dp['savings'] !== '' ? $dp['savings'] : 'Active Plan'),
+                                'description'   => (string) ($dp['description'] ?? ''),
+                                'categories'    => $cats,
+                                'is_featured'   => ($k === 'gold'),
+                            ];
+                        }
+                        if ($mapped !== []) {
+                            return $mapped;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Fall through safely to legacy table/settings lookup.
+        }
+
         $planKeys = array_keys($plans);
 
         // 1. Check dedicated pricing table (card_plans / plan_pricing) if present.

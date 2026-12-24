@@ -305,6 +305,11 @@ function dist_tutorial_catalog(?PDO $pdo = null, ?SchemaAdapter $schema = null):
                 if ($safeUrl === '' || str_contains($safeUrl, 'watch?v=example')) {
                     continue;
                 }
+                $rawCat = strtolower(trim((string) ($row['category'] ?? '')));
+                // Keep internal Admin Tutorials and Homepage promo videos out of partner widgets.
+                if ($rawCat === 'homepage' || str_contains($rawCat, 'admin')) {
+                    continue;
+                }
                 [$catSlug, $catLabel] = dist_map_video_category((string) ($row['category'] ?? ''));
                 $title = trim((string) ($row['title'] ?? ''));
                 if ($title === '') {

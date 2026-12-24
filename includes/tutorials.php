@@ -123,6 +123,7 @@ if (!function_exists('as_get_tutorials')) {
                 'title'     => (string) $w['title'],
                 'desc'      => (string) ($w['intro'] ?? ''),
                 'steps'     => (array) ($w['steps'] ?? []),
+                'images'    => (array) ($w['images'] ?? []),
                 'tip'       => (string) ($w['tip'] ?? ''),
                 'video_url' => $video,
                 'yt'        => as_youtube_id($video),
@@ -169,6 +170,21 @@ if (!function_exists('as_render_tutorial_card')) {
                                 <li><?php echo as_e((string) $step); ?></li>
                             <?php endforeach; ?>
                         </ol>
+                        <?php if (!empty($t['images'])): ?>
+                            <div class="tut-screens" style="display:grid;gap:0.75rem;margin-top:0.75rem;">
+                                <?php foreach ($t['images'] as $img): ?>
+                                    <figure style="margin:0;">
+                                        <img src="<?php echo as_e($basePath . ltrim((string) ($img['src'] ?? ''), '/')); ?>"
+                                             alt="<?php echo as_e((string) ($img['alt'] ?? $t['title'])); ?>"
+                                             loading="lazy"
+                                             style="width:100%;height:auto;border:1px solid #e2e8f0;border-radius:8px;display:block;">
+                                        <?php if (!empty($img['caption'])): ?>
+                                            <figcaption style="font-size:0.85rem;color:#475569;margin-top:0.25rem;"><?php echo as_e((string) $img['caption']); ?></figcaption>
+                                        <?php endif; ?>
+                                    </figure>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                         <?php if (!empty($t['tip'])): ?>
                             <p class="tut-tip">💡 <?php echo as_e($t['tip']); ?></p>
                         <?php endif; ?>
@@ -192,11 +208,15 @@ if (!function_exists('as_render_tutorials_block')) {
      */
     function as_render_tutorials_block(string $cat, string $basePath, int $limit = 3): void
     {
+        // Admin-only tutorials must never render inside member/ASP/vendor/distributor dashboard blocks.
+        if ($cat === 'admin') {
+            return;
+        }
         $cats = as_tutorial_categories();
         if (!isset($cats[$cat])) {
             $cat = 'other';
         }
-        $items = as_get_tutorials($cat);
+        $items = array_values(array_filter(as_get_tutorials($cat), static fn($t) => $t['cat'] !== 'admin'));
         if ($cat === 'member') {
             $items = array_merge($items, as_get_tutorials('discount'));
         }

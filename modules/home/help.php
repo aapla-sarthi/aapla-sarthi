@@ -17,7 +17,8 @@ require_once __DIR__ . '/../../includes/header.php';
 require_once __DIR__ . '/../../includes/tutorials.php';
 
 $cats    = as_tutorial_categories();
-$all     = as_get_tutorials();
+unset($cats['admin']); // Admin-only tutorials live inside modules/admin/tutorials.php
+$all     = array_values(array_filter(as_get_tutorials(), static fn($x) => $x['cat'] !== 'admin'));
 $current = (string) ($_GET['cat'] ?? '');
 if (!isset($cats[$current])) {
     $current = '';

@@ -85,6 +85,7 @@ function admin_nav_groups(): array
             ['announcements.php', 'announcements', 'Announcements', 'Short notices with dates'],
             ['gallery.php', 'gallery', 'Gallery', 'Photos for the website'],
             ['videos.php', 'videos', 'Videos', 'Help and tutorial videos'],
+            ['tutorials.php', 'tutorials', 'Admin Tutorials', 'Internal admin & partner walkthrough videos'],
             ['faqs.php', 'faqs', 'FAQs', 'Questions and answers'],
             ['social.php', 'social', 'Social Media', 'Links in the website footer'],
             ['languages.php', 'languages', 'Languages', 'Website text in English, Marathi and Hindi'],

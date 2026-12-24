@@ -21,3 +21,9 @@ storage/vendor_member_photos/*
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Local tutorial build artifacts & QC captures (never commit or deploy to Hostinger)
+tutorials_build/
+A02-registration.png
+A09-mobile-dashboard.png
+artifacts/
