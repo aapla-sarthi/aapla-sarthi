@@ -133,7 +133,7 @@ final readonly class DiscountDependencies
     }
 }
 
-function approved_discount_dependencies(): DiscountDependencies
+function approved_discount_dependencies(?PdoDiscountEvidence $evidenceOverride = null): DiscountDependencies
 {
     require_once __DIR__ . '/activation.php';
     if (!discount_activation_ready('submissions')) {
@@ -146,7 +146,9 @@ function approved_discount_dependencies(): DiscountDependencies
         // An approved notification stream must not accept a submission without its durable event.
         return new DiscountDependencies();
     }
-    $evidence = new PdoDiscountEvidence($notice?->scope ?? DiscountSubmissionNoticeScope::Submission);
+    $evidence = $evidenceOverride ?? new PdoDiscountEvidence(
+        $notice?->scope ?? DiscountSubmissionNoticeScope::Submission
+    );
     return new DiscountDependencies($evidence,
         static fn (PDO $pdo, array $verified, string $date, array $requested): array|false|null =>
             discount_approved_offer_facts($pdo, $verified, $date, $requested, $settings),

@@ -58,15 +58,34 @@ require_once __DIR__ . '/../../includes/header.php';
         <p class="disc-role">
             You are entering as
             <strong><?= $model['role'] === 'member' ? 'Member' : 'Authorised Service Provider' ?></strong>.
+            <?php if (!empty($model['asp_profile']['business_name'])): ?>
+                &middot; <?= e($model['asp_profile']['business_name']) ?> (<code><?= e($model['asp_profile']['asp_code']) ?></code>)
+            <?php endif; ?>
         </p>
         <?php if (!$model['ready']): ?>
             <p role="status">Discount submissions are temporarily unavailable. You can still view your pending purchases.</p>
         <?php else: ?>
             <noscript><p>Enable JavaScript to open a secure form and submit your entry.</p></noscript>
         <?php endif; ?>
-        <p><a href="history/index.php">Check your transaction history</a></p>
+        <p style="display:flex;gap:1rem;flex-wrap:wrap;">
+            <a href="<?= $model['role'] === 'member' ? '../cards/dashboard.php' : '../asp/dashboard.php' ?>">&larr; Back to Dashboard</a>
+            <a href="history/index.php">Check your transaction history</a>
+        </p>
+        <?php if (!empty($model['offers'])): ?>
+            <div class="disc-offers" style="background:#f0f6ff;border:1px solid #cbdcf8;border-radius:8px;padding:.75rem 1rem;margin-bottom:1rem;font-size:.92rem;">
+                <strong>Approved Active Offers:</strong>
+                <ul style="margin:.4rem 0 0 1.2rem;padding:0;">
+                    <?php foreach ($model['offers'] as $offer): ?>
+                        <li>
+                            <strong><?= e($offer['offer_code']) ?></strong> &ndash; <?= e($offer['name']) ?>
+                            (<?= e(number_format((float) $offer['discount_percent'], 2)) ?>% discount)
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
 
-        <form id="discount-form" class="disc-form" method="post" action="entry_process.php" novalidate
+        <form id="discount-form" class="disc-form" method="post" action="entry_process.php" enctype="multipart/form-data" novalidate
               data-ready="<?= $model['ready'] ? '1' : '0' ?>">
             <input type="hidden" name="csrf_token" value="<?= e($model['csrf_token']) ?>">
             <input type="hidden" name="form_token" value="" autocomplete="off">
@@ -119,21 +138,50 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
                 <div class="disc-field">
                     <label for="asp_code">Authorised Service Provider Code</label>
-                    <input type="text" id="asp_code" name="asp_code" autocomplete="off" required>
+                    <input type="text" id="asp_code" name="asp_code" autocomplete="off" required
+                           value="<?= e((string) ($model['asp_profile']['asp_code'] ?? '')) ?>"
+                           <?= !empty($model['asp_profile']['asp_code']) ? 'readonly' : '' ?>>
                     <span class="disc-error" data-for="asp_code" aria-live="polite"></span>
                 </div>
                 <div class="disc-field">
                     <label for="card_number">H or G card number</label>
-                    <input type="text" id="card_number" name="card_number" autocomplete="off" required>
+                    <input type="text" id="card_number" name="card_number" autocomplete="off"
+                           placeholder="e.g. H123456 or G123456" required>
                     <span class="disc-error" data-for="card_number" aria-live="polite"></span>
                 </div>
                 <div class="disc-field">
-                    <label for="service_delivered">Service delivered</label>
-                    <input type="text" id="service_delivered" name="service_delivered" autocomplete="off">
+                    <label for="service_category">Service category</label>
+                    <input type="text" id="service_category" name="service_category" maxlength="120" autocomplete="off"
+                           value="<?= e((string) ($model['asp_profile']['category_name'] ?? '')) ?>"
+                           <?= !empty($model['asp_profile']['category_name']) ? 'readonly' : '' ?>>
+                    <span class="disc-error" data-for="service_category" aria-live="polite"></span>
+                </div>
+                <div class="disc-field">
+                    <label for="service_delivered">Service delivered<?= $model['role'] === 'ASP' ? ' *' : '' ?></label>
+                    <input type="text" id="service_delivered" name="service_delivered" maxlength="255" autocomplete="off"
+                           <?= $model['role'] === 'ASP' ? 'required' : '' ?> placeholder="e.g. Blood Sugar &amp; CBC Test">
+                    <span class="disc-error" data-for="service_delivered" aria-live="polite"></span>
+                </div>
+                <div class="disc-field">
+                    <label for="service_date">Service date</label>
+                    <input type="date" id="service_date" name="service_date"
+                           value="<?= e(date('Y-m-d')) ?>" max="<?= e(date('Y-m-d')) ?>">
+                    <span class="disc-error" data-for="service_date" aria-live="polite"></span>
+                </div>
+                <div class="disc-field">
+                    <label for="service_description">Service description (optional)</label>
+                    <textarea id="service_description" name="service_description" rows="2" maxlength="500"
+                              placeholder="Brief summary of services or package provided"></textarea>
+                    <span class="disc-error" data-for="service_description" aria-live="polite"></span>
                 </div>
                 <div class="disc-field">
                     <label for="invoice_number">Invoice number (optional)</label>
-                    <input type="text" id="invoice_number" name="invoice_number" autocomplete="off">
+                    <input type="text" id="invoice_number" name="invoice_number" maxlength="100" autocomplete="off">
+                </div>
+                <div class="disc-field">
+                    <label for="receipt_file">Bill / Invoice evidence (optional: JPG, PNG, PDF up to 5 MB)</label>
+                    <input type="file" id="receipt_file" name="receipt_file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf">
+                    <span class="disc-error" data-for="receipt_file" aria-live="polite"></span>
                 </div>
                 <div class="disc-field">
                     <label for="bill_amount">Total bill amount (&#8377;)</label>
