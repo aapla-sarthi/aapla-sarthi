@@ -277,10 +277,10 @@ require_once __DIR__ . '/../../includes/header.php';
                 <div>
                     <div class="as-tier-head">
                         <span class="as-badge as-badge-diagnostic"><?= cards_label('Basic Facility Health Card') ?></span>
-                        <span class="as-badge as-badge-diagnostic"><?= cards_label('6 Months') ?></span>
+                        <span class="as-badge as-badge-diagnostic"><?= cards_label('6 Months (180 Days)') ?></span>
                     </div>
                     <h3 class="as-tier-title"><?= cards_label('20% Discount Card In Home Diagnosis') ?></h3>
-                    <div class="as-tier-price">&#8377;0 <small><?= cards_label('Card Fee • 6 Months') ?></small></div>
+                    <div class="as-tier-price">&#8377;0 <small><?= cards_label('Card Fee • 6 Months (180 Days)') ?></small></div>
                     <p style="font-size:12px;line-height:1.45;color:#5A6478;margin:6px 0 12px;"><?= cards_label('discount_tieup_disclaimer') ?></p>
                     <p class="as-tier-desc">
                         <?= cards_label('Card registration fee is') ?> <strong><?= cards_label('₹0 (Free)') ?></strong> <?= cards_label('— get a') ?> <strong><?= cards_label('20% discount on home diagnosis') ?></strong> <?= cards_label('at authorised partner diagnostic labs & centres. (Diagnostic test charges apply after the 20% discount.)') ?>
@@ -293,7 +293,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         </li>
                         <li>
                             <span class="as-check" aria-hidden="true">&#10003;</span>
-                            <span><?= cards_label('30-Day Waiting Period • 6 Months Validity') ?></span>
+                            <span><?= cards_label('30-Day Waiting Period • 6 Months (180 Days) Validity') ?></span>
                         </li>
                         <li>
                             <span class="as-check" aria-hidden="true">&#10003;</span>

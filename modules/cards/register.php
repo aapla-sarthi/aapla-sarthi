@@ -288,7 +288,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <strong class="as-tier-option-price">&#8377;0</strong>
                             </div>
                             <p class="as-tier-option-cats">
-                                <?= cards_label('20% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months validity') ?>
+                                <?= cards_label('20% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months (180 days) validity') ?>
                             </p>
                         </label>
                     </div>
@@ -308,7 +308,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <div class="as-fee-summary-meta">
                                 <span><?= cards_label('Series:') ?> <strong id="feeSeries"><?php echo e($isDiagnosticSelected ? cards_text((string) $activePlan['series']) : cards_text((string) $activePlan['series']) . cards_text($cardParam === 'gold' ? ' (Healthcare + General)' : ' (Healthcare)')); ?></strong></span>
                                 <span><?= cards_label('Waiting Period:') ?> <strong id="feeWaitRule"><?php echo cards_label($isDiagnosticSelected ? '30 Days' : '30 days after payment'); ?></strong></span>
-                                <span><?= cards_label('Validity:') ?> <strong id="feeValidityRule"><?php echo cards_label($isDiagnosticSelected ? '6 Months' : '365 Days (Unlimited Usage)'); ?></strong></span>
+                                <span><?= cards_label('Validity:') ?> <strong id="feeValidityRule"><?php echo cards_label($isDiagnosticSelected ? '6 Months (180 Days)' : '365 Days (Unlimited Usage)'); ?></strong></span>
                             </div>
                         </div>
                         <div class="as-fee-summary-right">
@@ -532,8 +532,8 @@ require_once __DIR__ . '/../../includes/header.php';
                             <strong><?= cards_label('only to the named cardholder') ?></strong> <?= cards_label('(non-transferable, valid ID proof may be required), and the card activates') ?>
                             <strong><?= cards_label('after a 30-day pending period') ?></strong> <?= cards_label('following verified payment.') ?>
                         </p>
-                        <p style="margin:0;">
-                            <?= cards_label('Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.') ?>
+                        <p id="termsValidityNote" style="margin:0;">
+                            <?= cards_label($isDiagnosticSelected ? 'Card registration is free (₹0) and provides 20% discount on home diagnosis for 6 months (180 days) from activation with no wallet balance or recharge.' : 'Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.') ?>
                         </p>
                     </div>
 
@@ -574,6 +574,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var validityRule = document.getElementById('feeValidityRule');
     var feeTotalLabel = document.getElementById('feeTotalLabel');
     var feeTotal = document.getElementById('feeTotal');
+    var termsValidityNote = document.getElementById('termsValidityNote');
     var submitBtn = document.getElementById('registerSubmitBtn');
     var radios = document.querySelectorAll('input[name="plan_key"]');
 
@@ -606,7 +607,10 @@ document.addEventListener('DOMContentLoaded', function () {
             waitRule.textContent = isDiag ? <?= json_encode(cards_text('30 Days'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('30 days after payment'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (validityRule) {
-            validityRule.textContent = isDiag ? <?= json_encode(cards_text('6 Months'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('365 Days (Unlimited Usage)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+            validityRule.textContent = isDiag ? <?= json_encode(cards_text('6 Months (180 Days)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('365 Days (Unlimited Usage)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (termsValidityNote) {
+            termsValidityNote.textContent = isDiag ? <?= json_encode(cards_text('Card registration is free (₹0) and provides 20% discount on home diagnosis for 6 months (180 days) from activation with no wallet balance or recharge.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (feeTotalLabel) {
             feeTotalLabel.textContent = isDiag ? <?= json_encode(cards_text('Card Registration Fee (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Final Payable Amount'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
