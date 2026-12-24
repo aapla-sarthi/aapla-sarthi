@@ -53,7 +53,7 @@ $c = $cards[0];
 
 $diagnostic = $c['card_type'] === 'diagnostic';
 $gold = $c['card_type'] === 'gold';
-$plan = $diagnostic ? ['key' => 'diagnostic', 'name' => '10% Home Diagnosis'] : cards_resolve_card_plan_details($c, $db);
+$plan = $diagnostic ? ['key' => 'diagnostic', 'name' => '20% Home Diagnosis'] : cards_resolve_card_plan_details($c, $db);
 
 // Gold colours are presentation choices only. The plan and dates always come from the card.
 $goldStyles = ['navy' => 'Navy', 'emerald' => 'Emerald', 'plum' => 'Plum'];
@@ -92,7 +92,7 @@ if (!empty($c['registration_reference'])) {
     $details['Reg. Ref'] = (string) $c['registration_reference'];
 }
 $coverage = match ($plan['key']) {
-    'diagnostic' => 'फक्त घरपोच निदान चाचण्यांवर १०% सवलत.',
+    'diagnostic' => 'फक्त घरपोच निदान चाचण्यांवर २०% सवलत.',
     'basic_health' => 'सहभागी निदान केंद्रांमध्ये सवलत.',
     'standard_health' => 'निदान केंद्रे व औषध दुकानांमध्ये सवलत.',
     'silver_health' => 'निदान केंद्रे, औषध दुकाने व रुग्णालयांमध्ये सवलत.',
