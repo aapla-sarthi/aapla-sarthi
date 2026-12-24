@@ -141,10 +141,17 @@ if (!function_exists('cards_get_plans')) {
                     if ($dbPlans !== []) {
                         $mapped = [];
                         foreach ($dbPlans as $dp) {
+                            if (array_key_exists('active', $dp) && !$dp['active']) {
+                                continue;
+                            }
                             $k = (string) ($dp['plan_key'] ?? '');
                             if ($k === '') {
                                 continue;
                             }
+                            $validityMonths = max(1, (int) ($dp['validity_months'] ?? 12));
+                            $validityDays   = $validityMonths % 12 === 0
+                                ? (int) (($validityMonths / 12) * 365)
+                                : max(30, $validityMonths * 30);
                             $cats = !empty($dp['category_names'])
                                 ? array_values((array) $dp['category_names'])
                                 : (!empty($dp['benefits']) ? array_values((array) $dp['benefits']) : ['Authorised Partner Outlets']);
@@ -156,7 +163,7 @@ if (!function_exists('cards_get_plans')) {
                                 'renewal_price' => round((float) $dp['renewal_price'], 2),
                                 'card_type'     => (string) ($dp['card_type'] ?? 'health'),
                                 'series'        => (string) ($dp['card_prefix'] ?? 'H') . '-Series',
-                                'validity_days' => max(30, (int) ($dp['validity_months'] ?? 12) * 30),
+                                'validity_days' => $validityDays,
                                 'badge'         => (string) ($dp['savings'] !== '' ? $dp['savings'] : 'Active Plan'),
                                 'description'   => (string) ($dp['description'] ?? ''),
                                 'categories'    => $cats,
