@@ -95,6 +95,7 @@ $fieldAria = static function (string $field, ?string $hintId = null) use ($error
   <section class="asp-hero">
     <h1>Apply as an Authorised Service Provider (ASP)</h1>
     <p>Submit your business details to join Aapla Sarthi as an Authorised Service Provider. Every application is reviewed by our admin team before appearing in the public directory.</p>
+    <p><a class="asp-btn asp-btn-light" href="discount-entry.php">Already registered? Record Member Discount</a></p>
   </section>
 
   <?php if ($submitted): ?>

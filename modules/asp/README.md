@@ -26,6 +26,8 @@ Plain PHP 8.2+ and PDO module under `modules/asp/`. ASP uses Team G's shared dat
    - Application Form: `modules/asp/apply.php`
    - Admin Review: `modules/asp/admin/login.php`
 
+An existing ASP can open `modules/asp/discount-entry.php` to sign in and reach the shared discount portal. The dashboard also links to this shortcut. The portal currently records the member lookup, bill and discount amounts, and optional invoice number. Recording service details through Team D's newer entry flow requires the approved eligibility and storage integration described in `modules/discounts/INTEGRATION.md`.
+
 ## Shared-schema behavior and limits
 
 ASP reads active categories from Team G's parent-linked `business_categories` table. Public search reads provider rows from Team G's `public_partners` view, which limits results to approved, active, published providers whose tie-up dates are current. The public directory filters by business type, category, and pincode, and orders results by recent approval activity.
