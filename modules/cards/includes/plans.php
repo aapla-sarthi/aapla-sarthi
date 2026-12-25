@@ -112,8 +112,8 @@ if (!function_exists('cards_default_plans')) {
             ],
             'resort_gold' => [
                 'key'           => 'resort_gold',
-                'name'          => 'Resort Gold Card',
-                'full_name'     => 'Resort Gold Card',
+                'name'          => 'Aapla Suvidha Gold Card (Resort Service)',
+                'full_name'     => 'Aapla Suvidha Gold Card (Resort Service)',
                 'price'         => 100.00,
                 'card_type'     => 'gold',
                 'series'        => 'G-Series',
@@ -128,8 +128,8 @@ if (!function_exists('cards_default_plans')) {
             ],
             'beauty_gold' => [
                 'key'           => 'beauty_gold',
-                'name'          => 'Beauty Gold Card',
-                'full_name'     => 'Beauty Gold Card',
+                'name'          => 'Aapla Suvidha Gold Card (Beauty Parlour)',
+                'full_name'     => 'Aapla Suvidha Gold Card (Beauty Parlour)',
                 'price'         => 100.00,
                 'card_type'     => 'gold',
                 'series'        => 'G-Series',
