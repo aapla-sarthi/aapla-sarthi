@@ -25,7 +25,7 @@ if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'me
 
 $cards = cards_query($db, "SELECT c.id, c.verification_token, c.card_type, c.card_number, c.registration_date,
     c.payment_date, c.activation_date, c.expiry_date, r.amount{$extraCols},
-    m.member_code, m.full_name, m.photograph_path
+    m.member_code, m.full_name, m.photograph_path, m.district, m.pincode, m.alternate_mobile
     FROM member_cards c
     JOIN members m ON m.id=c.member_id
     JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id AND r.card_type=c.card_type
@@ -54,19 +54,24 @@ $c = $cards[0];
 $diagnostic = $c['card_type'] === 'diagnostic';
 $gold = $c['card_type'] === 'gold';
 $plan = $diagnostic ? ['key' => 'diagnostic', 'name' => '20% Home Diagnosis'] : cards_resolve_card_plan_details($c, $db);
+$isResortGold = $plan['key'] === 'resort_gold';
+$isBeautyGold = $plan['key'] === 'beauty_gold';
+$isSpecializedGold = $isResortGold || $isBeautyGold;
 
 // Gold colours are presentation choices only. The plan and dates always come from the card.
 $goldStyles = ['navy' => 'Navy', 'emerald' => 'Emerald', 'plum' => 'Plum'];
 $style = (string) filter_input(INPUT_GET, 'style');
 $style = isset($goldStyles[$style]) ? $style : 'navy';
-$theme = $gold ? 'theme-gold-' . (array_search($style, array_keys($goldStyles), true) + 1)
+$theme = $isResortGold ? 'theme-gold-2'
+    : ($isBeautyGold ? 'theme-gold-3'
+    : ($gold ? 'theme-gold-' . (array_search($style, array_keys($goldStyles), true) + 1)
     : match ($plan['key']) {
         'diagnostic' => 'theme-health-1',
         'standard_health' => 'theme-health-3',
         'silver_health' => 'theme-health-4',
         'premium_health' => 'theme-health-5',
         default => 'theme-health-2',
-    };
+    }));
 $from = paid_date($c['valid_from'] ?? $c['activation_date']);
 $until = paid_date($c['expiry_date']);
 $period = $from . ' – ' . $until;
@@ -159,6 +164,11 @@ if ($download) {
             main { padding:0 }
             .id-card { break-inside:avoid }
         }
+        <?php if ($isSpecializedGold): ?>
+        .sg-back-terms { margin: 4px 0 6px 14px; font-size: 7.4px; line-height: 1.28; display: grid; gap: 2px; }
+        .sg-back-heading { font-size: 9px; font-weight: 800; margin-bottom: 2px; }
+        .sg-back-contact { font-size: 7.2px; line-height: 1.3; border-top: 1px solid rgba(16, 36, 74, 0.15); padding-top: 4px; }
+        <?php endif; ?>
         <?php if ($download): ?>
         @page { size:85.6mm 54mm; margin:0 }
         .cards-pair { display:block }
@@ -171,6 +181,87 @@ if ($download) {
 <main>
     <div class="cards-pair">
     <?php foreach ([false, true] as $back): ?>
+        <?php if ($isSpecializedGold): ?>
+            <?php
+            $displayId = str_replace(['G-RSRT-', 'G-BTYG-'], ['AS-RSRT-', 'AS-BTYG-'], (string) $c['card_number']);
+            $specCategory = $isResortGold ? 'Resort Service' : 'Beauty Parlour';
+            $specArea = trim(implode(', ', array_filter([(string) ($c['district'] ?? ''), (string) ($c['pincode'] ?? '')])));
+            $specAlter = trim((string) ($c['alternate_mobile'] ?? '')) ?: '—';
+            $specFields = [
+                'I.D. No.' => $displayId,
+                'Name' => $c['full_name'],
+                'Category' => $specCategory,
+                'Reg. Date' => paid_date($c['registration_date']),
+                'Area' => $specArea !== '' ? $specArea : 'Maharashtra',
+                'Validity' => $period . ' (12 Months)',
+                'Alter No.' => $specAlter,
+            ];
+            ?>
+            <article class="id-card <?= e($theme) ?>" lang="<?= $back ? 'mr' : 'en' ?>">
+                <header class="card-top">
+                    <div class="brand-left" lang="mr">
+                        <img src="<?= e($logo) ?>" alt="" class="card-logo">
+                        <div class="brand-titles">आपला सारथी<span>प्रत्येक पाऊल तुमच्या सोबत</span></div>
+                    </div>
+                    <div class="header-banner">
+                        <div class="banner-title-wrap">
+                            <div class="banner-title"><?= $back ? 'आपला सुविधा गोल्ड कार्ड' : 'AAPLA SUVIDHA GOLD CARD' ?></div>
+                            <div class="banner-sub"><?= $back ? 'उज्ज्वल उद्यासाठी आरोग्य सहाय्य' : 'Health Support For A Better Tomorrow' ?></div>
+                        </div>
+                        <div class="header-seal">
+                            <span><?= $back ? 'सेहत' : 'Sehat' ?></span>
+                            <strong><?= $back ? 'सुविधा / समाज' : 'Suvidha / Samaj' ?></strong>
+                        </div>
+                    </div>
+                </header>
+                <?php if (!$back): ?>
+                    <div class="tagline-strip">One Card, Multiple Benefits — Har Kadam Aapke Saath</div>
+                    <div class="card-body-front">
+                        <div class="photo-box">
+                            <?php if ($hasPhoto): ?>
+                                <img src="<?= e($portrait) ?>" alt="Member photo">
+                            <?php else: ?>
+                                PHOTO
+                            <?php endif; ?>
+                        </div>
+                        <div class="details-table">
+                            <?php foreach ($specFields as $sLbl => $sVal): ?>
+                                <span class="d-label"><?= e($sLbl) ?></span><span class="d-colon">:</span>
+                                <span class="d-val <?= $sLbl === 'Validity' ? 'highlight' : '' ?>"><?= e((string) $sVal) ?></span>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php if ($qr): ?>
+                            <img class="card-qr" src="<?= e($qr) ?>" alt="Scan to verify online">
+                        <?php endif; ?>
+                    </div>
+                    <footer class="card-footer-front">
+                        <span>www.aaplasarthi.in</span>
+                        <span><?= $isResortGold ? 'Concierge &middot; Safety &middot; Family' : 'Beauty &middot; Safety &middot; Glow' ?></span>
+                    </footer>
+                <?php else: ?>
+                    <div class="card-body-back">
+                        <div class="sg-back-heading">अटी व शर्ती</div>
+                        <ol class="sg-back-terms">
+                            <li>हे कार्ड केवळ नोंदणीकृत सदस्यासाठी वैध असून हस्तांतरणीय नाही. लाभ घेताना कार्डसोबत आधार कार्ड दाखवणे अनिवार्य आहे.</li>
+                            <li>ज्या रुग्णालय, निदान केंद्र, औषधालय, डॉक्टर क्लिनिक किंवा इतर सहभागी आस्थापनांवर Aapla Sarthi चे अधिकृत सवलत स्टिकर लावलेले असेल, तेथे संबंधित आस्थापनेच्या अटी, शर्ती, दर व उपलब्धतेनुसार लाभ मिळतील.</li>
+                            <li>कार्ड प्राप्त झाल्याच्या तारखेपासून ३० दिवसांनंतर कार्डच्या सुविधा सुरू होतील. भविष्यात जोडल्या जाणाऱ्या नवीन सहभागी आस्थापनांमधील लाभही त्यांच्या अटी व शर्तीनुसार लागू राहतील.</li>
+                            <li>आपला सुविधा हेल्थ कार्ड आणि आपला सुविधा गोल्ड कार्ड हे विमा पॉलिसी नाहीत. याद्वारे मोफत उपचार, मोफत सेवा किंवा निश्चित सवलतीची हमी दिली जात नाही.</li>
+                            <li>सर्व सुविधा व सवलती संबंधित सेवा-प्रदात्याच्या धोरणे, अटी, दर व उपलब्धतेनुसार दिल्या जातील. सहभागी आस्थापना, सुविधा व सवलतींचे प्रमाण बदलण्याचा अधिकार संबंधित आस्थापनेस राहील.</li>
+                            <li>कार्ड वापरताना aaplasarthi.in वर नमूद केलेल्या अद्ययावत अटी व शर्ती लागू राहतील.</li>
+                        </ol>
+                        <div class="sg-back-contact">
+                            <div>कार्यालयः दुकान क्र. २, छत्रपती शिवाजी मंडई, वडाळा पुलाखाली, वडाळा पूर्व, मुंबई - ४०००३७.</div>
+                            <div>मदतः support.aaplasarthi@gmail.com | इतर पत्रव्यवहारः aaplasarthi@gmail.com | मदत क्रमांकः 86899 57655</div>
+                        </div>
+                    </div>
+                    <footer class="card-footer-back">
+                        <span>Note: Aapla Sarthi is an independent non-government initiative.</span>
+                        <span>www.aaplasarthi.in</span>
+                    </footer>
+                <?php endif; ?>
+            </article>
+            <?php continue; ?>
+        <?php endif; ?>
         <article class="id-card <?= e($theme) ?>" lang="<?= $back ? 'mr' : 'en' ?>">
             <header class="card-top">
                 <div class="brand-left" lang="mr">
@@ -253,7 +344,7 @@ if ($download) {
     </div>
     <?php if (!$download): ?>
     <?php if (!$qr): ?><p style="text-align:center">QR unavailable. Verify online by card number.</p><?php endif; ?>
-    <?php if ($gold): ?>
+    <?php if ($gold && !$isSpecializedGold): ?>
         <nav aria-label="Gold card colour">
             Card colour
             <?php foreach ($goldStyles as $key => $label): ?>

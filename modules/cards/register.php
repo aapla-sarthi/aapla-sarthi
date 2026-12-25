@@ -244,7 +244,12 @@ require_once __DIR__ . '/../../includes/header.php';
                             $isGoldPlan = ($plan['card_type'] ?? 'health') === 'gold';
                             $pPrice     = number_format((float) $plan['price'], 0);
                             $pCats      = implode(', ', array_map('cards_text', $plan['categories']));
-                            $pSeries    = cards_text((string) $plan['series']) . cards_text($isGoldPlan ? ' (Healthcare + General)' : ' (Healthcare)');
+                            $pSeriesSuffix = match ($pKey) {
+                                'resort_gold' => ' (Resort Service)',
+                                'beauty_gold' => ' (Beauty Parlour)',
+                                default       => ($isGoldPlan ? ' (Healthcare + General)' : ' (Healthcare)'),
+                            };
+                            $pSeries    = cards_text((string) $plan['series']) . cards_text($pSeriesSuffix);
                             ?>
                             <label class="as-tier-option <?php echo $isGoldPlan ? 'is-gold' : ''; ?> <?php echo $isSelected ? 'is-selected' : ''; ?>"
                                    data-tier="<?php echo e($pKey); ?>"
