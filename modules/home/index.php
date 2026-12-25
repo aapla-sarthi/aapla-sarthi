@@ -159,6 +159,10 @@ $goldExtra = [
                         <li><span aria-hidden="true"><?php echo $icon; ?></span><?php echo as_e(t($key)); ?></li>
                     <?php endforeach; ?>
                 </ul>
+                <ul class="cat-list">
+                    <li><span aria-hidden="true">🌴</span><a href="<?php echo as_e($basePath); ?>modules/cards/register.php?plan=resort_gold">Aapla Suvidha Gold Card (Resort Service)</a></li>
+                    <li><span aria-hidden="true">💄</span><a href="<?php echo as_e($basePath); ?>modules/cards/register.php?plan=beauty_gold">Aapla Suvidha Gold Card (Beauty Parlour)</a></li>
+                </ul>
                 <a href="<?php echo as_e($asLinks['gold_card']); ?>" class="btn btn-accent btn-block"><?php echo as_e(t('register_now')); ?></a>
             </article>
         </div>
