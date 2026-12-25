@@ -183,18 +183,30 @@ function discount_request_details(array $request): array
         throw new InvalidArgumentException('Request exceeds transport limits.');
     }
     $details = [];
-    foreach (['member_code', 'card_number', 'asp_code', 'invoice_number', 'service_delivered'] as $key) {
+    foreach (['member_code', 'card_number', 'asp_code', 'invoice_number', 'service_delivered', 'service_category', 'service_date', 'service_description'] as $key) {
         $value = $request[$key] ?? null;
         if ($value !== null && !is_string($value)) {
             throw new InvalidArgumentException('Expected text.');
         }
         $details[$key] = $value === null || trim($value) === '' ? null : trim($value);
     }
-    foreach (['card_number', 'service_delivered'] as $field) {
+    foreach (['card_number', 'service_delivered', 'service_category', 'service_description'] as $field) {
         $value = $request[$field] ?? null;
         if ($value !== null && (preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $value)
             || ($details[$field] !== null && preg_match('/[^\p{Z}\p{C}\s]/u', $value) !== 1))) {
             throw new InvalidArgumentException('Invalid entry context.');
+        }
+    }
+    if ($details['service_category'] !== null && mb_strlen($details['service_category']) > 120) {
+        throw new InvalidArgumentException('Invalid service category.');
+    }
+    if ($details['service_description'] !== null && mb_strlen($details['service_description']) > 500) {
+        throw new InvalidArgumentException('Invalid service description.');
+    }
+    if ($details['service_date'] !== null) {
+        if (preg_match('/\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z/', $details['service_date'], $dm) !== 1
+            || !checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])) {
+            throw new InvalidArgumentException('Invalid service date.');
         }
     }
     if ($details['invoice_number'] !== null
@@ -488,6 +500,15 @@ final readonly class DiscountWorkflow
                 throw new SubmissionRejected('UNAVAILABLE');
             }
             $context[$field] = $value;
+        }
+        foreach (['service_category', 'service_date', 'service_description'] as $optField) {
+            if (($details[$optField] ?? null) !== null) {
+                $value = $validated[$optField] ?? null;
+                if ($value !== $details[$optField]) {
+                    throw new SubmissionRejected('UNAVAILABLE');
+                }
+                $context[$optField] = $value;
+            }
         }
         $metadata = ['card_id', 'card_type', 'package_id', 'category_id', 'offer_id'];
         if (array_intersect($metadata, array_keys($validated))) {

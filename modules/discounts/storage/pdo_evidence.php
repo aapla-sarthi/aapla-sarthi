@@ -14,6 +14,18 @@ require_once __DIR__ . '/reminders.php';
 final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurchaseEvidenceInitializer, DiscountSubmissionEvents
 {
     public function __construct(private readonly DiscountSubmissionNoticeScope $noticeScope = DiscountSubmissionNoticeScope::Submission) {}
+    /** @var array<string, array{receipt_filename:string,receipt_storage_reference:string,receipt_mime_type:string,receipt_file_size_bytes:int}> */
+    private array $receiptUploads = [];
+
+    public function attachReceiptUpload(string $formToken, array $metadata): void
+    {
+        $this->receiptUploads[$formToken] = [
+            'receipt_filename' => (string) ($metadata['receipt_filename'] ?? ''),
+            'receipt_storage_reference' => (string) ($metadata['receipt_storage_reference'] ?? ''),
+            'receipt_mime_type' => (string) ($metadata['receipt_mime_type'] ?? ''),
+            'receipt_file_size_bytes' => (int) ($metadata['receipt_file_size_bytes'] ?? 0),
+        ];
+    }
 
     public function initialisePurchase(PDO $pdo, string $purchaseId): void
     {
@@ -41,8 +53,8 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
             ORDER BY id DESC LIMIT 1
             SQL, ['id'=>discount_id($purchaseId)])->fetchColumn();
         return match ($state) {
-            'clear' => false,
-            'held' => true,
+            'pending', 'neither_submitted', 'missing_member', 'missing_asp', 'matched' => false,
+            'mismatch' => true,
             false => throw new DiscountReconciliationUnrecorded('No reconciliation decision is recorded.'),
             default => throw new RuntimeException('Authoritative reconciliation state is unavailable.'),
         };
@@ -112,6 +124,41 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
                 SQL, ['card'=>$cardId, 'purchase'=>discount_id($row['purchase_id'])]);
             if ($binding->rowCount() !== 1) {
                 throw new RuntimeException('The validated card could not be bound to the purchase.');
+            }
+        }
+        $upload = $this->receiptUploads[$formToken] ?? null;
+
+        if (is_array($upload)) {
+            if (
+                $upload['receipt_filename'] === ''
+                || $upload['receipt_storage_reference'] === ''
+                || $upload['receipt_mime_type'] === ''
+                || $upload['receipt_file_size_bytes'] <= 0
+            ) {
+                throw new RuntimeException('Uploaded receipt metadata is incomplete.');
+            }
+
+            $receiptUpdate = discount_storage_query($pdo, <<<'SQL'
+                UPDATE discount_submission_evidence
+                SET receipt_filename = :filename,
+                    receipt_storage_reference = :storage_reference,
+                    receipt_mime_type = :mime_type,
+                    receipt_file_size_bytes = :file_size,
+                    receipt_status = 'received'
+                WHERE transaction_id = :submission
+                  AND purchase_id = :purchase
+                  AND evidence_status = 'submitted'
+                SQL, [
+                    'filename' => $upload['receipt_filename'],
+                    'storage_reference' => $upload['receipt_storage_reference'],
+                    'mime_type' => $upload['receipt_mime_type'],
+                    'file_size' => $upload['receipt_file_size_bytes'],
+                    'submission' => discount_id($submissionId),
+                    'purchase' => discount_id($row['purchase_id']),
+                ]);
+
+            if ($receiptUpdate->rowCount() !== 1) {
+                throw new RuntimeException('Uploaded receipt could not be linked to submission evidence.');
             }
         }
         discount_storage_query($pdo, <<<'SQL'
@@ -201,6 +248,26 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
         if ($row->rowCount() !== 1) {
             throw new RuntimeException('Committed notification event could not be prepared.');
         }
+
+        discount_storage_query($pdo, <<<'SQL'
+            INSERT IGNORE INTO discount_request_events (
+                request_key, purchase_id, transaction_id, request_source,
+                request_status, result_reference, processing_result, processed_at
+            ) VALUES (
+                :req_key, :purchase_id, :transaction_id, 'web',
+                'processed', :result_ref, :proc_res, NOW()
+            )
+            SQL, [
+                'req_key' => 'sub_event:' . $event->receiptReference,
+                'purchase_id' => discount_id($event->purchaseId),
+                'transaction_id' => discount_id($event->submissionId),
+                'result_ref' => $event->receiptReference,
+                'proc_res' => json_encode([
+                    'purchase_reference' => $event->purchaseReference,
+                    'submission_reference' => $event->receiptReference,
+                    'entry_mode' => $event->entryMode,
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ]);
     }
 
     private static function requireTransaction(PDO $pdo): void
@@ -211,7 +278,7 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
     }
 }
 
-/** Uses the existing shared audit table under the purchase lock, in the same commit as the review. */
+/** Uses the existing shared audit table and discount_correction_history under the purchase lock. */
 final readonly class PdoDiscountReviewEvidence implements DiscountAdminWriteEvidence
 {
     public function __construct(private PdoDiscountEvidence $evidence) {}
@@ -221,7 +288,7 @@ final readonly class PdoDiscountReviewEvidence implements DiscountAdminWriteEvid
         $version = discount_storage_query($pdo, <<<'SQL'
             SELECT COALESCE(MAX(id), 0) FROM audit_logs
             WHERE module = 'team_d_discount_review' AND record_id = :id
-            SQL, ['id'=>discount_id($purchaseId)])->fetchColumn();
+            SQL, ['id' => discount_id($purchaseId)])->fetchColumn();
         return $version === 0 || $version === '0' ? '0' : discount_id($version);
     }
 
@@ -243,31 +310,44 @@ final readonly class PdoDiscountReviewEvidence implements DiscountAdminWriteEvid
             WHERE id = :id AND purchase_id = :purchase AND entry_mode = :role AND BINARY reference_id = BINARY :receipt
                 AND status = :prior
             SQL, [
-                'bill'=>$amounts['bill_amount'], 'discount'=>$amounts['discount_amount'],
-                'status'=>$entry['status'] === 'verified' ? 'pending' : $entry['status'], 'id'=>$entry['id'],
-                'purchase'=>$intent['purchase_id'], 'role'=>$entry['entry_mode'],
-                'receipt'=>$entry['reference_id'], 'prior'=>$entry['status'],
+                'bill' => $amounts['bill_amount'],
+                'discount' => $amounts['discount_amount'],
+                'status' => $entry['status'] === 'verified' ? 'pending' : $entry['status'],
+                'id' => $entry['id'],
+                'purchase' => $intent['purchase_id'],
+                'role' => $entry['entry_mode'],
+                'receipt' => $entry['reference_id'],
+                'prior' => $entry['status'],
             ]);
         if ($updated->rowCount() !== 1) {
             throw new RuntimeException('Correction did not update the reviewed submission.');
         }
+        discount_storage_query(
+            $pdo,
+            "UPDATE discount_submission_evidence SET evidence_status = 'corrected' WHERE transaction_id = :id",
+            ['id' => discount_id($entry['id'])]
+        );
     }
 
     public function appendAudit(PDO $pdo, array $event): void
     {
-        if (!$pdo->inTransaction() || !in_array($event['action'], ['verify','reject','correct'], true)) {
+        if (!$pdo->inTransaction() || !in_array($event['action'], ['verify', 'reject', 'correct'], true)) {
             throw new RuntimeException('Audit must describe one transactional Admin decision.');
         }
         $written = discount_storage_query($pdo, <<<'SQL'
             INSERT INTO audit_logs (user_id, action, module, record_id, previous_values, new_values, request_method, created_at)
             VALUES (:actor, :action, 'team_d_discount_review', :id, :before, :after, 'POST', FROM_UNIXTIME(:at))
             SQL, [
-                'actor'=>discount_id($event['admin_account_id']), 'action'=>'discount_' . $event['action'],
-                'id'=>discount_id($event['purchase_id']), 'at'=>discount_storage_uint($event['at']),
-                'before'=>json_encode($event['before'], JSON_THROW_ON_ERROR),
-                'after'=>json_encode([
-                    'purchase'=>$event['after'], 'target_receipts'=>$event['target_receipts'],
-                    'reason'=>$event['reason'], 'original'=>$event['original'],
+                'actor' => discount_id($event['admin_account_id']),
+                'action' => 'discount_' . $event['action'],
+                'id' => discount_id($event['purchase_id']),
+                'at' => discount_storage_uint($event['at']),
+                'before' => json_encode($event['before'], JSON_THROW_ON_ERROR),
+                'after' => json_encode([
+                    'purchase' => $event['after'],
+                    'target_receipts' => $event['target_receipts'],
+                    'reason' => $event['reason'],
+                    'original' => $event['original'],
                 ], JSON_THROW_ON_ERROR),
             ]);
         if ($written->rowCount() !== 1) {

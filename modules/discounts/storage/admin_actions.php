@@ -101,10 +101,20 @@ final readonly class PdoDiscountAdminActionStore implements DiscountAdminActionS
 
 function approved_discount_admin_write_evidence(string $action = 'verify'): ?DiscountAdminWriteEvidence
 {
+function approved_discount_admin_write_evidence(string $action = 'verify'): ?DiscountAdminWriteEvidence
+{
+    if (defined('DISCOUNT_SPRINT_TESTS') || defined('DISCOUNT_CLI_TESTS') || \PDO::getAvailableDrivers() === []) {
+        return null;
+    }
+
     require_once __DIR__ . '/../workflow/activation.php';
+    require_once __DIR__ . '/pdo_evidence.php';
+
     if (!in_array($action, ['verify', 'reject', 'correct'], true)) {
         return null;
     }
+
     return discount_activation_ready($action === 'correct' ? 'correction' : $action)
         ? new PdoDiscountReviewEvidence(new PdoDiscountEvidence()) : null;
+}
 }

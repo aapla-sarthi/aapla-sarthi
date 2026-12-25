@@ -57,6 +57,11 @@
         for (const field of ['action', 'purchase_reference', 'member_code', 'asp_code', 'card_number']) {
             setError(field, '');
         }
+        for (const field of ['action', 'purchase_reference', 'member_code', 'asp_code', 'service_delivered', 'service_date', 'receipt_file']) {
+            if (form.querySelector('.disc-error[data-for="' + field + '"]')) {
+                setError(field, '');
+            }
+        }
     }
 
     async function requestGrant() {
@@ -110,6 +115,18 @@
             if (!fields.card_number.value.trim()) {
                 setError('card_number', 'Enter the H or G card used for this purchase.');
                 firstBad = fields.card_number;
+            }
+
+            if (fields.receipt_file && fields.receipt_file.files && fields.receipt_file.files.length > 0) {
+                const f = fields.receipt_file.files[0];
+                const okTypes = ['image/jpeg', 'image/png', 'application/pdf'];
+                if (f.size <= 0 || f.size > 5 * 1024 * 1024) {
+                    setError('receipt_file', 'Invoice evidence must be 5 MB or smaller.');
+                    firstBad = fields.receipt_file;
+                } else if (f.type && !okTypes.includes(f.type)) {
+                    setError('receipt_file', 'Upload a JPG, PNG, or PDF invoice file.');
+                    firstBad = fields.receipt_file;
+                }
             }
             if (action === 'join' && !fields.purchase_reference.value) {
                 setError('purchase_reference', 'Select a pending purchase.');

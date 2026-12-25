@@ -88,6 +88,11 @@ final readonly class Member2DiscountValidator implements DiscountValidator
             'card_number' => $details['card_number'],
             'service_delivered' => $details['service_delivered'],
         ];
+        foreach (['service_category', 'service_date', 'service_description'] as $optField) {
+            if (($details[$optField] ?? null) !== null) {
+                $requested[$optField] = $details[$optField];
+            }
+        }
 
         // Member 2 converts callback errors to a generic unavailable response. Remember only
         // confirmed refusals locally. Nothing here survives an atomic() retry.

@@ -58,7 +58,7 @@ asp_render_public_top('Service Provider Dashboard', 'dashboard');
       </p>
     </div>
     <div class="asp-actions">
-      <a class="asp-btn asp-btn-primary" href="../discounts/index.php">Submit / View Discounts</a>
+      <a class="asp-btn asp-btn-primary" href="../discounts/entry.php">Submit / View Discounts</a>
       <?php if ($provider): ?>
         <a class="asp-btn asp-btn-light" href="provider.php?id=<?= (int) $provider['id'] ?>">Public Listing</a>
       <?php endif; ?>
