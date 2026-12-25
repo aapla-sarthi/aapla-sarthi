@@ -148,6 +148,7 @@ if (!function_exists('as_render_tutorial_card')) {
         <article class="tut-card" id="tut-<?php echo as_e($t['key']); ?>" data-tut-cat="<?php echo as_e($t['cat']); ?>">
             <?php if ($t['yt'] !== ''): ?>
                 <button type="button" class="tut-video" data-yt="<?php echo as_e($t['yt']); ?>"
+                        data-yt-title="<?php echo as_e($t['title']); ?>"
                         aria-label="<?php echo as_e(t('help_play') . ': ' . $t['title']); ?>">
                     <img src="https://i.ytimg.com/vi/<?php echo as_e($t['yt']); ?>/hqdefault.jpg" alt="" loading="lazy">
                     <span class="tut-play" aria-hidden="true">▶</span>
@@ -174,10 +175,12 @@ if (!function_exists('as_render_tutorial_card')) {
                         <?php endif; ?>
                     </details>
                 <?php endif; ?>
-                <?php if ($link !== '' && $t['yt'] === ''): ?>
-                    <a class="btn btn-outline tut-open" href="<?php echo as_e($link); ?>" target="_blank" rel="noopener noreferrer">▶ <?php echo as_e(t('help_watch')); ?></a>
+                <?php if ($t['yt'] !== ''): ?>
+                    <button type="button" class="btn btn-outline tut-open tut-watch-btn"
+                            data-yt="<?php echo as_e($t['yt']); ?>"
+                            data-yt-title="<?php echo as_e($t['title']); ?>">▶ <?php echo as_e(t('help_watch')); ?></button>
                 <?php elseif ($link !== ''): ?>
-                    <a class="tut-yt-link" href="<?php echo as_e($link); ?>" target="_blank" rel="noopener noreferrer"><?php echo as_e(t('help_open_yt')); ?> ↗</a>
+                    <a class="btn btn-outline tut-open" href="<?php echo as_e($link); ?>" target="_blank" rel="noopener noreferrer">▶ <?php echo as_e(t('help_watch')); ?></a>
                 <?php endif; ?>
             </div>
         </article>

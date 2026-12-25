@@ -138,20 +138,68 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 })();
 
-/* Help & Tutorials (Team A, 22 Dec): play YouTube videos on the page, instant search. */
+/* Help & Tutorials (Team A, 22 Dec): play YouTube videos inside an on-page modal, instant search. */
 (function () {
+    var modal = null, modalTitle = null, modalFrame = null;
+
+    function ensureModal() {
+        if (modal) { return modal; }
+        modal = document.createElement('div');
+        modal.id = 'tutVideoModal';
+        modal.className = 'tut-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'tutVideoModalTitle');
+        modal.hidden = true;
+        modal.innerHTML = ''
+            + '<div class="tut-modal-backdrop" data-tut-close></div>'
+            + '<div class="tut-modal-dialog">'
+            +   '<div class="tut-modal-head">'
+            +     '<h3 id="tutVideoModalTitle" class="tut-modal-title"></h3>'
+            +     '<button type="button" class="tut-modal-close" data-tut-close aria-label="Close video">&times;</button>'
+            +   '</div>'
+            +   '<div class="tut-modal-body">'
+            +     '<iframe class="tut-modal-frame" src="" title="Tutorial video" '
+            +       'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
+            +   '</div>'
+            + '</div>';
+        document.body.appendChild(modal);
+        modalTitle = modal.querySelector('#tutVideoModalTitle');
+        modalFrame = modal.querySelector('.tut-modal-frame');
+        modal.addEventListener('click', function (ev) {
+            if (ev.target && ev.target.hasAttribute && ev.target.hasAttribute('data-tut-close')) {
+                closeModal();
+            }
+        });
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape' && modal && !modal.hidden) { closeModal(); }
+        });
+        return modal;
+    }
+
+    function openModal(id, title) {
+        ensureModal();
+        modalTitle.textContent = title || 'Tutorial Video';
+        modalFrame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0&modestbranding=1&autoplay=1';
+        modalFrame.title = title || 'Tutorial Video';
+        modal.hidden = false;
+        document.body.classList.add('tut-modal-open');
+    }
+
+    function closeModal() {
+        if (!modal) { return; }
+        modalFrame.src = '';
+        modal.hidden = true;
+        document.body.classList.remove('tut-modal-open');
+    }
+
     document.addEventListener('click', function (e) {
-        var btn = e.target.closest ? e.target.closest('.tut-video[data-yt]') : null;
+        var btn = e.target.closest ? e.target.closest('[data-yt]') : null;
         if (!btn) { return; }
-        var id = btn.getAttribute('data-yt');
+        var id = (btn.getAttribute('data-yt') || '').trim();
         if (!/^[A-Za-z0-9_-]{11}$/.test(id)) { return; }
-        var frame = document.createElement('iframe');
-        frame.className = 'tut-frame';
-        frame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0';
-        frame.title = btn.getAttribute('aria-label') || 'Video';
-        frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-        frame.allowFullscreen = true;
-        btn.replaceWith(frame);
+        e.preventDefault();
+        openModal(id, btn.getAttribute('data-yt-title') || btn.getAttribute('aria-label') || 'Tutorial Video');
     });
 
     var search = document.querySelector('[data-help-search]');
