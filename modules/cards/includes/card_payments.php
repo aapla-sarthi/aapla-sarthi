@@ -50,6 +50,14 @@ function cards_resolve_purchase_plan(PDO $db, array $row, bool $renew = false): 
         return $plans[$dbPlanKey] ?? throw new DomainException('Plan unavailable. Contact support.');
     }
 
+    $cardNo = strtoupper(trim((string) ($row['card_number'] ?? '')));
+    if (str_starts_with($cardNo, 'G-RSRT-') && isset($plans['resort_gold'])) {
+        return $plans['resort_gold'];
+    }
+    if (str_starts_with($cardNo, 'G-BTYG-') && isset($plans['beauty_gold'])) {
+        return $plans['beauty_gold'];
+    }
+
     // Older schemas lack plan_key. Use the original registration audit, never
     // an unrelated plan selected in a later browser session.
     if (!$renew && !empty($row['registration_id'])) {
@@ -233,8 +241,16 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
             [$role, $payment, $card['registration_id']])->fetchColumn()) {
             throw new DomainException('Existing registration commission requires reconciliation.');
         }
-        // The shared rule is a percentage (20.00 = 20%), effective on the payment date.
-        $rule = resolve_active_commission_rule($db, $role, 'member_registration', $registered);
+        $planKeyForComm = (string) ($card['plan_key'] ?? '');
+        if (in_array($planKeyForComm, ['resort_gold', 'beauty_gold'], true)) {
+            $rule = [
+                'rule_id'            => null,
+                'commission_percent' => $role === 'vendor' ? 10.00 : 20.00,
+            ];
+        } else {
+            // The shared rule is a percentage (20.00 = 20%), effective on the payment date.
+            $rule = resolve_active_commission_rule($db, $role, 'member_registration', $registered);
+        }
         $percent = number_format($rule['commission_percent'], 2, '.', '');
         $basisPoints = (int) str_replace('.', '', $percent);
         // Round once, half up to the nearest paisa. Bind a decimal string to DECIMAL(12,2).

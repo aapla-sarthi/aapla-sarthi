@@ -476,7 +476,13 @@ try {
     $cardNumber = '';
     $cardCheck  = $pdo->prepare('SELECT 1 FROM member_cards WHERE card_number = :num LIMIT 1');
     for ($i = 0; $i < 15; $i++) {
-        $candidate = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(4)));
+        if ($planKey === 'resort_gold') {
+            $candidate = 'G-RSRT-' . date('Y') . '-' . str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        } elseif ($planKey === 'beauty_gold') {
+            $candidate = 'G-BTYG-' . date('Y') . '-' . str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        } else {
+            $candidate = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(4)));
+        }
         $cardCheck->execute([':num' => $candidate]);
         if ($cardCheck->fetchColumn() === false) {
             $cardNumber = $candidate;
@@ -484,7 +490,13 @@ try {
         }
     }
     if ($cardNumber === '') {
-        $cardNumber = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(6)));
+        if ($planKey === 'resort_gold') {
+            $cardNumber = 'G-RSRT-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        } elseif ($planKey === 'beauty_gold') {
+            $cardNumber = 'G-BTYG-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        } else {
+            $cardNumber = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(6)));
+        }
     }
 
     $verificationToken = bin2hex(random_bytes(32));

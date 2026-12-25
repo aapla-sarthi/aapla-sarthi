@@ -368,6 +368,14 @@ if (!function_exists('cards_resolve_card_plan_details')) {
             return $plans[$rawPlanKey];
         }
 
+        $cardNo = strtoupper(trim((string) ($card['card_number'] ?? '')));
+        if (str_starts_with($cardNo, 'G-RSRT-') && isset($plans['resort_gold'])) {
+            return $plans['resort_gold'];
+        }
+        if (str_starts_with($cardNo, 'G-BTYG-') && isset($plans['beauty_gold'])) {
+            return $plans['beauty_gold'];
+        }
+
         $cardType = strtolower(trim((string) ($card['card_type'] ?? 'health')));
         if (isset($card['amount']) && is_numeric($card['amount'])) {
             $amtFormatted = number_format((float) $card['amount'], 2, '.', '');

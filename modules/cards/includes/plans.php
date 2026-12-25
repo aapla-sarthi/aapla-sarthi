@@ -110,6 +110,38 @@ if (!function_exists('cards_default_plans')) {
                 ],
                 'is_featured'   => true,
             ],
+            'resort_gold' => [
+                'key'           => 'resort_gold',
+                'name'          => 'Resort Gold Card',
+                'full_name'     => 'Resort Gold Card',
+                'price'         => 100.00,
+                'card_type'     => 'gold',
+                'series'        => 'G-Series',
+                'id_prefix'     => 'AS-RSRT',
+                'validity_days' => 365,
+                'badge'         => 'Resort Service',
+                'description'   => 'Special rates & discounts at partner resorts, stays, dining, and family outings for 12 months.',
+                'categories'    => [
+                    'Resort Service',
+                ],
+                'is_featured'   => false,
+            ],
+            'beauty_gold' => [
+                'key'           => 'beauty_gold',
+                'name'          => 'Beauty Gold Card',
+                'full_name'     => 'Beauty Gold Card',
+                'price'         => 100.00,
+                'card_type'     => 'gold',
+                'series'        => 'G-Series',
+                'id_prefix'     => 'AS-BTYG',
+                'validity_days' => 365,
+                'badge'         => 'Beauty Parlour',
+                'description'   => 'Exclusive member discounts at partner beauty parlours, salons, skincare & spa centres for 12 months.',
+                'categories'    => [
+                    'Beauty Parlour',
+                ],
+                'is_featured'   => false,
+            ],
         ];
     }
 }
