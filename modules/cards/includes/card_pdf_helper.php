@@ -280,16 +280,21 @@ if (!function_exists('cards_generate_awareness_pdf')) {
      */
     function cards_generate_awareness_pdf(array $record): ?string
     {
-        $relDir = 'assets/uploads/cards/awareness';
+        $relDir = 'storage/private_docs/awareness';
         $absDir = PROJECT_ROOT . '/' . $relDir;
         if (!cards_ensure_dir($absDir)) {
             return null;
         }
+        $htaccess = $absDir . '/.htaccess';
+        if (!is_file($htaccess)) {
+            @file_put_contents($htaccess, "Require all denied\nDeny from all\n");
+        }
 
         $surveyCode = (string) ($record['survey_code'] ?? ('AWR-' . ($record['id'] ?? '0')));
         $safeStem   = preg_replace('/[^A-Za-z0-9_-]/', '_', $surveyCode) ?: 'awareness_card';
-        $relPath    = $relDir . '/' . $safeStem . '.pdf';
-        $absPath    = $absDir . '/' . $safeStem . '.pdf';
+        $fileName   = $safeStem . '_' . bin2hex(random_bytes(8)) . '.pdf';
+        $relPath    = $relDir . '/' . $fileName;
+        $absPath    = $absDir . '/' . $fileName;
 
         // Landscape ID Card size (420 x 260 pt)
         $w = 420.0;
@@ -361,6 +366,14 @@ if (!function_exists('cards_resolve_card_plan_details')) {
         $rawPlanKey = strtolower(trim((string) ($card['plan_key'] ?? ($card['reg_plan_key'] ?? ($card['card_plan_key'] ?? '')))));
         if ($rawPlanKey !== '' && isset($plans[$rawPlanKey])) {
             return $plans[$rawPlanKey];
+        }
+
+        $cardNo = strtoupper(trim((string) ($card['card_number'] ?? '')));
+        if (str_starts_with($cardNo, 'G-RSRT-') && isset($plans['resort_gold'])) {
+            return $plans['resort_gold'];
+        }
+        if (str_starts_with($cardNo, 'G-BTYG-') && isset($plans['beauty_gold'])) {
+            return $plans['beauty_gold'];
         }
 
         $cardType = strtolower(trim((string) ($card['card_type'] ?? 'health')));

@@ -407,7 +407,7 @@ CREATE TABLE IF NOT EXISTS member_cards (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE member_cards
-  MODIFY COLUMN card_type ENUM('health','gold','addon_resort') NOT NULL;
+  MODIFY COLUMN card_type ENUM('health','gold','diagnostic','addon_resort') NOT NULL;
 
 SET @constraint_exists = (
   SELECT COUNT(*)
@@ -417,7 +417,7 @@ SET @constraint_exists = (
     AND CONSTRAINT_NAME = 'chk_card_prefix'
 );
 SET @sql = IF(@constraint_exists > 0,
-  'ALTER TABLE member_cards DROP CHECK chk_card_prefix',
+  'ALTER TABLE member_cards DROP  CONSTRAINT chk_card_prefix',
   'SELECT 1'
 );
 PREPARE stmt FROM @sql;

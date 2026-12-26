@@ -110,6 +110,38 @@ if (!function_exists('cards_default_plans')) {
                 ],
                 'is_featured'   => true,
             ],
+            'resort_gold' => [
+                'key'           => 'resort_gold',
+                'name'          => 'Aapla Suvidha Gold Card (Resort Service)',
+                'full_name'     => 'Aapla Suvidha Gold Card (Resort Service)',
+                'price'         => 100.00,
+                'card_type'     => 'gold',
+                'series'        => 'G-Series',
+                'id_prefix'     => 'AS-RSRT',
+                'validity_days' => 365,
+                'badge'         => 'Resort Service',
+                'description'   => 'Special rates & discounts at partner resorts, stays, dining, and family outings for 12 months.',
+                'categories'    => [
+                    'Resort Service',
+                ],
+                'is_featured'   => false,
+            ],
+            'beauty_gold' => [
+                'key'           => 'beauty_gold',
+                'name'          => 'Aapla Suvidha Gold Card (Beauty Parlour)',
+                'full_name'     => 'Aapla Suvidha Gold Card (Beauty Parlour)',
+                'price'         => 100.00,
+                'card_type'     => 'gold',
+                'series'        => 'G-Series',
+                'id_prefix'     => 'AS-BTYG',
+                'validity_days' => 365,
+                'badge'         => 'Beauty Parlour',
+                'description'   => 'Exclusive member discounts at partner beauty parlours, salons, skincare & spa centres for 12 months.',
+                'categories'    => [
+                    'Beauty Parlour',
+                ],
+                'is_featured'   => false,
+            ],
         ];
     }
 }
@@ -131,7 +163,43 @@ if (!function_exists('cards_get_plans')) {
 
         $planKeys = array_keys($plans);
 
-        // 1. Check website_settings / settings key-value tables safely.
+        // 1. Check dedicated pricing table (card_plans / plan_pricing) if present.
+        foreach (['card_plans', 'plan_pricing'] as $pricingTable) {
+            try {
+                $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
+                $tblStmt->execute([':tbl' => $pricingTable]);
+                if ($tblStmt->fetchColumn() === false) {
+                    continue;
+                }
+
+                $colsStmt = $pdo->query("SHOW COLUMNS FROM `{$pricingTable}`");
+                $cols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN, 0) : [];
+                $colSet = array_flip(array_map('strtolower', $cols));
+
+                $keyCol = isset($colSet['plan_key']) ? 'plan_key' : (isset($colSet['code']) ? 'code' : (isset($colSet['slug']) ? 'slug' : null));
+                $priceCol = isset($colSet['price']) ? 'price' : (isset($colSet['amount']) ? 'amount' : (isset($colSet['fee']) ? 'fee' : null));
+
+                if ($keyCol === null || $priceCol === null) {
+                    continue;
+                }
+
+                $whereActive = isset($colSet['is_active']) ? ' WHERE is_active = 1' : '';
+                $q = $pdo->query("SELECT `{$keyCol}` AS k, `{$priceCol}` AS p FROM `{$pricingTable}`{$whereActive}");
+                if ($q) {
+                    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                        $pk = strtolower(trim((string) ($row['k'] ?? '')));
+                        $pv = $row['p'] ?? null;
+                        if (isset($plans[$pk]) && is_numeric($pv) && (float) $pv > 0) {
+                            $plans[$pk]['price'] = round((float) $pv, 2);
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                // Safe fallback to defaults.
+            }
+        }
+
+        // 2. Check website_settings / settings key-value overrides safely (highest precedence).
         foreach (['website_settings', 'settings'] as $settingsTable) {
             try {
                 $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
@@ -193,42 +261,6 @@ if (!function_exists('cards_get_plans')) {
                 }
             } catch (Throwable $e) {
                 // Never fail registration or landing page if settings table/columns differ.
-            }
-        }
-
-        // 2. Check dedicated pricing table (card_plans / plan_pricing) if present.
-        foreach (['card_plans', 'plan_pricing'] as $pricingTable) {
-            try {
-                $tblStmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:tbl');
-                $tblStmt->execute([':tbl' => $pricingTable]);
-                if ($tblStmt->fetchColumn() === false) {
-                    continue;
-                }
-
-                $colsStmt = $pdo->query("SHOW COLUMNS FROM `{$pricingTable}`");
-                $cols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN, 0) : [];
-                $colSet = array_flip(array_map('strtolower', $cols));
-
-                $keyCol = isset($colSet['plan_key']) ? 'plan_key' : (isset($colSet['code']) ? 'code' : (isset($colSet['slug']) ? 'slug' : null));
-                $priceCol = isset($colSet['price']) ? 'price' : (isset($colSet['amount']) ? 'amount' : (isset($colSet['fee']) ? 'fee' : null));
-
-                if ($keyCol === null || $priceCol === null) {
-                    continue;
-                }
-
-                $whereActive = isset($colSet['is_active']) ? ' WHERE is_active = 1' : '';
-                $q = $pdo->query("SELECT `{$keyCol}` AS k, `{$priceCol}` AS p FROM `{$pricingTable}`{$whereActive}");
-                if ($q) {
-                    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                        $pk = strtolower(trim((string) ($row['k'] ?? '')));
-                        $pv = $row['p'] ?? null;
-                        if (isset($plans[$pk]) && is_numeric($pv) && (float) $pv > 0) {
-                            $plans[$pk]['price'] = round((float) $pv, 2);
-                        }
-                    }
-                }
-            } catch (Throwable $e) {
-                // Safe fallback to defaults.
             }
         }
 

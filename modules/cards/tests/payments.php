@@ -37,10 +37,26 @@ foreach (['DB_HOST'=>'127.0.0.1', 'DB_NAME'=>$testName, 'DB_PORT'=>getenv('TEST_
 }
 require_once __DIR__.'/../includes/bootstrap.php';
 require_once __DIR__.'/../includes/card_hooks.php';
+require_once __DIR__.'/seed_commissions.php';
 $db = cards_payment_db();
 if (cards_query($db, 'SELECT DATABASE()')->fetchColumn() !== $testName ||
     cards_query($db, 'SELECT COUNT(*) FROM users')->fetchColumn()) {
     throw new RuntimeException('Use an empty cards_test database.');
+}
+$beforeRules = (int)$db->query("SELECT COUNT(*) FROM commission_rules WHERE transaction_type='member_registration'")->fetchColumn();
+$seed = cards_seed_test_commissions($db, $testName);
+check($seed['inserted'] === 2-$beforeRules && $seed['updated'] === 0, 'initialise missing membership rules only');
+check(cards_seed_test_commissions($db, $testName) === ['inserted'=>0,'updated'=>0,'unchanged'=>2], 'repeat seed does not write');
+foreach (['vendor'=>'20.00','distributor'=>'10.00'] as $role=>$rate) {
+    check(cards_query($db,"SELECT commission_percent FROM commission_rules WHERE recipient_type=?
+        AND transaction_type='member_registration' AND is_active=1 AND effective_from='2025-01-01'
+        AND effective_to IS NULL",[$role])->fetchColumn()===$rate, "$role baseline in percentage points");
+}
+try {
+    cards_seed_test_commissions($db,'aapla_sarthi');
+    throw new LogicException('Unsafe target accepted');
+} catch (RuntimeException $e) {
+    check(!$db->inTransaction(), 'non-test target rejected before writes');
 }
 check(getCardPdfDownloadUrl(1)==='download_card.php?card_id=1' &&
     getPaymentRedirectUrl(1,2)==='payment.php?registration_id=1&card_id=2' &&
@@ -261,16 +277,24 @@ foreach ([
     12 => [15000, '30.00', '15.00'],
     13 => [20000, '40.00', '20.00'],
     14 => [29900, '59.80', '29.90'],
+    18 => [29900, '59.80', '29.90'],
+    19 => [29900, '59.80', '29.90'],
     15 => [12000, '24.00', '12.00'],
+    17 => [20000, '40.00', '20.00'],
     16 => [5000, '6.18', '0.00'],
 ] as $id => [$paise, $vendorCredit, $distributorCredit]) {
-    $type = $id === 14 ? 'gold' : 'health';
-    if ($id === 15) {
-        // Only test the legacy price when explicitly configured, never bypass price validation.
+    $colour = [14=>'navy',18=>'emerald',19=>'plum'][$id] ?? null;
+    $type = $colour !== null || $id===17 ? 'gold' : 'health';
+    // New shared seeds override website_settings via card_plans. Change only disposable fixtures.
+    if (in_array($id,[15,17],true)) {
+        $key = $id===15 ? 'basic_health' : 'gold';
+        cards_query($db, "UPDATE card_plans SET price=? WHERE plan_key=?", [intdiv($paise,100),$key]);
         cards_query($db, "INSERT INTO website_settings(setting_key,setting_value)
-            VALUES('plan_price_basic_health','120.00') ON DUPLICATE KEY UPDATE setting_value='120.00'");
+            VALUES(?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)", ['plan_price_'.$key,intdiv($paise,100)]);
     }
     if ($id === 16) {
+        cards_query($db,"UPDATE card_plans SET price=IF(plan_key='gold',299,50) WHERE plan_key IN ('gold','basic_health')");
+        cards_query($db,"UPDATE website_settings SET setting_value='299.00' WHERE setting_key='plan_price_gold'");
         cards_query($db, "UPDATE website_settings SET setting_value='50.00' WHERE setting_key='plan_price_basic_health'");
         cards_query($db, "INSERT INTO commission_rules
             (recipient_type,transaction_type,commission_percent,is_active,effective_from) VALUES
@@ -291,6 +315,10 @@ foreach ([
     $tx = 'pay_fixture'.$id;
     $capture = ['id'=>$tx,'order_id'=>$order,'amount'=>$paise,'method'=>'upi','currency'=>'INR',
         'captured'=>true,'status'=>'captured','amount_refunded'=>0];
+    if ($colour !== null) {
+        $capture['style'] = $colour;
+        check($purchase['plan_key']==='gold', "$colour uses the same Gold plan");
+    }
     rejected(fn()=>cards_settle($db,['amount'=>$paise+1]+$capture,$order,$tx), 'one paisa mismatch rejected');
     check($get('SELECT status FROM payments WHERE gateway_order_id=?',[$order])==='pending', 'invalid capture stays pending');
     cards_mark_payment_failed($db,$order,'pay_failed'.$id);
@@ -355,6 +383,7 @@ foreach ([
         $renewTx = 'pay_term'.$id.($days>0?'early':'late');
         $remote = ['id'=>$renewTx,'order_id'=>$renewOrder]+$capture;
         cards_settle($db,$remote,$renewOrder,$renewTx);
+        check(cards_settle($db,$remote,$renewOrder,$renewTx)['status']==='already_processed', 'renewal replay ignored');
         check($renewal['paise']===$paise && $get("SELECT status='active'
             AND expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR-INTERVAL 1 DAY
             FROM member_cards WHERE id=?",[max(0,$days+1),$id])
@@ -382,3 +411,61 @@ cards_record_refund($db,'pay_fixture11','rfnd_failed',1500,'failed');
 check($refundState('pay_fixture11')===['successful','0.00'],'failed refund has no financial effect');
 cards_record_refund($db,'pay_fixture11','rfnd_full',10000);
 check($refundState('pay_fixture11')===['refunded','100.00'],'single full refund');
+
+rejected(fn()=>cards_seed_test_commissions($db,$testName),'seed refuses overlapping Admin rates');
+check($get("SELECT COUNT(*) FROM commission_rules WHERE transaction_type='member_registration'")===5,
+    'seed conflict preserves Admin history');
+check($get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+    WHERE p.gateway_transaction_id='pay_fixture10' AND l.vendor_id=1 AND l.commission_percent=20
+    AND l.commission_amount=10")===1, 'Admin change and refund preserve original award');
+check($get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+    WHERE p.gateway='Razorpay-renewal' OR p.verification_status<>'verified'
+    OR p.status IN ('pending','failed','cancelled')")===0,'no renewal or unsettled credits');
+$db->beginTransaction();
+try {
+    cards_query($db,"UPDATE commission_rules SET is_active=0 WHERE transaction_type='member_registration'");
+    foreach (['vendor'=>20.0,'distributor'=>10.0] as $role=>$percent) {
+        $fallback = resolve_active_commission_rule($db,$role,'member_registration');
+        check($fallback['rule_id']===null && $fallback['commission_percent']===$percent,"$role missing effective rule fallback");
+    }
+    try {
+        cards_query($db,"INSERT INTO commission_rules(recipient_type,transaction_type,commission_percent,effective_from)
+            VALUES('vendor','member_registration',101,'2020-01-01')");
+        throw new LogicException('Invalid rate accepted');
+    } catch (PDOException $e) {
+        check(in_array($e->errorInfo[1],[3819,4025],true),'schema rejects percentages above 100');
+    }
+    cards_query($db,"UPDATE vendors SET distributor_id=2,activation_status='blocked' WHERE id=1");
+    check($get("SELECT distributor_id FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+        WHERE p.gateway_transaction_id='pay_fixture10' AND l.recipient_type='distributor'")===1,
+        'vendor changes after settlement do not redirect history');
+} finally {
+    $db->rollBack();
+}
+
+cards_query($db,"INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id)
+    VALUES(21,14,'vendor','health',50,1)");
+cards_query($db,"INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+    VALUES(21,21,14,'health','H-21','token21',NOW())");
+[, $order] = cards_order($db,21,14,false,21,$create);
+cards_query($db,"INSERT INTO commission_ledger(recipient_type,vendor_id,source_type,source_registration_id,
+    commission_percent,commissionable_amount,commission_amount,pending_amount)
+    VALUES('vendor',1,'member_registration',21,20,50,10,10)");
+$remote = ['id'=>'pay_conflict','order_id'=>$order,'amount'=>5000]+$data;
+rejected(fn()=>cards_settle($db,$remote,$order,'pay_conflict'),'existing registration award requires reconciliation');
+check($get("SELECT status FROM payments WHERE registration_id=21")==='pending'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_registration_id=21")===1,
+    'external credit preserved and settlement rolled back');
+
+$db->beginTransaction();
+try {
+    cards_query($db,"INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id)
+        VALUES(22,4,'health_awareness','gold',0,1)");
+    cards_query($db,"INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+        VALUES(22,22,4,'gold','G-22','token22',NOW())");
+    rejected(fn()=>cards_purchase($db,22,4,false,22),'free awareness with a vendor excluded');
+    cards_query($db,"UPDATE member_registrations SET registration_type='vendor' WHERE id=22");
+    rejected(fn()=>cards_purchase($db,22,4,false,22),'zero-fee referral cannot enter settlement');
+} finally {
+    $db->rollBack();
+}

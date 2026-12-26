@@ -222,8 +222,12 @@ function dist_find_active_distributor_by_user_id(PDO $pdo, int $userId, SchemaAd
         return null;
     }
 
-    // Verify user account itself is active.
-    if ($schema->hasTable('users')) {
+    // Verify user account and active RBAC distributor role.
+    if ($schema->userSchemaMode() === 'rbac_tables') {
+        if (!dist_user_has_active_role($pdo, $schema, $userId, 'distributor')) {
+            return null;
+        }
+    } elseif ($schema->hasTable('users')) {
         $uStmt = $pdo->prepare('SELECT status FROM users WHERE id = ? LIMIT 1');
         $uStmt->execute([$userId]);
         $uRow = $uStmt->fetch();
@@ -565,6 +569,9 @@ function dist_admin_transition(PDO $pdo, int $distId, string $action, int $admin
                     : 'inactive';
             }
             $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$uStatus, (int) $raw['user_id']]);
+            if (in_array($target, ['suspended', 'rejected'], true)) {
+                dist_revoke_user_login_instances($pdo, $schema, (int) $raw['user_id']);
+            }
         }
 
         dist_audit($pdo, "{$action}_distributor", 'distributors', $distId, "Status {$rec['status']} -> {$target}. {$note}", $adminUserId);
@@ -727,11 +734,12 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
                 return ['success' => false, 'error' => 'This link is not valid for this account role.'];
             }
         } elseif ($userMode === 'rbac_tables') {
+            $roleActiveFilter = $schema->hasColumn('roles', 'is_active') ? ' AND r.is_active = 1' : '';
             $rChk = $pdo->prepare(
                 "SELECT 1
                  FROM user_roles ur
-                 INNER JOIN roles r ON r.id = ur.role_id
-                 WHERE ur.user_id = ? AND r.name = 'distributor'
+                 INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'distributor'{$roleActiveFilter}
+                 WHERE ur.user_id = ?
                  LIMIT 1"
             );
             $rChk->execute([(int) $tok['user_id']]);
@@ -787,6 +795,8 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
                 ->execute([(int) $tok['id']]);
         }
 
+        dist_revoke_user_login_instances($pdo, $schema, (int) $tok['user_id']);
+
         dist_audit($pdo, 'distributor_password_set', 'users', (int) $tok['user_id'], 'Password set via single-use token', (int) $tok['user_id']);
         if ($ownTx) {
             $pdo->commit();
@@ -815,6 +825,36 @@ function dist_consume_token_and_set_password(PDO $pdo, string $rawToken, string 
 }
 
 /**
+ * Revoke active central login_instances for a user, optionally keeping one instance alive.
+ */
+function dist_revoke_user_login_instances(
+    PDO $pdo,
+    SchemaAdapter $schema,
+    int $userId,
+    ?string $preserveLoginInstanceId = null
+): void {
+    if ($userId <= 0 || !$schema->hasTable('login_instances')) {
+        return;
+    }
+
+    $preserve = trim((string) $preserveLoginInstanceId);
+    if ($preserve !== '') {
+        $pdo->prepare(
+            'UPDATE login_instances
+             SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+             WHERE user_id = ? AND login_instance_id <> ? AND revoked_at IS NULL'
+        )->execute([$userId, $preserve]);
+        return;
+    }
+
+    $pdo->prepare(
+        'UPDATE login_instances
+         SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+         WHERE user_id = ? AND revoked_at IS NULL'
+    )->execute([$userId]);
+}
+
+/**
  * Change password for an authenticated active distributor (§18).
  */
 function dist_change_password(
@@ -822,7 +862,8 @@ function dist_change_password(
     int $userId,
     string $currentPassword,
     string $newPassword,
-    SchemaAdapter $schema
+    SchemaAdapter $schema,
+    ?string $preserveLoginInstanceId = null
 ): array {
     if ($userId <= 0 || in_array($schema->userSchemaMode(), ['missing', 'no_password_hash'], true)) {
         return ['success' => false, 'error' => 'Password authentication schema is not available.'];
@@ -864,7 +905,12 @@ function dist_change_password(
             $pdo->prepare('UPDATE distributor_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
                 ->execute([$userId]);
         }
+        if ($schema->hasTable('password_resets')) {
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([$userId]);
+        }
 
+        dist_revoke_user_login_instances($pdo, $schema, $userId, $preserveLoginInstanceId);
         dist_audit($pdo, 'distributor_password_changed', 'users', $userId, 'Password changed by authenticated distributor', $userId);
         if ($ownTx) {
             $pdo->commit();

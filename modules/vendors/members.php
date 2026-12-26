@@ -145,6 +145,8 @@ $listSql = '
         mr.registration_date,
         p.status AS payment_status,
         p.verification_status,
+        p.payment_method,
+        p.gateway AS payment_gateway,
         p.payment_date
     FROM members m
     LEFT JOIN (
@@ -648,6 +650,16 @@ require_once __DIR__ . '/../../includes/header.php';
                     'failed' => 'vp-st-cancelled',
                     default => 'vp-st-neutral',
                 };
+                $rawMethod = strtolower(trim((string) ($member['payment_method'] ?? '')));
+                $rawGateway = strtolower(trim((string) ($member['payment_gateway'] ?? '')));
+                $methodLabel = null;
+                if ($rawMethod === 'cash' || $rawGateway === 'vendor_cash' || $rawGateway === 'cash') {
+                    $methodLabel = 'Cash';
+                } elseif ($rawMethod !== '') {
+                    $methodLabel = ucfirst($rawMethod);
+                } elseif ($rawGateway !== '') {
+                    $methodLabel = str_starts_with($rawGateway, 'razorpay') ? 'Razorpay' : ucfirst($rawGateway);
+                }
                 $registrationStatus = $member['registration_status'] !== null
                     ? ucfirst((string) $member['registration_status'])
                     : 'Not recorded';
@@ -674,8 +686,11 @@ require_once __DIR__ . '/../../includes/header.php';
                 </td>
                 <td>
                   <span class="vp-st-pill <?php echo as_e($paymentPill); ?>"><?php echo as_e(ucwords(str_replace('_', ' ', $paymentStatus))); ?></span>
+                  <?php if ($methodLabel !== null): ?>
+                    <div class="vp-sub" style="font-size:12px; margin-top:4px; font-weight:700; color:#173a8a;"><?php echo as_e($methodLabel); ?></div>
+                  <?php endif; ?>
                   <?php if ($member['payment_date'] !== null): ?>
-                    <div class="vp-sub" style="font-size:12px; margin-top:4px;"><?php echo as_e(date('d M Y', strtotime((string) $member['payment_date']))); ?></div>
+                    <div class="vp-sub" style="font-size:12px; margin-top:2px;"><?php echo as_e(date('d M Y', strtotime((string) $member['payment_date']))); ?></div>
                   <?php endif; ?>
                 </td>
                 <td><span class="vp-st-pill <?php echo as_e($verificationPill); ?>"><?php echo as_e(ucfirst($verification)); ?></span></td>

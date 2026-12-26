@@ -294,7 +294,7 @@ function record_vendor_admin_audit(
     }
 }
 
-function dispatch_vendor_mailer_notification(array $vendor, string $action, ?string $tempPassword = null, string $reason = ''): array
+function dispatch_vendor_mailer_notification(PDO $pdo, array $vendor, string $action, ?string $activationUrl = null, string $reason = ''): array
 {
     $recipientEmail = trim((string) ($vendor['email'] ?? ''));
     if ($recipientEmail === '' || !filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
@@ -315,48 +315,38 @@ function dispatch_vendor_mailer_notification(array $vendor, string $action, ?str
     try {
         require_once $mailerPath;
 
+        $statusMap = [
+            'approve'  => 'approved',
+            'reject'   => 'rejected',
+            'suspend'  => 'suspended',
+            'activate' => 'activated',
+        ];
+        $mailStatus = $statusMap[$action] ?? $action;
+        $baseUrl = function_exists('app_config') ? app_config('url') : null;
+        $loginUrl = (is_string($baseUrl) && $baseUrl !== '')
+            ? rtrim($baseUrl, '/') . '/modules/vendors/login.php'
+            : 'modules/vendors/login.php';
+
         $payload = [
-            'id' => (int) ($vendor['id'] ?? 0),
-            'vendor_code' => (string) ($vendor['vendor_code'] ?? ''),
-            'business_name' => (string) ($vendor['business_name'] ?? ''),
-            'contact_person' => (string) ($vendor['contact_person'] ?? ''),
-            'contact_number' => (string) ($vendor['contact_number'] ?? ''),
-            'email' => $recipientEmail,
-            'action' => $action,
-            'reason' => $reason,
-            'temp_password' => $tempPassword,
+            'id'               => (int) ($vendor['id'] ?? 0),
+            'vendor_code'      => (string) ($vendor['vendor_code'] ?? ''),
+            'business_name'    => (string) ($vendor['business_name'] ?? ''),
+            'contact_person'   => (string) ($vendor['contact_person'] ?? ''),
+            'contact_number'   => (string) ($vendor['contact_number'] ?? ''),
+            'email'            => $recipientEmail,
+            'rejection_reason' => $reason,
         ];
 
-        if ($action === 'approve') {
-            if (function_exists('send_vendor_approval_email')) {
-                $ok = (bool) send_vendor_approval_email($payload, (string) ($tempPassword ?? ''));
-                return [
-                    'dispatched' => $ok,
-                    'status_note' => $ok ? 'Confirmation email sent to ' . $recipientEmail . '.' : 'Approval email could not be sent via SMTP.',
-                ];
-            }
-            if (function_exists('send_vendor_credentials_email')) {
-                $ok = (bool) send_vendor_credentials_email($recipientEmail, (string) $vendor['business_name'], (string) $vendor['vendor_code'], (string) ($tempPassword ?? ''));
-                return [
-                    'dispatched' => $ok,
-                    'status_note' => $ok ? 'Credentials email sent to ' . $recipientEmail . '.' : 'Credentials email could not be sent via SMTP.',
-                ];
-            }
-        }
-
-        if (function_exists('send_vendor_status_email')) {
-            $ok = (bool) send_vendor_status_email($payload, $action, $reason);
+        if (function_exists('vendor_send_status_email')) {
+            $ok = (bool) vendor_send_status_email($pdo, $payload, $mailStatus, [
+                'vendor_code'    => (string) ($vendor['vendor_code'] ?? ''),
+                'login_url'      => $loginUrl,
+                'reason'         => $reason,
+                'activation_url' => $activationUrl ?? '',
+            ]);
             return [
                 'dispatched' => $ok,
-                'status_note' => $ok ? 'Status update email sent to ' . $recipientEmail . '.' : 'Status update email could not be sent via SMTP.',
-            ];
-        }
-
-        if (function_exists('vendor_send_status_notification')) {
-            $ok = (bool) vendor_send_status_notification($payload, $action, $reason, $tempPassword);
-            return [
-                'dispatched' => $ok,
-                'status_note' => $ok ? 'Notification email sent to ' . $recipientEmail . '.' : 'Notification email could not be sent via SMTP.',
+                'status_note' => $ok ? 'Confirmation email sent to ' . $recipientEmail . '.' : 'Status email could not be sent via SMTP.',
             ];
         }
 
@@ -445,7 +435,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $issuedCredentials = null;
     $updatedVendorSnapshot = null;
-    $tempPasswordForMailer = null;
+    $activationUrlForMailer = null;
     $flashMessage = '';
 
     try {
@@ -480,8 +470,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $hasOfficialCode = preg_match('/^ASV-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/', $existingCode) === 1;
             $vendorCode = $hasOfficialCode ? $existingCode : generate_unique_vendor_code($pdo);
 
-            $tempPassword = generate_vendor_temp_password(12);
-            $passwordHash = hash_user_password($tempPassword);
+            $randomDummyHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
             $vendorRoleId = ensure_vendor_role_id($pdo);
 
             $vendorEmailRaw = trim((string) ($vendor['email'] ?? ''));
@@ -489,6 +478,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $vendorMobile = trim((string) $vendor['contact_number']);
 
             $linkedUserId = $vendor['user_id'] !== null ? (int) $vendor['user_id'] : null;
+            $needsActivationToken = false;
 
             if ($linkedUserId !== null) {
                 $userLock = $pdo->prepare('SELECT id, email, mobile, status FROM users WHERE id = :id LIMIT 1 FOR UPDATE');
@@ -497,17 +487,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$existingUser) {
                     $linkedUserId = null;
                 } else {
+                    if (in_array((string) $existingUser['status'], ['blocked', 'rejected'], true)) {
+                        throw new RuntimeException('Cannot approve: the linked user account is blocked or rejected.');
+                    }
                     assert_user_is_vendor_only($pdo, $linkedUserId);
-                    $updateUser = $pdo->prepare(
-                        'UPDATE users
-                         SET password_hash = :password_hash,
-                             status = "active"
-                         WHERE id = :id'
-                    );
-                    $updateUser->execute([
-                        ':password_hash' => $passwordHash,
-                        ':id' => $linkedUserId,
-                    ]);
+                    if (in_array((string) $existingUser['status'], ['pending', 'inactive'], true)) {
+                        $pdo->prepare('UPDATE users SET status = "pending" WHERE id = :id')
+                            ->execute([':id' => $linkedUserId]);
+                        $needsActivationToken = true;
+                    }
                 }
             }
 
@@ -538,6 +526,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($matchedUser) {
                     $matchedId = (int) $matchedUser['id'];
+                    if (in_array((string) $matchedUser['status'], ['blocked', 'rejected'], true)) {
+                        throw new RuntimeException('Cannot approve: the matching user account is blocked or rejected.');
+                    }
                     $otherVendorCheck = $pdo->prepare(
                         'SELECT id FROM vendors WHERE user_id = :uid AND id <> :vid LIMIT 1'
                     );
@@ -561,24 +552,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         );
                     }
 
-                    $pdo->prepare(
-                        'UPDATE users SET password_hash = :password_hash, status = "active" WHERE id = :id'
-                    )->execute([
-                        ':password_hash' => $passwordHash,
-                        ':id' => $matchedId,
-                    ]);
+                    if (in_array((string) $matchedUser['status'], ['pending', 'inactive'], true)) {
+                        $pdo->prepare('UPDATE users SET status = "pending" WHERE id = :id')
+                            ->execute([':id' => $matchedId]);
+                        $needsActivationToken = true;
+                    }
                     $linkedUserId = $matchedId;
                 } else {
                     $insertUser = $pdo->prepare(
                         'INSERT INTO users (email, mobile, password_hash, status)
-                         VALUES (:email, :mobile, :password_hash, "active")'
+                         VALUES (:email, :mobile, :password_hash, "pending")'
                     );
                     $insertUser->execute([
                         ':email' => $vendorEmail,
                         ':mobile' => $vendorMobile,
-                        ':password_hash' => $passwordHash,
+                        ':password_hash' => $randomDummyHash,
                     ]);
                     $linkedUserId = (int) $pdo->lastInsertId();
+                    $needsActivationToken = true;
                 }
             }
 
@@ -588,6 +579,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':user_id' => $linkedUserId,
                 ':role_id' => $vendorRoleId,
             ]);
+
+            $activationToken = null;
+            if ($needsActivationToken && function_exists('create_password_reset_token')) {
+                $activationToken = create_password_reset_token($pdo, $linkedUserId, 48 * 3600, 'activation');
+            }
 
             $pdo->prepare(
                 'UPDATE vendors
@@ -616,26 +612,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ];
 
             $summary = sprintf(
-                'Approved vendor "%s" (#%d). Assigned Vendor ID %s and provisioned active vendor credentials.',
+                'Approved vendor "%s" (#%d). Assigned Vendor ID %s%s.',
                 (string) $vendor['business_name'],
                 $vendorId,
-                $vendorCode
+                $vendorCode,
+                $activationToken !== null ? ' and issued one-time activation token' : ''
             );
 
             record_vendor_admin_audit($pdo, $adminUserId, 'approve_vendor', $vendorId, $previousValues, $newValues, $summary);
 
             $updatedVendorSnapshot = array_merge($vendor, $newValues);
-            $tempPasswordForMailer = $tempPassword;
+            $activationRel = $activationToken !== null ? ('reset_password.php?token=' . urlencode($activationToken)) : null;
+            $baseUrl = function_exists('app_config') ? app_config('url') : null;
+            $activationUrl = $activationRel !== null
+                ? ((is_string($baseUrl) && $baseUrl !== '') ? rtrim($baseUrl, '/') . '/' . $activationRel : '../../' . $activationRel)
+                : null;
+            $activationUrlForMailer = $activationUrl;
             $issuedCredentials = [
                 'business_name' => (string) $vendor['business_name'],
                 'vendor_code' => $vendorCode,
                 'login_identifier' => $vendorEmail ?? $vendorMobile,
                 'mobile' => $vendorMobile,
                 'email' => $vendorEmail ?? '',
-                'temp_password' => $tempPassword,
+                'activation_link' => $activationUrl ?? '',
             ];
             $flashMessage = sprintf(
-                'Vendor "%s" approved and activated. Vendor ID %s generated.',
+                'Vendor "%s" approved. Vendor ID %s generated.',
                 (string) $vendor['business_name'],
                 $vendorCode
             );
@@ -657,6 +659,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "rejected" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
+                revoke_all_user_login_instances((int) $vendor['user_id'], null, $pdo);
             }
 
             $newValues = [
@@ -694,6 +697,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 assert_user_is_vendor_only($pdo, (int) $vendor['user_id']);
                 $pdo->prepare('UPDATE users SET status = "blocked" WHERE id = :id')
                     ->execute([':id' => (int) $vendor['user_id']]);
+                revoke_all_user_login_instances((int) $vendor['user_id'], null, $pdo);
             }
 
             $newValues = [
@@ -752,7 +756,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->commit();
 
         if ($updatedVendorSnapshot !== null) {
-            $mailResult = dispatch_vendor_mailer_notification($updatedVendorSnapshot, $action, $tempPasswordForMailer, $reason);
+            $mailResult = dispatch_vendor_mailer_notification($pdo, $updatedVendorSnapshot, $action, $activationUrlForMailer, $reason);
             $flashMessage .= ' ' . $mailResult['status_note'];
             if ($issuedCredentials !== null) {
                 $issuedCredentials['mail_dispatched'] = $mailResult['dispatched'];
@@ -1437,10 +1441,14 @@ if ($hasCentralHeader) {
                 </div>
               </div>
               <div>
-                <div class="av-muted">Temporary Password</div>
+                <div class="av-muted">Account Onboarding Link (48h Single-Use)</div>
                 <div class="av-gap-2" style="margin-top:2px;">
-                  <code id="issuedTempPassword" style="font-size:15px; font-weight:700; color:#B91C1C;"><?php echo e((string) ($cred['temp_password'] ?? '')); ?></code>
-                  <button type="button" class="av-btn av-btn-secondary" data-copy-target="issuedTempPassword">Copy</button>
+                  <?php if (!empty($cred['activation_link'])): ?>
+                    <code id="issuedActivationLink" style="font-size:12px; font-weight:600; word-break:break-all; color:var(--av-blue);"><?php echo e((string) $cred['activation_link']); ?></code>
+                    <button type="button" class="av-btn av-btn-secondary" data-copy-target="issuedActivationLink">Copy</button>
+                  <?php else: ?>
+                    <span class="av-muted">Existing active credentials retained.</span>
+                  <?php endif; ?>
                 </div>
               </div>
             </div>

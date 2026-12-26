@@ -27,34 +27,41 @@ function discount_admin_action_fields(array $record, string $action, ?string $re
     <?php endif;
 }
 
-function discount_admin_action_forms(array $record): void
+function discount_admin_action_forms(array $record, array $actions): void
 {
     ?>
     <section class="filters" aria-label="Admin review actions">
-        <?php if ($record['verification'] === 'eligible'): ?>
+        <?php if ($record['verification'] === 'eligible' && in_array('verify', $actions, true)): ?>
             <form method="post" action="admin_action.php">
                 <?php discount_admin_action_fields($record, 'verify'); ?>
                 <button type="submit">Verify matched purchase</button>
             </form>
         <?php endif; ?>
         <?php foreach (['member_entry'=>'Member','asp_entry'=>'ASP'] as $slot => $role): ?>
-            <?php $entry = $record[$slot]; if ($entry === null) { continue; } ?>
+            <?php
+                $entry = $record[$slot];
+                $canReject = $entry !== null && $entry['status'] !== 'Rejected' && in_array('reject', $actions, true);
+                $canCorrect = $entry !== null && in_array('correct', $actions, true);
+                if (!$canReject && !$canCorrect) { continue; }
+            ?>
             <details>
                 <summary>Review <?= h($role) ?> submission</summary>
-                <?php if ($entry['status'] !== 'Rejected'): ?>
+                <?php if ($canReject): ?>
                     <form method="post" action="admin_action.php">
                         <?php discount_admin_action_fields($record, 'reject', $entry['receipt']); ?>
                         <label>Reason <input name="reason" maxlength="4096"></label>
                         <button type="submit">Reject <?= h($role) ?> submission</button>
                     </form>
                 <?php endif; ?>
-                <form method="post" action="admin_action.php">
-                    <?php discount_admin_action_fields($record, 'correct', $entry['receipt']); ?>
-                    <label>Bill <input name="bill_amount" value="<?= h($entry['bill']) ?>" inputmode="decimal" required></label>
-                    <label>Discount <input name="discount_amount" value="<?= h($entry['discount']) ?>" inputmode="decimal" required></label>
-                    <label>Reason <input name="reason" maxlength="4096" required></label>
-                    <button type="submit">Save <?= h($role) ?> correction</button>
-                </form>
+                <?php if ($canCorrect): ?>
+                    <form method="post" action="admin_action.php">
+                        <?php discount_admin_action_fields($record, 'correct', $entry['receipt']); ?>
+                        <label>Bill <input name="bill_amount" value="<?= h($entry['bill']) ?>" inputmode="decimal" required></label>
+                        <label>Discount <input name="discount_amount" value="<?= h($entry['discount']) ?>" inputmode="decimal" required></label>
+                        <label>Reason <input name="reason" maxlength="4096" required></label>
+                        <button type="submit">Save <?= h($role) ?> correction</button>
+                    </form>
+                <?php endif; ?>
             </details>
         <?php endforeach; ?>
     </section>

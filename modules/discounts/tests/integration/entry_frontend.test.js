@@ -85,6 +85,17 @@ test('closed production state shows pending choices but cannot request a grant',
     assert.deepEqual(page.posts,[]);
 });
 
+test('missing card is reported before the form requests a grant', async () => {
+    const page = launch();
+    page.choose('initiate');
+    page.fill();
+    page.elements.card_number.value = '';
+    await page.click();
+    assert.equal(page.elements.card_number.focused, true);
+    assert.match(page.errors.card_number.textContent, /card used/);
+    assert.deepEqual(page.calls, []);
+});
+
 test('initiate includes both codes and context fields and omits the selected reference', async () => {
     const page = launch();
     page.choose('initiate');

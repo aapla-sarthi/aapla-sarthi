@@ -136,6 +136,31 @@ if (!function_exists('touch_login_instance')) {
     }
 }
 
+if (!function_exists('sync_login_instance_session_hash')) {
+    function sync_login_instance_session_hash(?PDO $existingPdo = null): bool
+    {
+        $user = $_SESSION['auth_user'] ?? null;
+        $instanceId = is_array($user) ? (string) ($user['login_instance_id'] ?? '') : '';
+        $sid = session_id();
+        if ($instanceId === '' || $sid === '') {
+            return false;
+        }
+
+        try {
+            $pdo = $existingPdo ?? get_db_connection();
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET session_id_hash = ?
+                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+            );
+            return $stmt->execute([hash('sha256', $sid), $instanceId]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login instance hash sync skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
 if (!function_exists('revoke_login_instance')) {
     function revoke_login_instance(?string $instanceId): bool
     {
@@ -158,21 +183,73 @@ if (!function_exists('revoke_login_instance')) {
     }
 }
 
+if (!function_exists('revoke_all_user_login_instances')) {
+    function revoke_all_user_login_instances(
+        int $userId,
+        ?string $preserveInstanceId = null,
+        ?PDO $existingPdo = null
+    ): bool {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        try {
+            $pdo = $existingPdo ?? get_db_connection();
+            $preserve = trim((string) $preserveInstanceId);
+            if ($preserve !== '') {
+                $stmt = $pdo->prepare(
+                    'UPDATE login_instances
+                     SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                     WHERE user_id = ? AND login_instance_id <> ? AND revoked_at IS NULL'
+                );
+                return $stmt->execute([$userId, $preserve]);
+            }
+
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                 WHERE user_id = ? AND revoked_at IS NULL'
+            );
+            return $stmt->execute([$userId]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] bulk login instance revocation skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
 if (!function_exists('is_login_instance_active')) {
     function is_login_instance_active(string $instanceId): bool
     {
         try {
             $pdo = get_db_connection();
             $stmt = $pdo->prepare(
-                'SELECT COUNT(*)
+                'SELECT session_id_hash
                  FROM login_instances
-                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+                 WHERE login_instance_id = ? AND revoked_at IS NULL
+                 LIMIT 1'
             );
             $stmt->execute([$instanceId]);
-            return (int) $stmt->fetchColumn() === 1;
-        } catch (Throwable $e) {
-            // Before migration: do not invalidate existing PHP sessions.
+            $storedHash = $stmt->fetchColumn();
+            if ($storedHash === false) {
+                return false;
+            }
+            $storedHash = (string) $storedHash;
+            $sid = session_id();
+            if ($storedHash !== '' && $sid !== '' && !hash_equals($storedHash, hash('sha256', $sid))) {
+                return false;
+            }
             return true;
+        } catch (PDOException $e) {
+            // Allow pre-migration schemas only if login_instances table does not exist yet (42S02).
+            if ((string) $e->getCode() === '42S02') {
+                return true;
+            }
+            error_log('[Aapla Sarthi Auth] login_instances check failed closed: ' . $e->getMessage());
+            return false;
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login_instances check failed closed: ' . $e->getMessage());
+            return false;
         }
     }
 }
@@ -222,12 +299,48 @@ if (!function_exists('is_logged_in')) {
             return false;
         }
 
-        if (!is_valid_role((string) $user['role'])) {
+        $userId = is_numeric((string) $user['id']) ? (int) $user['id'] : 0;
+        $role = strtolower(trim((string) $user['role']));
+        if ($userId <= 0 || !is_valid_role($role)) {
             return false;
         }
 
         $instanceId = (string) ($user['login_instance_id'] ?? '');
         if ($instanceId !== '' && !is_login_instance_active($instanceId)) {
+            unset($_SESSION['auth_user']);
+            return false;
+        }
+
+        static $verifiedCache = [];
+        $cacheKey = $userId . '|' . $role . '|' . $instanceId . '|' . session_id();
+        if (PHP_SAPI === 'cli' || !isset($verifiedCache[$cacheKey])) {
+            try {
+                $pdo = get_db_connection();
+                $chk = $pdo->prepare(
+                    "SELECT 1
+                     FROM users u
+                     INNER JOIN user_roles ur ON ur.user_id = u.id
+                     INNER JOIN roles r ON r.id = ur.role_id
+                     WHERE u.id = ?
+                       AND u.status = 'active'
+                       AND r.name = ?
+                       AND r.is_active = 1
+                     LIMIT 1"
+                );
+                $chk->execute([$userId, $role]);
+                $isActiveInDb = ($chk->fetchColumn() !== false);
+            } catch (Throwable $e) {
+                error_log('[Aapla Sarthi Auth] live user/role status check failed closed: ' . $e->getMessage());
+                $isActiveInDb = false;
+            }
+            if (PHP_SAPI !== 'cli') {
+                $verifiedCache[$cacheKey] = $isActiveInDb;
+            }
+        } else {
+            $isActiveInDb = $verifiedCache[$cacheKey];
+        }
+
+        if (!$isActiveInDb) {
             unset($_SESSION['auth_user']);
             return false;
         }
@@ -573,6 +686,49 @@ if (!function_exists('attempt_login')) {
 
         try {
             $pdo = get_db_connection();
+            $clientIp = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            $identKey = 'ident:' . substr(hash('sha256', strtolower($cleanId)), 0, 32);
+
+            // 0. Server-side DB brute-force rate limit (per IP and per submitted identifier).
+            if ($clientIp !== '') {
+                $ipStmt = $pdo->prepare(
+                    "SELECT COUNT(*) FROM audit_logs
+                     WHERE ((module = 'auth_rate_limit' AND action = 'user_login_failed')
+                            OR (module = 'users' AND action = 'admin_login_failed'))
+                       AND created_at > (NOW() - INTERVAL 15 MINUTE)
+                       AND ip_address = ?"
+                );
+                $ipStmt->execute([$clientIp]);
+                if ((int) $ipStmt->fetchColumn() >= 15) {
+                    return [
+                        'success' => false,
+                        'code' => 'RATE_LIMITED',
+                        'message' => 'Too many failed login attempts from this address. Please try again in 15 minutes.',
+                    ];
+                }
+            }
+
+            $identLockStmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM audit_logs
+                 WHERE module = 'auth_rate_limit'
+                   AND action = 'user_login_failed'
+                   AND record_id = ?
+                   AND created_at > (NOW() - INTERVAL 15 MINUTE)
+                   AND id > COALESCE((
+                       SELECT MAX(id) FROM audit_logs
+                       WHERE module = 'auth_rate_limit'
+                         AND action = 'user_login_reset'
+                         AND record_id = ?
+                   ), 0)"
+            );
+            $identLockStmt->execute([$identKey, $identKey]);
+            if ((int) $identLockStmt->fetchColumn() >= 5) {
+                return [
+                    'success' => false,
+                    'code' => 'RATE_LIMITED',
+                    'message' => 'Account temporarily locked due to repeated failed attempts. Please try again in 15 minutes.',
+                ];
+            }
 
             // 1. Lookup by users.email or users.mobile (distinct placeholders for ATTR_EMULATE_PREPARES=false)
             $userStmt = $pdo->prepare(
@@ -620,6 +776,7 @@ if (!function_exists('attempt_login')) {
             if (!$user) {
                 // Constant-time dummy check to mitigate user enumeration
                 password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
+                log_audit($pdo, 'user_login_failed', 'auth_rate_limit', $identKey, 'Failed login attempt.');
                 return [
                     'success' => false,
                     'code' => 'INVALID_CREDENTIALS',
@@ -629,9 +786,33 @@ if (!function_exists('attempt_login')) {
 
             $userId = (int) $user['id'];
 
+            // Enforce per-user lockout across aliases (email/mobile/code) in addition to submitted identifier.
+            $userLockStmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM audit_logs
+                 WHERE module = 'users'
+                   AND action IN ('user_login_failed', 'admin_login_failed')
+                   AND record_id = ?
+                   AND created_at > (NOW() - INTERVAL 15 MINUTE)
+                   AND id > COALESCE((
+                       SELECT MAX(id) FROM audit_logs
+                       WHERE module = 'users'
+                         AND action IN ('user_login_success', 'admin_login')
+                         AND record_id = ?
+                   ), 0)"
+            );
+            $userLockStmt->execute([(string) $userId, (string) $userId]);
+            if ((int) $userLockStmt->fetchColumn() >= 5) {
+                return [
+                    'success' => false,
+                    'code' => 'RATE_LIMITED',
+                    'message' => 'Account temporarily locked due to repeated failed attempts. Please try again in 15 minutes.',
+                ];
+            }
+
             // 3. Verify password hash
             if (!verify_user_password($password, (string) $user['password_hash'])) {
                 log_audit($pdo, 'user_login_failed', 'users', $userId, 'Invalid password attempt.');
+                log_audit($pdo, 'user_login_failed', 'auth_rate_limit', $identKey, 'Invalid password attempt.');
                 return [
                     'success' => false,
                     'code' => 'INVALID_CREDENTIALS',
@@ -718,6 +899,7 @@ if (!function_exists('attempt_login')) {
             ]);
 
             log_audit($pdo, 'user_login_success', 'users', $userId, 'Authenticated as ' . $resolvedRole);
+            log_audit($pdo, 'user_login_reset', 'auth_rate_limit', $identKey, 'Rate counter reset on login');
 
             return [
                 'success' => true,
@@ -960,6 +1142,8 @@ if (!function_exists('consume_password_reset_token')) {
 
             $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL')
                 ->execute([':uid' => $userId]);
+
+            revoke_all_user_login_instances($userId, null, $pdo);
 
             $auditAction = $purpose === 'activation' ? 'account_activated' : 'password_reset_completed';
             $auditDetail = $purpose === 'activation' ? 'Password set via activation token' : 'Password updated via reset token';

@@ -53,6 +53,7 @@ $jobInterest      = strtoupper($cleanText($_POST['job_interest'] ?? ''));
 $vehicle          = strtoupper($cleanText($_POST['vehicle'] ?? ''));
 
 $allowedCategories = [
+    'Register For Free Health Awareness',
     'PATIENT',
     'MONTHLY_MEDICINE',
     'HEALTH_CHECKUP',
@@ -60,11 +61,18 @@ $allowedCategories = [
     'GENERAL_PUBLIC',
     'DOCUMENT_AVAILABILITY',
 ];
+$allowedCatLookup = [];
+foreach ($allowedCategories as $allowedCat) {
+    $allowedCatLookup[strtoupper($allowedCat)] = $allowedCat;
+}
 $rawCats = is_array($_POST['categories'] ?? null) ? $_POST['categories'] : [];
-$categories = array_values(array_intersect($allowedCategories, array_map(
-    static fn (mixed $v): string => strtoupper($cleanText($v)),
-    $rawCats
-)));
+$categories = [];
+foreach ($rawCats as $rawCat) {
+    $upperCat = strtoupper($cleanText($rawCat));
+    if (isset($allowedCatLookup[$upperCat]) && !in_array($allowedCatLookup[$upperCat], $categories, true)) {
+        $categories[] = $allowedCatLookup[$upperCat];
+    }
+}
 
 $patientDisease = $cleanText($_POST['patient_disease'] ?? '');
 $patientSince   = $cleanText($_POST['patient_since'] ?? '');
@@ -201,6 +209,11 @@ if ($errors !== []) {
     cards_redirect('free_registration.php');
 }
 
+if ($district !== '') {
+    $district = cards_resolve_maharashtra_district($district) ?? $district;
+    $oldInput['district'] = $district;
+}
+
 if ($districtCode === '' && $district !== '') {
     $districtCode = cards_normalize_district_code($district);
 }
@@ -335,12 +348,21 @@ if (function_exists('log_audit')) {
     );
 }
 
+$dlToken = bin2hex(random_bytes(16));
+if (!isset($_SESSION['cards_awareness_downloads']) || !is_array($_SESSION['cards_awareness_downloads'])) {
+    $_SESSION['cards_awareness_downloads'] = [];
+}
+$_SESSION['cards_awareness_downloads'][$surveyCode] = $dlToken;
+
 $_SESSION['cards_last_awareness'] = [
-    'id'          => $awarenessId,
-    'survey_code' => $surveyCode,
-    'full_name'   => $fullName,
-    'email'       => $email,
-    'pdf_path'    => $hookResult['pdf_path'] ?? null,
+    'id'                    => $awarenessId,
+    'survey_code'           => $surveyCode,
+    'full_name'             => $fullName,
+    'mobile'                => $mobile,
+    'email'                 => $email,
+    'registration_category' => mb_substr(implode(', ', $categories), 0, 100),
+    'pdf_path'              => $hookResult['pdf_path'] ?? null,
+    'download_token'        => $dlToken,
 ];
 
 cards_set_flash(

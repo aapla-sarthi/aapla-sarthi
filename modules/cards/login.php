@@ -29,9 +29,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $result = attempt_login($identifier, $password, 'member');
         if ($result['success']) {
+            unset($_SESSION['cards_recovery'], $_SESSION['cards_orders']);
             cards_redirect('dashboard.php');
         }
 
+        if (($result['code'] ?? '') === 'ACCOUNT_INELIGIBLE') {
+            require_once __DIR__.'/includes/recovery.php';
+            if (cards_try_recovery(cards_payment_db(),$identifier,$password)) {
+                cards_redirect('recovery.php');
+            }
+        }
         $error = (string) ($result['message'] ?? 'Invalid login credentials.');
     }
 }
@@ -114,16 +121,17 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-block btn-lg">
-                    <?= cards_label('Log In to Dashboard') ?>
+                    <?= cards_label('Sign In and Continue') ?>
                 </button>
             </form>
 
             <div class="as-auth-footer">
+                <a href="../../forgot_password.php">Recover Account</a> · <a href="register.php">Back to Registration</a>
                 <p style="margin:0 0 8px;"><?= cards_label('Don’t have a card yet?') ?></p>
                 <div class="as-auth-links">
-                    <a href="index.php?card=health"><?= cards_label('Health Card (₹120)') ?></a>
+                    <a href="index.php?card=health"><?= cards_label('Health Cards') ?></a>
                     <span>&middot;</span>
-                    <a href="index.php?card=gold"><?= cards_label('Gold Card (₹200)') ?></a>
+                    <a href="index.php?card=gold"><?= cards_label('Gold Card') ?></a>
                     <span>&middot;</span>
                     <a href="index.php?card=free"><?= cards_label('Free Awareness') ?></a>
                 </div>

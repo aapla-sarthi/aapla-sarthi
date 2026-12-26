@@ -128,6 +128,7 @@ if ($range['valid']) {
           'to' => $range['to_input'],
           'status' => $filters['status'],
           'card_type' => $filters['card_type'],
+          'payment_method' => $filters['payment_method'],
           'q' => $filters['search'],
       ])); ?>" class="print-btn secondary">Back to Reports</a>
     </div>
@@ -161,6 +162,7 @@ if ($range['valid']) {
           <tr>
             <th>Date</th>
             <th>Transaction ID</th>
+            <th>Method</th>
             <th>Member</th>
             <th>Card</th>
             <th class="num">Reg. Amt</th>
@@ -177,6 +179,7 @@ if ($range['valid']) {
             <tr>
               <td style="white-space:nowrap;"><?php echo e(date('d M Y, H:i', strtotime((string) $r['report_date']))); ?></td>
               <td><?php echo e((string) $r['transaction_id']); ?></td>
+              <td><?php echo e(vendor_report_payment_method_label($r['payment_method'] ?? null, $r['payment_gateway'] ?? null)); ?></td>
               <td><?php echo e((string) $r['member_name']); ?> <small style="color:#5A6478;">(<?php echo e((string) $r['member_code']); ?>)</small></td>
               <td><?php echo e(ucfirst((string) $r['card_type'])); ?></td>
               <td class="num">&#8377;<?php echo number_format((float) $r['registration_amount'], 2); ?></td>
@@ -208,6 +211,7 @@ $filterQuery = [
     'to' => $range['to_input'],
     'status' => $filters['status'],
     'card_type' => $filters['card_type'],
+    'payment_method' => $filters['payment_method'],
     'q' => $filters['search'],
 ];
 
@@ -366,7 +370,7 @@ if (is_file($centralHeader)) {
   }
   .vr-filter-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 14px;
     align-items: end;
   }
@@ -679,6 +683,21 @@ if (is_file($centralHeader)) {
         </div>
 
         <div>
+          <label for="payment_method" class="vr-label">Payment Method</label>
+          <select id="payment_method" name="payment_method" class="vr-input">
+            <?php foreach (VENDOR_REPORT_PAYMENT_METHODS as $pm): ?>
+              <option value="<?php echo e($pm); ?>" <?php echo $filters['payment_method'] === $pm ? 'selected' : ''; ?>>
+                <?php echo e(match ($pm) {
+                    'cash' => 'Cash (In-Person)',
+                    'online' => 'Online (Razorpay)',
+                    default => 'All Methods',
+                }); ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+
+        <div>
           <label for="q" class="vr-label">Search</label>
           <input id="q" name="q" type="search" class="vr-input" placeholder="Name / ID / Txn" maxlength="100" value="<?php echo e($filters['search']); ?>">
         </div>
@@ -793,6 +812,7 @@ if (is_file($centralHeader)) {
               <tr>
                 <th>Date</th>
                 <th>Transaction ID</th>
+                <th>Method</th>
                 <th>Member Name</th>
                 <th>Member ID</th>
                 <th>Card Type</th>
@@ -824,6 +844,7 @@ if (is_file($centralHeader)) {
                 <tr>
                   <td data-label="Date" style="white-space:nowrap;"><?php echo e(date('d M Y, H:i', strtotime((string) $row['report_date']))); ?></td>
                   <td data-label="Transaction ID" style="font-weight:700;"><?php echo e((string) $row['transaction_id']); ?></td>
+                  <td data-label="Method"><?php echo e(vendor_report_payment_method_label($row['payment_method'] ?? null, $row['payment_gateway'] ?? null)); ?></td>
                   <td data-label="Member Name"><?php echo e((string) $row['member_name']); ?></td>
                   <td data-label="Member ID" style="font-weight:700; color:#173A8A; white-space:nowrap;"><?php echo e((string) $row['member_code']); ?></td>
                   <td data-label="Card Type"><?php echo e($cardLabel); ?></td>

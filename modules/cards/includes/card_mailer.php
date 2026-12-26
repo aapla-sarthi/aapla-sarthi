@@ -215,18 +215,22 @@ if (!function_exists('cards_send_paid_membership_email')) {
         require_once __DIR__ . '/plans.php';
         require_once __DIR__ . '/card_pdf_helper.php';
 
-        $plan        = cards_resolve_card_plan_details($card, $pdo);
-        $packageName = (string) ($plan['name'] ?? 'Aapla Suvidha Membership');
-        $fullName    = trim((string) ($card['full_name'] ?? 'Member'));
-        $cardNumber  = trim((string) ($card['card_number'] ?? ''));
-        $expiryDate  = !empty($card['expiry_date']) ? paid_date((string) $card['expiry_date']) : '365 days from activation';
+        $plan         = cards_resolve_card_plan_details($card, $pdo);
+        $isDiagnostic = (($card['card_type'] ?? '') === 'diagnostic');
+        $packageName  = (string) ($plan['name'] ?? 'Aapla Suvidha Membership');
+        $fullName     = trim((string) ($card['full_name'] ?? 'Member'));
+        $cardNumber   = trim((string) ($card['card_number'] ?? ''));
+        $expiryDate   = !empty($card['expiry_date'])
+            ? paid_date((string) $card['expiry_date'])
+            : ($isDiagnostic ? '6 months (180 days) from activation' : '365 days from activation');
+        $validityText = $isDiagnostic ? '6 Months (180 Days)' : '365 Days';
 
         $subject = 'Your Aapla Suvidha Digital Membership Card - ' . $packageName;
         $body    = "Hello {$fullName},\n\n"
             . "Welcome to Aapla Suvidha Digital Membership!\n\n"
             . "Selected Package: {$packageName}\n"
             . "Membership ID: {$cardNumber}\n"
-            . "Validity: 365 Days (Valid Till: {$expiryDate})\n\n"
+            . "Validity: {$validityText} (Valid Till: {$expiryDate})\n\n"
             . "How to Use: Show your digital card (Front & Back PDF attached) with Membership ID and photo at participating partner businesses for unlimited discount opportunities. No wallet balance or recharge is required.\n\n"
             . "IMPORTANT: THIS IS NOT AN INSURANCE CARD.\n\n"
             . "Warm regards,\nAapla Sarthi Team";

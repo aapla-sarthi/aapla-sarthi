@@ -8,6 +8,16 @@ use PDO;
 
 require_once __DIR__ . '/purchase_rows.php';
 
+/** The caller holds the exclusive purchase lock and has rechecked both submissions. */
+function pause_completed_discount_reminders(PDO $pdo, string $purchase): void
+{
+    discount_storage_query($pdo, "UPDATE discount_submission_reminders SET reminder_status = 'paused', next_reminder_at = NULL
+        WHERE purchase_id = :purchase AND reminder_status IN ('pending','failed')", ['purchase'=>$purchase]);
+    discount_storage_query($pdo, "UPDATE discount_notification_reservations SET reservation_status = 'cancelled'
+        WHERE purchase_id = :purchase AND event_type = 'discount_reminder' AND reservation_status = 'claimed'
+          AND last_attempt_at IS NULL", ['purchase'=>$purchase]);
+}
+
 /** Server-side read for an authorised reminder worker or Admin caller. */
 function get_discount_reminder_schedule(PDO $pdo, string $purchaseId, string $recipientType): ?array
 {

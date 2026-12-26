@@ -17,12 +17,9 @@ if ($uid !== null) {
 }
 
 dist_logout_distributor();
-if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
-    if (function_exists('start_secure_session')) {
-        start_secure_session();
-    } else {
-        session_start();
-    }
+if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
+    start_secure_session();
 }
+dist_clear_legacy_session_keys();
 dist_flash('info', 'You have been logged out safely.');
 dist_redirect('login.php');

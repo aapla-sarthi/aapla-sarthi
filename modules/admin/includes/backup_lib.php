@@ -161,6 +161,100 @@ function is_aapla_backup(string $path): bool
 }
 
 /**
+ * Returns true if SQL contains an unquoted semicolon outside string/identifier literals.
+ */
+function backup_has_unquoted_semicolon(string $sql): bool
+{
+    $len = strlen($sql);
+    $quote = null;
+    for ($i = 0; $i < $len; $i++) {
+        $ch = $sql[$i];
+        if ($quote !== null) {
+            if ($ch === '\\' && $quote !== '`') {
+                $i++;
+                continue;
+            }
+            if ($ch === $quote) {
+                if ($i + 1 < $len && $sql[$i + 1] === $quote) {
+                    $i++;
+                    continue;
+                }
+                $quote = null;
+            }
+            continue;
+        }
+        if ($ch === '\'' || $ch === '"' || $ch === '`') {
+            $quote = $ch;
+        } elseif ($ch === ';') {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Validates one parsed backup SQL statement against the exact backup grammar.
+ * Returns false if the statement targets a preserved table and must be skipped,
+ * true if it is allowed to run, and throws RuntimeException on disallowed SQL.
+ */
+function backup_validate_statement(string $stmt, array $keepTables, string $delimiter = ';'): bool
+{
+    $clean = preg_replace('/\A(?:[ \t\r\n]+|--[^\r\n]*(?:\r?\n|$))+/', '', ltrim($stmt)) ?? ltrim($stmt);
+    if ($clean === '') {
+        return false;
+    }
+
+    if (preg_match('/\bINTO\s+(?:OUTFILE|DUMPFILE)\b|\bLOAD\s+DATA\b|\bLOAD_FILE\s*\(/i', $clean)) {
+        throw new RuntimeException('Disallowed file-access SQL construct inside backup file.');
+    }
+
+    $isTriggerDelimiter = ($delimiter !== ';');
+
+    if (!$isTriggerDelimiter && preg_match('/^DROP TABLE IF EXISTS\s+`((?:[^`]|``)+)`$/i', $clean, $m)) {
+        $tableName = str_replace('``', '`', $m[1]);
+        return !in_array($tableName, $keepTables, true);
+    }
+
+    if (!$isTriggerDelimiter && preg_match('/^(?:CREATE TABLE|INSERT INTO)\s+`((?:[^`]|``)+)`/i', $clean, $m)) {
+        if (backup_has_unquoted_semicolon($clean)) {
+            throw new RuntimeException('Disallowed multi-statement SQL construct inside backup file.');
+        }
+        $tableName = str_replace('``', '`', $m[1]);
+        return !in_array($tableName, $keepTables, true);
+    }
+
+    if (!$isTriggerDelimiter && preg_match('/^DROP VIEW IF EXISTS\s+`((?:[^`]|``)+)`$/i', $clean)) {
+        return true;
+    }
+    if (!$isTriggerDelimiter && preg_match('/^CREATE(?:\s+(?:ALGORITHM\s*=\s*\w+|SQL SECURITY\s+(?:DEFINER|INVOKER)))*\s+VIEW\s+`((?:[^`]|``)+)`/i', $clean)) {
+        if (backup_has_unquoted_semicolon($clean)) {
+            throw new RuntimeException('Disallowed multi-statement SQL construct inside backup view.');
+        }
+        return true;
+    }
+    if (preg_match('/^DROP TRIGGER IF EXISTS\s+`((?:[^`]|``)+)`$/i', $clean)) {
+        return true;
+    }
+    if (preg_match('/^CREATE(?:\s+DEFINER\s*=\s*\S+)?\s+TRIGGER\s+`((?:[^`]|``)+)`\s+(?:BEFORE|AFTER)\s+(?:INSERT|UPDATE|DELETE)\s+ON\s+`((?:[^`]|``)+)`/is', $clean, $tm)) {
+        $triggerTable = str_replace('``', '`', $tm[2]);
+        if (in_array($triggerTable, $keepTables, true)) {
+            return false;
+        }
+        foreach ($keepTables as $kt) {
+            if (preg_match('/\b' . preg_quote($kt, '/') . '\b/i', $clean)) {
+                throw new RuntimeException('Disallowed trigger reference to preserved system table.');
+            }
+        }
+        return true;
+    }
+    if (!$isTriggerDelimiter && preg_match('/^SET\s+(?:NAMES\s+utf8mb4|FOREIGN_KEY_CHECKS\s*=\s*[01]|UNIQUE_CHECKS\s*=\s*[01])$/i', $clean)) {
+        return true;
+    }
+
+    throw new RuntimeException('Disallowed or unexpected SQL statement detected inside backup file.');
+}
+
+/**
  * Restores a backup made by create_backup(). Replaces every table, view and
  * trigger in the backup, except $keepTables (left as they are now).
  * Returns the number of statements run.
@@ -182,7 +276,7 @@ function restore_backup(PDO $pdo, string $path, array $keepTables = []): int
                 if ($trimmed === '' || str_starts_with($trimmed, '--')) {
                     continue;
                 }
-                if (preg_match('/^DELIMITER\s+(\S+)$/i', $trimmed, $m)) {
+                if (preg_match('/^DELIMITER\s+(;|\/\/)$/i', $trimmed, $m)) {
                     $delimiter = $m[1];
                     continue;
                 }
@@ -192,9 +286,7 @@ function restore_backup(PDO $pdo, string $path, array $keepTables = []): int
             if (str_ends_with($trimmed, $delimiter)) {
                 $stmt = substr(rtrim($buffer), 0, -strlen($delimiter));
                 $buffer = '';
-                // Leave kept tables (current system logs) untouched.
-                if (preg_match('/^\s*(?:DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO)\s+`([^`]+)`/i', $stmt, $m)
-                    && in_array($m[1], $keepTables, true)) {
+                if (!backup_validate_statement($stmt, $keepTables, $delimiter)) {
                     continue;
                 }
                 $pdo->exec($stmt);

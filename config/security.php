@@ -93,6 +93,9 @@ if (!function_exists('regenerate_session_safely')) {
         session_regenerate_id(true);
         $_SESSION['_security_regenerated_at'] = time();
         $_SESSION['_security_last_activity'] = time();
+        if (function_exists('sync_login_instance_session_hash')) {
+            sync_login_instance_session_hash();
+        }
     }
 }
 
@@ -152,6 +155,9 @@ if (!function_exists('validate_session_timeout')) {
         if (($now - $lastRegenerated) > 900) {
             session_regenerate_id(true);
             $_SESSION['_security_regenerated_at'] = $now;
+            if (function_exists('sync_login_instance_session_hash')) {
+                sync_login_instance_session_hash();
+            }
         }
 
         $_SESSION['_security_last_activity'] = $now;

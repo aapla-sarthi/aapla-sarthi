@@ -73,6 +73,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
     public bool $active = true, $lost = false, $badReadback = false, $hold = false, $noFacts = false;
     public bool $holdUnrecorded = false;
     public string $card = 'H-123', $cardType = 'health', $verifiedCard = 'H-123';
+    public string $aspCategory = '3';
     public array $schedules = [], $attempts = [];
     public array $noticeEvents = [], $adminAudit = [], $adminOriginals = [];
     private ?array $before = null;
@@ -182,7 +183,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
         if (str_contains($sql, 'FROM member_cards c')) {
             if ($args !== ['card'=>'41','member'=>'11','asp'=>'22','asp_code'=>'ASP-22']) return [];
             return [['card_number'=>$this->card,'member_code'=>'M-11','card_type'=>$this->cardType,
-                'active_from'=>'2020-01-01','expiry_date'=>'2099-12-31']];
+                'active_from'=>'2020-01-01','expiry_date'=>'2099-12-31','asp_category_id'=>$this->aspCategory]];
         }
         if (str_starts_with($sql, 'SET TRANSACTION')) return [];
         if (str_contains($sql, 'GET_LOCK') || str_contains($sql, 'RELEASE_LOCK')) return [[1]];
