@@ -142,6 +142,34 @@ function discount_approved_offer_facts(PDO $pdo, array $verified, string $date, 
     }
     $category = discount_id($row['category_id']);
     $asp = discount_id($verified['asp_id']);
+    $context = ['card_number' => $row['card_number'], 'service_delivered' => $service];
+    if (array_key_exists('service_category', $requested) && $requested['service_category'] !== null) {
+        $catStmt = $pdo->prepare('SELECT name FROM business_categories WHERE id = ? AND is_active = 1 LIMIT 1');
+        $catStmt->execute([$category]);
+        $dbCatName = $catStmt->fetchColumn();
+        if (!is_string($dbCatName) || trim($dbCatName) === '') {
+            return null;
+        }
+        $context['service_category'] = trim($dbCatName);
+    }
+    if (array_key_exists('service_date', $requested) && $requested['service_date'] !== null) {
+        $rawDate = trim((string) $requested['service_date']);
+        if ($rawDate !== '') {
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $rawDate, $dm) || !checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])) {
+                return false;
+            }
+            $context['service_date'] = $rawDate;
+        }
+    }
+    if (array_key_exists('service_description', $requested) && $requested['service_description'] !== null) {
+        $desc = trim((string) $requested['service_description']);
+        if ($desc !== '') {
+            if (mb_strlen($desc, 'UTF-8') > 500) {
+                return false;
+            }
+            $context['service_description'] = $desc;
+        }
+    }
     return [
         'membership'=>[
             'member_id'=>discount_id($verified['member_id']), 'lookup_code'=>$verified['member_code'],
@@ -155,7 +183,7 @@ function discount_approved_offer_facts(PDO $pdo, array $verified, string $date, 
             'approved'=>true, 'conditions_met'=>true,
             'min_percent'=>$row['discount_percent'], 'max_percent'=>$row['discount_percent'],
         ],
-        'verified_context'=>['card_number'=>$row['card_number'],'service_delivered'=>$service],
+        'verified_context'=>$context,
     ];
 }
 
