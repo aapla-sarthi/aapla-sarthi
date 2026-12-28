@@ -9,8 +9,8 @@ use PDO;
 require_once __DIR__ . '/member2_adapter.php';
 require_once __DIR__ . '/../storage/transaction_store.php';
 
-/** A single current plan/ASP offer candidate. Service scope and amount policy must still be proved. */
-function discount_purchased_offer(PDO $pdo, array $verified, string $cardNumber): ?array
+/** A single current plan/ASP offer candidate. False means no eligible candidate; null means ambiguous or unavailable. */
+function discount_purchased_offer(PDO $pdo, array $verified, string $cardNumber): array|false|null
 {
     if (!$pdo->inTransaction()) {
         return null;
@@ -19,7 +19,8 @@ function discount_purchased_offer(PDO $pdo, array $verified, string $cardNumber)
     $rows = discount_storage_query($pdo, <<<'SQL'
         SELECT c.id AS card_id, c.card_number, c.card_type, p.id AS plan_id, p.plan_key,
                DATE(c.activation_date) AS activation_date, c.expiry_date, sp.category_id,
-               o.id AS offer_id, o.offer_code, o.discount_percent
+               o.id AS offer_id, o.offer_code, o.discount_percent, bc.name AS category_name,
+               DATE(o.valid_from) AS offer_start_date, DATE(o.valid_until) AS offer_end_date
         FROM member_cards c
         JOIN member_registrations r ON r.id = c.registration_id AND r.member_id = c.member_id
             AND r.card_type = c.card_type AND r.status = 'successful'
@@ -40,6 +41,9 @@ function discount_purchased_offer(PDO $pdo, array $verified, string $cardNumber)
         LIMIT 2 LOCK IN SHARE MODE
         SQL, ['asp'=>discount_id($verified['asp_id']), 'asp_code'=>$verified['asp_code'],
             'member'=>discount_id($verified['member_id']), 'card'=>$cardNumber, 'exact'=>$cardNumber])->fetchAll(PDO::FETCH_ASSOC);
+    if ($rows === []) {
+        return false;
+    }
     if (count($rows) !== 1) {
         return null;
     }

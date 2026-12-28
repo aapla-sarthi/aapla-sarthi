@@ -205,5 +205,5 @@ require_once __DIR__ . '/../../includes/header.php';
     <?php endif; ?>
 </main>
 
-<script src="assets/discount.js" defer></script>
+<script src="assets/discount.js?v=<?= (int) filemtime(__DIR__ . '/assets/discount.js') ?>" defer></script>
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

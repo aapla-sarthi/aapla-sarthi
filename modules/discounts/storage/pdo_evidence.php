@@ -53,8 +53,8 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
             ORDER BY id DESC LIMIT 1
             SQL, ['id'=>discount_id($purchaseId)])->fetchColumn();
         return match ($state) {
-            'pending', 'neither_submitted', 'missing_member', 'missing_asp', 'matched' => false,
-            'mismatch' => true,
+            'clear' => false,
+            'held' => true,
             false => throw new DiscountReconciliationUnrecorded('No reconciliation decision is recorded.'),
             default => throw new RuntimeException('Authoritative reconciliation state is unavailable.'),
         };

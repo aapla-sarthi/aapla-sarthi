@@ -127,8 +127,8 @@ function discount_approved_offer_facts(PDO $pdo, array $verified, string $date, 
         return false;
     }
     $row = discount_purchased_offer($pdo, $verified, $card);
-    if ($row === null) {
-        return null;
+    if ($row === null || $row === false) {
+        return $row;
     }
     $service = $requested['service_delivered'] ?? null;
     if (($settings['service_scope'] ?? null) !== 'asp_wide') {
@@ -139,6 +139,23 @@ function discount_approved_offer_facts(PDO $pdo, array $verified, string $date, 
         if (!in_array($service, $approved, true)) {
             return false;
         }
+    }
+    $context = ['card_number'=>$row['card_number'], 'service_delivered'=>$service];
+    if (isset($requested['service_category'])) {
+        if ($requested['service_category'] !== $row['category_name']) {
+            return false;
+        }
+        $context['service_category'] = $row['category_name'];
+    }
+    if (isset($requested['service_date'])) {
+        $serviceDate = $requested['service_date'];
+        if (!Validation\isEligibilityDate($serviceDate) || $serviceDate > $date
+            || $serviceDate < $row['activation_date'] || $serviceDate > $row['expiry_date']
+            || ($row['offer_start_date'] !== null && $serviceDate < $row['offer_start_date'])
+            || ($row['offer_end_date'] !== null && $serviceDate > $row['offer_end_date'])) {
+            return false;
+        }
+        $context['service_date'] = $serviceDate;
     }
     $category = discount_id($row['category_id']);
     $asp = discount_id($verified['asp_id']);
@@ -155,7 +172,7 @@ function discount_approved_offer_facts(PDO $pdo, array $verified, string $date, 
             'approved'=>true, 'conditions_met'=>true,
             'min_percent'=>$row['discount_percent'], 'max_percent'=>$row['discount_percent'],
         ],
-        'verified_context'=>['card_number'=>$row['card_number'],'service_delivered'=>$service],
+        'verified_context'=>$context,
     ];
 }
 

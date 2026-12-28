@@ -65,7 +65,7 @@
     }
 
     async function requestGrant() {
-        const response = await fetch(form.action, {
+        const response = await fetch(form.getAttribute('action'), {
             method: 'POST',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
