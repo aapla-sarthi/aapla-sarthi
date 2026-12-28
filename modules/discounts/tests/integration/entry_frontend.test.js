@@ -32,7 +32,9 @@ function launch({ready = true, respond} = {}) {
     const posts = [];
     const errors = {};
     const form = Object.assign(element(), {
-        elements, dataset: {ready: ready ? '1' : '0'}, action: 'https://example.invalid/entry_process.php',
+        elements, dataset: {ready: ready ? '1' : '0'},
+        action: elements.action, // The radio group can shadow the native form.action property.
+        getAttribute(name) { return name === 'action' ? 'entry_process.php' : null; },
         querySelectorAll() { return [firstChoice]; },
         querySelector(selector) {
             if (selector === '.disc-submit') return submit;
@@ -104,6 +106,7 @@ test('initiate includes both codes and context fields and omits the selected ref
     assert.equal(page.calls.length,1);
     assert.deepEqual(page.calls[0].body,{action:'issue_form_token',csrf_token:'csrf-value'});
     assert.equal(page.calls[0].credentials,'same-origin');
+    assert.equal(page.calls[0].url,'entry_process.php');
     assert.deepEqual(page.posts[0],{
         action:'initiate',form_token:'a'.repeat(64),csrf_token:'csrf-value',member_code:'M-11',
         asp_code:'ASP-22',bill_amount:'100.00',discount_amount:'5.10',invoice_number:'',

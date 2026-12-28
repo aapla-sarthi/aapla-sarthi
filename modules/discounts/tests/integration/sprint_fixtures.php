@@ -76,6 +76,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
     public string $aspCategory = '3';
     public array $schedules = [], $attempts = [];
     public array $noticeEvents = [], $adminAudit = [], $adminOriginals = [];
+    private array $loginSessions = [];
     private ?array $before = null;
     private string $last = '0';
     public function __construct() { self::$db = $this; }
@@ -165,11 +166,28 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
     public function answer(string $sql, array $args): array
     {
         // Shared session activity stays separate from the discount storage boundary.
-        if (preg_match('/\ASELECT COUNT\(\*\)\s+FROM login_instances\b/', $sql)) {
-            return [[1]];
+        if (preg_match('/\ASELECT session_id_hash\s+FROM login_instances\b/', $sql)) {
+            return isset($this->loginSessions[$args[0]]) ? [[$this->loginSessions[$args[0]]]] : [];
         }
-        if (preg_match('/\A(?:INSERT INTO|UPDATE) login_instances\b/', $sql)) {
+        if (preg_match('/\ASELECT COUNT\(\*\)\s+FROM login_instances\b/', $sql)) {
+            return [[(int) isset($this->loginSessions[$args[0]])]];
+        }
+        if (str_starts_with($sql, 'INSERT INTO login_instances')) {
+            $this->loginSessions[$args[0]] = $args[3];
             return [];
+        }
+        if (str_starts_with($sql, 'UPDATE login_instances')) {
+            if (str_contains($sql, 'SET session_id_hash') && isset($this->loginSessions[$args[1]])) {
+                $this->loginSessions[$args[1]] = $args[0];
+            } elseif (str_contains($sql, 'SET revoked_at')) {
+                unset($this->loginSessions[$args[0]]);
+            }
+            return [];
+        }
+        if (preg_match('/\ASELECT 1\s+FROM users u\s+INNER JOIN user_roles\b/', $sql)) {
+            // Shared auth checks the fixture identity before the discount profile is loaded.
+            $user = $_SESSION['auth_user'] ?? [];
+            return (int) ($user['id'] ?? 0) === $args[0] && ($user['role'] ?? null) === $args[1] ? [[1]] : [];
         }
         $this->queries[] = $sql;
         if (str_starts_with(ltrim($sql), 'SELECT p.id FROM')) {
