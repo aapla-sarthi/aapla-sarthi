@@ -27,13 +27,23 @@ if (!function_exists('apply_security_headers')) {
      */
     function apply_security_headers(): void
     {
-        if (PHP_SAPI === 'cli' || headers_sent()) {
+        @ini_set('expose_php', '0');
+
+        if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg' || headers_sent()) {
             return;
+        }
+
+        if (function_exists('header_remove')) {
+            @header_remove('X-Powered-By');
         }
 
         header('X-Content-Type-Options: nosniff');
         header('X-Frame-Options: SAMEORIGIN');
         header('Referrer-Policy: strict-origin-when-cross-origin');
+        header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+        if (function_exists('is_https_request') && is_https_request()) {
+            header('Strict-Transport-Security: max-age=31536000');
+        }
     }
 }
 
@@ -46,6 +56,10 @@ if (!function_exists('start_secure_session')) {
         apply_security_headers();
 
         if (session_status() === PHP_SESSION_ACTIVE) {
+            return;
+        }
+
+        if (headers_sent()) {
             return;
         }
 
@@ -222,10 +236,53 @@ if (!function_exists('require_valid_csrf')) {
             ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
 
         if (!verify_csrf_token(is_string($token) ? $token : null)) {
+            $reason = (!is_string($token) || trim($token) === '') ? 'missing_csrf_token' : 'invalid_or_expired_csrf_token';
+            if (function_exists('security_log_event')) {
+                security_log_event('csrf_validation_failed', 'security', 'HIGH', 'CSRF rejection: ' . $reason, null, ['reason' => $reason], true);
+            } else {
+                error_log('[Aapla Sarthi CSRF] Rejection: ' . $reason);
+            }
             http_response_code(403);
             header('Content-Type: text/plain; charset=UTF-8');
             exit('Invalid or expired security token (CSRF). Please refresh and try again.');
         }
+    }
+}
+
+if (!function_exists('sanitize_csv_cell')) {
+    /**
+     * Neutralise CSV / spreadsheet formula injection (CWE-1236) uniformly across exports.
+     * Preserves legitimate pure numeric scalars while prefixing dangerous formula triggers.
+     */
+    function sanitize_csv_cell(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        $text = (string) $value;
+        if ($text === '') {
+            return '';
+        }
+
+        if (preg_match('/^-?\d+(?:\.\d+)?$/D', $text) === 1) {
+            return $text;
+        }
+
+        if (preg_match('/^\'(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+            $rest = substr($text, 1);
+            return "'" . (preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $rest) ?? $rest);
+        }
+
+        $text = preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $text) ?? $text;
+        if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+            return "'" . $text;
+        }
+
+        return $text;
     }
 }
 
@@ -278,4 +335,8 @@ if (!function_exists('validate_uploaded_file')) {
 
         return $allowedMimeToExt[$mime];
     }
+}
+
+if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
+    apply_security_headers();
 }

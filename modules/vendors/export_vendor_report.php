@@ -23,15 +23,25 @@ require_once __DIR__ . '/ledger_query.php';
  */
 function vendor_export_safe_cell(mixed $value): string
 {
+    if (function_exists('sanitize_csv_cell')) {
+        return sanitize_csv_cell($value);
+    }
     if ($value === null) {
         return '';
     }
-    $text = (string) $value;
-    if ($text === '') {
-        return '';
+    if (is_int($value) || is_float($value)) {
+        return (string) $value;
     }
-    $text = preg_replace('/([^\r\n][\r\n]+)([\s\t]*[=+\-@])/', "$1'$2", $text) ?? $text;
-    if (preg_match('/^(?:[\t\r\n]|[\s\x00-\x20]*[=+\-@])/', $text) === 1) {
+    $text = (string) $value;
+    if ($text === '' || preg_match('/^-?\d+(?:\.\d+)?$/D', $text) === 1) {
+        return $text;
+    }
+    if (preg_match('/^\'(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+        $rest = substr($text, 1);
+        return "'" . (preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $rest) ?? $rest);
+    }
+    $text = preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $text) ?? $text;
+    if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
         return "'" . $text;
     }
     return $text;

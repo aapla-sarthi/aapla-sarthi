@@ -311,19 +311,14 @@ try {
     if ($existing !== false) {
         $pdo->rollBack();
 
-        $dupErrors = [];
-        if ((string) $existing['contact_number'] === $contactNumber) {
-            $dupErrors[] = 'A vendor application or active vendor with this Contact Number already exists.';
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, 'vendor_duplicate_registration_attempt', 'vendors', 'Duplicate vendor registration attempt blocked', null);
         }
-        if (mb_strtolower(trim((string) $existing['business_name'])) === mb_strtolower($businessName)) {
-            $dupErrors[] = 'A vendor application or active vendor with this Business Name already exists.';
-        }
-        if ($dupErrors === []) {
-            $dupErrors[] = 'A duplicate vendor registration already exists.';
-        }
-
         vendor_store_old_input($oldInput);
-        vendor_set_flash('error', $dupErrors[0], $dupErrors);
+        vendor_set_flash(
+            'error',
+            'Unable to submit registration with the provided details. Please contact support if you need assistance.'
+        );
         vendor_redirect_to_register();
     }
 
@@ -383,8 +378,7 @@ try {
         vendor_store_old_input($oldInput);
         vendor_set_flash(
             'error',
-            'A vendor registration with these details already exists.',
-            ['A vendor registration with this Contact Number or Business Name already exists.']
+            'Unable to submit registration with the provided details. Please contact support if you need assistance.'
         );
         vendor_redirect_to_register();
     }

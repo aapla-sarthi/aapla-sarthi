@@ -27,6 +27,9 @@ $sessionToken = $_SESSION['cards_awareness_downloads'][$code] ?? null;
 $tokenAuthorized = is_string($sessionToken) && $sessionToken !== '' && $token !== '' && hash_equals($sessionToken, $token);
 
 if (!$isAdmin && !$tokenAuthorized) {
+    if (function_exists('security_log_event')) {
+        security_log_event('awareness_card_access_denied', 'cards', 'MEDIUM', 'Denied awareness card download for code=' . $code, null);
+    }
     http_response_code(403);
     exit('Download authorization expired or unavailable. Please check your email for your PDF card.');
 }
@@ -68,6 +71,9 @@ if ($mime !== 'application/pdf') {
 }
 
 $safeName = preg_replace('/[^A-Za-z0-9_-]/', '_', $code) . '.pdf';
+if (function_exists('log_audit')) {
+    log_audit($pdo, 'download_awareness_card_pdf', 'health_awareness_registrations', $code, 'Served free health awareness PDF');
+}
 header('Content-Type: application/pdf');
 header('Content-Disposition: attachment; filename="' . $safeName . '"');
 header('Content-Length: ' . (string) filesize($fileAbs));

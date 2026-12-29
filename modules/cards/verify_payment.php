@@ -49,6 +49,9 @@ try {
     }
     if (($remote['status'] ?? '') === 'failed') {
         cards_mark_payment_failed($db, $order, $transaction);
+        if (function_exists('security_log_event')) {
+            security_log_event('payment_gateway_failed', 'payments', 'MEDIUM', 'Gateway returned failed status during verify_payment', null, ['order_id' => $order]);
+        }
         cards_set_flash('error', 'Payment failed at the gateway. No amount was captured; you may retry checkout.');
         cards_redirect(current_user_role() === 'member' ? 'dashboard.php' : (isset($_SESSION['cards_recovery']) ? 'recovery.php' : 'login.php'));
     }
@@ -77,11 +80,17 @@ try {
     cards_redirect('login.php');
 } catch (DomainException $e) {
     error_log('[Cards Verification] Domain error: ' . $e->getMessage());
+    if (function_exists('security_log_event')) {
+        security_log_event('payment_verification_rejected', 'payments', 'HIGH', 'Payment verification rejected: ' . $e->getMessage(), null, [], true);
+    }
     cards_set_flash('error', $e->getMessage());
     cards_redirect(current_user_role() === 'member' ? 'dashboard.php' : 'login.php');
 } catch (Throwable $e) {
     error_log('[Cards Verification] ' . ($e instanceof PDOException ? 'Database error, SQLSTATE ' . $e->getCode()
         : 'Verification failed (' . get_class($e) . ')'));
+    if (function_exists('security_log_event')) {
+        security_log_event('payment_verification_exception', 'payments', 'HIGH', 'Payment verification exception (' . get_class($e) . ')', null, [], true);
+    }
     cards_set_flash(
         'warning',
         'Payment could not be confirmed yet. If money was debited, do not pay again — check your dashboard or contact support.'

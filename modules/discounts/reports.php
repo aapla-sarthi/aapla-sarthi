@@ -25,6 +25,9 @@ if (($_GET['export'] ?? '') === 'csv') {
     }
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="aapla-sarthi-reports.csv"');
+    if (function_exists('log_audit')) {
+        log_audit(get_db_connection(), 'export_discount_reports_csv', 'discount_transactions', 'csv', 'Exported verified discount reports CSV (' . count($reports) . ' rows)');
+    }
     fputcsv($output, ['PURCHASE REFERENCE', 'MEMBER', 'ASP', 'DATE', 'BILL AMOUNT', 'DISCOUNT', 'STATUS'], ',', '"', '', "\r\n");
     foreach ($reports as $report) {
         if ($report['status'] !== 'Verified') {
@@ -32,10 +35,14 @@ if (($_GET['export'] ?? '') === 'csv') {
         }
         $cells = [];
         foreach (['ref', 'member', 'asp', 'date'] as $column) {
-            $cell = $report[$column];
-            $cells[] = preg_match('/\A(?:[\x00-\x1f]|[\s\p{Cf}]*[=+@-])/u', $cell) === 1 ? "'" . $cell : $cell;
+            $cells[] = function_exists('sanitize_csv_cell')
+                ? sanitize_csv_cell($report[$column])
+                : (preg_match('/\A(?:[\x00-\x1f]|[\s\p{Cf}]*[=+@-])/u', (string) $report[$column]) === 1 ? "'" . $report[$column] : (string) $report[$column]);
         }
-        fputcsv($output, [...$cells, $report['bill'], $report['discount'], $report['status']], ',', '"', '', "\r\n");
+        $billCell = function_exists('sanitize_csv_cell') ? sanitize_csv_cell($report['bill']) : $report['bill'];
+        $discCell = function_exists('sanitize_csv_cell') ? sanitize_csv_cell($report['discount']) : $report['discount'];
+        $statCell = function_exists('sanitize_csv_cell') ? sanitize_csv_cell($report['status']) : $report['status'];
+        fputcsv($output, [...$cells, $billCell, $discCell, $statCell], ',', '"', '', "\r\n");
     }
     fclose($output);
     exit;

@@ -100,28 +100,40 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     $errors = [];
 
-    // Brute-force throttle: stolen-session attackers must not be able to guess the current password.
-    $cpThrottle = $_SESSION['vendor_cp_throttle'] ?? ['count' => 0, 'since' => time()];
-    if (!is_array($cpThrottle) || (time() - (int) ($cpThrottle['since'] ?? 0)) > VENDOR_CP_LOCK_SECONDS) {
-        $cpThrottle = ['count' => 0, 'since' => time()];
+    // Persistent multi-dimensional brute-force throttle independent of session cookies (VULN-15).
+    $cpIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $cpBuckets = ['vendorcp_u:' . $userId];
+    $cpDims = [['bucket' => 'vendorcp_u:' . $userId, 'max' => VENDOR_CP_MAX_ATTEMPTS, 'progressive' => true]];
+    if ($cpIp !== '') {
+        $ipB = 'vendorcp_ip:' . substr(hash('sha256', $cpIp), 0, 28);
+        $cpBuckets[] = $ipB;
+        $cpDims[] = ['bucket' => $ipB, 'max' => 15, 'progressive' => true];
     }
-
-    if ((int) $cpThrottle['count'] >= VENDOR_CP_MAX_ATTEMPTS) {
-        $_SESSION['vendor_cp_throttle'] = $cpThrottle;
-        vendor_cp_redirect(
-            'danger',
-            'Too many incorrect attempts. Please wait 15 minutes before trying again.'
-        );
+    $cpRl = function_exists('auth_rate_limit_check')
+        ? auth_rate_limit_check($pdo, 'vendor_cp', $cpDims, VENDOR_CP_LOCK_SECONDS)
+        : ['allowed' => true, 'reason' => ''];
+    if (!$cpRl['allowed']) {
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, 'vendor_change_password_rate_limited', 'vendors', 'Vendor password-change throttled', $userId);
+        }
+        vendor_cp_redirect('danger', (string) $cpRl['reason']);
     }
 
     if ($currentPassword === '') {
         $errors['current_password'] = 'Please enter your current password.';
     } elseif (strlen($currentPassword) > 256) {
         $errors['current_password'] = 'Your current password is incorrect.';
+        if (function_exists('auth_rate_limit_hit')) {
+            auth_rate_limit_hit($pdo, 'vendor_cp', $cpBuckets, $userId);
+        }
     } elseif (!verify_user_password($currentPassword, (string) $vendor['password_hash'])) {
         $errors['current_password'] = 'Your current password is incorrect.';
-        $cpThrottle['count'] = (int) $cpThrottle['count'] + 1;
-        $_SESSION['vendor_cp_throttle'] = $cpThrottle;
+        if (function_exists('auth_rate_limit_hit')) {
+            auth_rate_limit_hit($pdo, 'vendor_cp', $cpBuckets, $userId);
+        }
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, 'vendor_change_password_failed', 'vendors', 'Incorrect current password on vendor change-password', $userId);
+        }
     }
 
     if ($newPassword === '') {
@@ -179,6 +191,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
         if (!verify_user_password($currentPassword, (string) $locked['password_hash'])) {
             $pdo->rollBack();
+            if (function_exists('auth_rate_limit_hit')) {
+                auth_rate_limit_hit($pdo, 'vendor_cp', $cpBuckets, $userId);
+            }
+            if (function_exists('log_system_event')) {
+                log_system_event($pdo, 'vendor_change_password_failed', 'vendors', 'Incorrect current password in locked transaction', $userId);
+            }
             vendor_cp_redirect(
                 'danger',
                 'Your current password is incorrect.',
@@ -233,6 +251,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         ? $_SESSION['auth_user']['login_instance_id']
         : null;
     revoke_all_user_login_instances($userId, $keepInstanceId, $pdo);
+    if (function_exists('auth_rate_limit_reset')) {
+        auth_rate_limit_reset($pdo, 'vendor_cp', $cpBuckets, $userId);
+    }
     unset($_SESSION['vendor_cp_throttle'], $_SESSION['_csrf_token']);
     generate_csrf_token();
 

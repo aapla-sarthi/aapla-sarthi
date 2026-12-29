@@ -47,6 +47,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Select at least one role for the user.');
                 }
 
+                $assignedNames = [];
+                foreach ($validRoleIds as $rid) {
+                    $assignedNames[] = (string) $rolesById[$rid]['name'];
+                }
+                if (in_array('member', $assignedNames, true)) {
+                    throw new RuntimeException('Member accounts cannot be created as bare user logins without a Member profile and verified registration. Use Self Registration, Free Diagnostic Registration, or Vendor Customer Registration instead.');
+                }
+
                 $pdo->beginTransaction();
                 $dupChecks = [];
                 $dupParams = [];
@@ -72,7 +80,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $assignedNames = [];
                 foreach ($validRoleIds as $rid) {
                     $insRole->execute([$newUid, $rid]);
-                    $assignedNames[] = $rolesById[$rid]['name'];
                 }
 
                 admin_audit($pdo, 'create_user', 'users', $newUid,
@@ -91,6 +98,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('You cannot deactivate or block your own active admin account.');
                 }
 
+                $assignedNames = [];
+                foreach ($validRoleIds as $rid) {
+                    $assignedNames[] = (string) $rolesById[$rid]['name'];
+                }
+                if (in_array('member', $assignedNames, true)) {
+                    throw new RuntimeException('Member accounts cannot be created as bare user logins without a Member profile and verified registration. Use Self Registration, Free Diagnostic Registration, or Vendor Customer Registration instead.');
+                }
+
                 $pdo->beginTransaction();
                 $s = $pdo->prepare('SELECT id, email, mobile, status FROM users WHERE id = ? FOR UPDATE');
                 $s->execute([$uid]);
@@ -102,8 +117,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$newStatus, $uid]);
+                if ($newStatus === 'blocked') {
+                    $pdo->prepare("UPDATE members SET status = 'blocked' WHERE user_id = ? AND status IN ('approved', 'active')")->execute([$uid]);
+                }
                 if ($newStatus !== 'active') {
                     revoke_all_user_login_instances($uid, null, $pdo);
+                    if (function_exists('log_system_event')) {
+                        log_system_event($pdo, 'admin_user_status_revoked_sessions', 'admin', 'Updated user #' . $uid . ' status to ' . $newStatus, (int) $me['id']);
+                    }
                 }
                 admin_audit($pdo, 'update_user_status', 'users', $uid,
                     ($u['email'] ?: $u['mobile'] ?: ('User #' . $uid)),
@@ -126,6 +147,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('You cannot remove the Admin role from your own account.');
                 }
 
+                $assignedNames = [];
+                foreach ($validRoleIds as $rid) {
+                    $assignedNames[] = (string) $rolesById[$rid]['name'];
+                }
+                if (in_array('member', $assignedNames, true)) {
+                    throw new RuntimeException('Member accounts cannot be created as bare user logins without a Member profile and verified registration. Use Self Registration, Free Diagnostic Registration, or Vendor Customer Registration instead.');
+                }
+
                 $pdo->beginTransaction();
                 $s = $pdo->prepare('SELECT id, email, mobile FROM users WHERE id = ? FOR UPDATE');
                 $s->execute([$uid]);
@@ -145,6 +174,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     redirect('users.php?id=' . $uid);
                 }
 
+                if (in_array('member', $newRoles, true) && !in_array('member', $oldRoles, true)) {
+                    $hasMemberProfile = $pdo->prepare('SELECT id FROM members WHERE user_id = ? LIMIT 1');
+                    $hasMemberProfile->execute([$uid]);
+                    if ($hasMemberProfile->fetchColumn() === false) {
+                        throw new RuntimeException('Cannot assign the Member role to a user without a Member profile and registration record.');
+                    }
+                }
                 $pdo->prepare('DELETE FROM user_roles WHERE user_id = ?')->execute([$uid]);
                 $ins = $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)');
                 foreach ($validRoleIds as $rid) {
@@ -426,8 +462,8 @@ require __DIR__ . '/includes/layout_top.php';
       <div class="full">
         <label>Roles <span class="req">*</span></label>
         <div class="check-grid">
-          <?php foreach ($rolesList as $r): ?>
-            <label class="check"><input type="checkbox" name="role_ids[]" value="<?= (int) $r['id'] ?>"> <?= e($r['display_name']) ?></label>
+          <?php foreach ($rolesList as $r): $isMemberRole = ($r['name'] === 'member'); ?>
+            <label class="check"><input type="checkbox" name="role_ids[]" value="<?= (int) $r['id'] ?>"<?= $isMemberRole ? ' disabled title="Member accounts must be registered through Member/Vendor registration"' : '' ?>> <?= e($r['display_name']) ?><?= $isMemberRole ? ' (use registration flow)' : '' ?></label>
           <?php endforeach; ?>
         </div>
       </div>

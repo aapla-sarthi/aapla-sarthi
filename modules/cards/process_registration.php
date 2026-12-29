@@ -255,8 +255,8 @@ if ($vendorCode !== '') {
     $distributorId = $vendorRow['distributor_id'] !== null ? (int) $vendorRow['distributor_id'] : null;
 }
 
-// Save uploaded photograph securely to assets/uploads/members/
-$uploadSubdir = 'assets/uploads/members';
+// Save uploaded photograph outside public assets in storage/private_docs/members/
+$uploadSubdir = 'storage/private_docs/members';
 $uploadDirAbs = PROJECT_ROOT . '/' . $uploadSubdir;
 if (!is_dir($uploadDirAbs) && !mkdir($uploadDirAbs, 0755, true) && !is_dir($uploadDirAbs)) {
     error_log('[Aapla Sarthi Cards] Unable to create upload directory: ' . $uploadDirAbs);

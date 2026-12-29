@@ -45,11 +45,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $clean['contact_number']
         );
         if ($dup) {
-            $errors['general'] = sprintf(
-                'An application for "%s" with this phone number or business + pincode already exists (status: %s). Please contact support if you need updates.',
-                $dup['business_name'],
-                $dup['status']
-            );
+            if (function_exists('log_system_event')) {
+                log_system_event($pdo, 'asp_duplicate_application_attempt', 'asp', 'Blocked duplicate ASP application check for pincode ' . ($clean['pincode'] ?? ''), null);
+            }
+            $errors['general'] = 'An application using these details may already exist. Please contact support if you need assistance.';
         }
     }
 

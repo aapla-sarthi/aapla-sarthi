@@ -289,6 +289,10 @@ function dist_csrf_check(): void
 {
     $token = $_POST['csrf_token'] ?? $_POST['csrf'] ?? '';
     if (!is_string($token) || !verify_csrf_token($token)) {
+        $reason = (!is_string($token) || trim($token) === '') ? 'missing_csrf_token' : 'invalid_or_expired_csrf_token';
+        if (function_exists('security_log_event')) {
+            security_log_event('csrf_validation_failed', 'distributors', 'HIGH', 'Distributor CSRF rejection: ' . $reason, null, ['reason' => $reason], true);
+        }
         http_response_code(403);
         exit('Invalid or expired security token (CSRF). Please refresh and try again.');
     }

@@ -78,6 +78,7 @@ function get_active_vendor_commission_rule(PDO $pdo, ?string $asOfDate = null): 
 
 /**
  * Pure calculation helper for vendor commission.
+ * Uses integer-paise half-up arithmetic consistent with config/app.php and card_payments.php.
  *
  * @return array{commissionable_amount: float, commission_percent: float, commission_amount: float}
  */
@@ -90,14 +91,23 @@ function calculate_vendor_commission_amount(float $commissionableAmount, float $
         throw new InvalidArgumentException('Commission percentage must be between 0 and 100.');
     }
 
-    $base = round($commissionableAmount, 2);
-    $rate = round($commissionPercent, 2);
-    $commission = round(($base * $rate) / 100, 2);
+    if (function_exists('calculate_commission_amount_decimal')) {
+        $calc = calculate_commission_amount_decimal($commissionableAmount, $commissionPercent);
+        return [
+            'commissionable_amount' => $calc['commissionable_amount'],
+            'commission_percent'    => $calc['commission_percent'],
+            'commission_amount'     => $calc['commission_amount'],
+        ];
+    }
+
+    $basePaise = max(0, (int) round($commissionableAmount * 100));
+    $rateBps   = max(0, min(10000, (int) round($commissionPercent * 100)));
+    $commPaise = intdiv(($basePaise * $rateBps) + 5000, 10000);
 
     return [
-        'commissionable_amount' => $base,
-        'commission_percent'    => $rate,
-        'commission_amount'     => $commission,
+        'commissionable_amount' => round($basePaise / 100, 2),
+        'commission_percent'    => round($rateBps / 100, 2),
+        'commission_amount'     => round($commPaise / 100, 2),
     ];
 }
 
@@ -127,34 +137,28 @@ function record_vendor_registration_commission(
             $startedTx = true;
         }
 
-        // 1. Lock & fetch the registration + verified payment
-        $regSql = "
-            SELECT
-                mr.id AS registration_id,
-                mr.vendor_id,
-                mr.status AS registration_status,
-                mr.amount AS registration_amount,
-                mr.registration_date,
-                p.id AS payment_id,
-                p.amount AS payment_amount,
-                p.refunded_amount,
-                p.status AS payment_status,
-                p.verification_status
-            FROM member_registrations mr
-            INNER JOIN payments p ON p.registration_id = mr.id
-            WHERE mr.id = :registration_id
-              AND p.status = 'successful'
-              AND p.verification_status = 'verified'
-            ORDER BY p.id DESC
-            LIMIT 1
-            FOR UPDATE
-        ";
+        $hasPlanKeyStmt = $pdo->prepare(
+            "SELECT 1 FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'member_registrations' AND COLUMN_NAME = 'plan_key' LIMIT 1"
+        );
+        $hasPlanKeyStmt->execute();
+        $planColSelect = $hasPlanKeyStmt->fetchColumn() !== false ? ', mr.plan_key' : '';
 
-        $regStmt = $pdo->prepare($regSql);
-        $regStmt->execute([':registration_id' => $registrationId]);
-        $row = $regStmt->fetch();
+        // 1. Acquire row locks in canonical order (payments -> member_registrations) matching cards_settle & admin_approve_cash_payment
+        $payStmt = $pdo->prepare(
+            "SELECT id AS payment_id, amount AS payment_amount, refunded_amount, status AS payment_status, verification_status
+             FROM payments
+             WHERE registration_id = :registration_id
+               AND status = 'successful'
+               AND verification_status = 'verified'
+             ORDER BY id DESC
+             LIMIT 1
+             FOR UPDATE"
+        );
+        $payStmt->execute([':registration_id' => $registrationId]);
+        $payRow = $payStmt->fetch();
 
-        if (!$row) {
+        if (!$payRow) {
             if ($startedTx) {
                 $pdo->rollBack();
             }
@@ -165,6 +169,30 @@ function record_vendor_registration_commission(
                 'message'       => 'No verified successful payment found for this registration.',
             ];
         }
+
+        $regStmt = $pdo->prepare(
+            "SELECT mr.id AS registration_id, mr.vendor_id, mr.status AS registration_status,
+                    mr.amount AS registration_amount, mr.registration_date{$planColSelect}
+             FROM member_registrations mr
+             WHERE mr.id = :registration_id
+             LIMIT 1
+             FOR UPDATE"
+        );
+        $regStmt->execute([':registration_id' => $registrationId]);
+        $regRow = $regStmt->fetch();
+
+        if (!$regRow) {
+            if ($startedTx) {
+                $pdo->rollBack();
+            }
+            return [
+                'success'       => false,
+                'created'       => false,
+                'commission_id' => null,
+                'message'       => 'Registration record not found.',
+            ];
+        }
+        $row = array_merge($regRow, $payRow);
 
         if ($row['vendor_id'] === null) {
             if ($startedTx) {
@@ -193,16 +221,36 @@ function record_vendor_registration_commission(
         $vendorId = (int) $row['vendor_id'];
         $paymentId = (int) $row['payment_id'];
 
-        // 2. Idempotency check (matches trg_commission_ledger_before_insert key format)
+        // 2. Idempotency check across both registration-sourced and payment-sourced ledger formats (locked)
         $commissionKey = sprintf('vendor:%d:member_registration:%d', $vendorId, $registrationId);
+        $paymentKey = sprintf('vendor:%d:payment:%d', $vendorId, $paymentId);
 
         $dupStmt = $pdo->prepare("
-            SELECT id, commission_amount, status, payment_status
-            FROM commission_ledger
-            WHERE commission_key = :commission_key
+            SELECT cl.id, cl.commission_amount, cl.status, cl.payment_status
+            FROM commission_ledger cl
+            LEFT JOIN payments p ON p.id = cl.source_payment_id
+            WHERE cl.recipient_type = 'vendor'
+              AND cl.vendor_id = :vendor_id
+              AND cl.status <> 'cancelled'
+              AND (
+                  cl.commission_key = :commission_key
+                  OR cl.commission_key = :payment_key
+                  OR cl.source_registration_id = :reg_id_1
+                  OR cl.source_payment_id = :payment_id
+                  OR p.registration_id = :reg_id_2
+              )
+            ORDER BY cl.id ASC
             LIMIT 1
+            FOR UPDATE
         ");
-        $dupStmt->execute([':commission_key' => $commissionKey]);
+        $dupStmt->execute([
+            ':vendor_id'      => $vendorId,
+            ':commission_key' => $commissionKey,
+            ':payment_key'    => $paymentKey,
+            ':reg_id_1'       => $registrationId,
+            ':payment_id'     => $paymentId,
+            ':reg_id_2'       => $registrationId,
+        ]);
         $existing = $dupStmt->fetch();
 
         if ($existing) {
@@ -218,7 +266,22 @@ function record_vendor_registration_commission(
             ];
         }
 
-        // 3. Determine commissionable base (verified net amount) & active rule
+        // Reject if a cancelled ledger row still occupies this commission_key — never treat a cancelled row as an active commission.
+        $cancKeyStmt = $pdo->prepare("SELECT id, status FROM commission_ledger WHERE commission_key = :k AND status = 'cancelled' LIMIT 1 FOR UPDATE");
+        $cancKeyStmt->execute([':k' => $commissionKey]);
+        if ($cancKeyStmt->fetch()) {
+            if ($startedTx) {
+                $pdo->rollBack();
+            }
+            return [
+                'success'       => false,
+                'created'       => false,
+                'commission_id' => null,
+                'message'       => 'A cancelled commission entry already occupies this source key and requires Admin reconciliation.',
+            ];
+        }
+
+        // 3. Determine commissionable base (verified net amount) & active rule (preserving special plan rules)
         $netAmount = max(0.00, (float) $row['payment_amount'] - (float) $row['refunded_amount']);
         if ($netAmount <= 0.0) {
             if ($startedTx) {
@@ -231,8 +294,13 @@ function record_vendor_registration_commission(
                 'message'       => 'Net verified amount is zero (fully refunded); no commission accrues.',
             ];
         }
-        $regDate = substr((string) $row['registration_date'], 0, 10);
-        $rule = get_active_vendor_commission_rule($pdo, $regDate);
+        $planKey = strtolower(trim((string) ($row['plan_key'] ?? '')));
+        if (in_array($planKey, ['resort_gold', 'beauty_gold'], true)) {
+            $rule = ['rule_id' => null, 'commission_percent' => 10.00];
+        } else {
+            $regDate = substr((string) $row['registration_date'], 0, 10);
+            $rule = get_active_vendor_commission_rule($pdo, $regDate);
+        }
         $calc = calculate_vendor_commission_amount($netAmount, $rule['commission_percent']);
 
         // 4. Insert into commission_ledger (trigger populates pending_amount & commission_key)
@@ -320,7 +388,7 @@ function record_vendor_registration_commission(
                 $again = $pdo->prepare('SELECT id, commission_amount, status, payment_status FROM commission_ledger WHERE commission_key = :k LIMIT 1');
                 $again->execute([':k' => $commissionKey]);
                 $dup = $again->fetch();
-                if ($dup) {
+                if ($dup && (string) ($dup['status'] ?? '') !== 'cancelled') {
                     return [
                         'success'       => true,
                         'created'       => false,

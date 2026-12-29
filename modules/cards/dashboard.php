@@ -170,7 +170,10 @@ $fmtDate = static function (?string $dt): string {
             <?php
             $photoPathRaw = trim((string) ($member['photograph_path'] ?? ''));
             $photoClean   = ltrim(str_replace('\\', '/', $photoPathRaw), '/');
-            $hasPhotoFile = $photoClean !== '' && is_file(PROJECT_ROOT . '/' . $photoClean);
+            $hasPhotoFile = $photoClean !== ''
+                && !str_contains($photoClean, '..')
+                && preg_match('~^(?:storage/private_docs/members|assets/uploads/members|storage/vendor_member_photos)/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoClean) === 1
+                && is_file(PROJECT_ROOT . '/' . $photoClean);
             $initials     = strtoupper(substr(trim((string) $member['full_name']), 0, 1) ?: 'M');
             $fullAddr     = trim((string) $member['address']);
             if (!empty($member['landmark'])) {
@@ -187,7 +190,7 @@ $fmtDate = static function (?string $dt): string {
                 <aside class="as-dash-panel">
                     <div class="as-profile-head">
                         <?php if ($hasPhotoFile): ?>
-                            <img class="as-avatar" src="<?php echo $esc($basePath . $photoClean); ?>" alt="<?php echo $esc($member['full_name']); ?>">
+                            <img class="as-avatar" src="photo.php?member_id=<?php echo (int) $member['id']; ?>" alt="<?php echo $esc($member['full_name']); ?>">
                         <?php else: ?>
                             <div class="as-avatar" aria-hidden="true"><?php echo $esc($initials); ?></div>
                         <?php endif; ?>

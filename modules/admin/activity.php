@@ -45,7 +45,7 @@ if (get('export') === 'csv') {
         $line = [$r['created_at'], $r['who'], $r['action'], $r['module'], $r['record_id'],
                  describe_audit($r['previous_values'], $r['new_values']), $r['ip_address']];
         // Neutralise spreadsheet formulas (CSV injection).
-        fputcsv($out, array_map(fn($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v, $line));
+        fputcsv($out, array_map('sanitize_csv_cell', $line));
     }
     exit;
 }

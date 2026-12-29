@@ -44,6 +44,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $flashes = cards_take_flashes();
+if ($error === '' && function_exists('take_auth_revoked_notice')) {
+    $revokedNotice = take_auth_revoked_notice();
+    if ($revokedNotice !== null) {
+        $error = $revokedNotice;
+    }
+}
 
 $basePath  = '../../';
 require_once __DIR__ . '/includes/card_language.php';

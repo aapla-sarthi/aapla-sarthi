@@ -1,0 +1,32 @@
+# Aapla Sarthi — Defense-in-depth Apache security hardening (VULN-10 / VULN-11)
+Options -Indexes
+
+# Block direct HTTP access to sensitive database, backup, config, and repo metadata files
+<FilesMatch "(^\.env|^\.git|^\.user\.ini|\.(sql|bak|log|ini|lock|sh)|\.before-)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Suppress PHP version exposure where mod_php is active
+<IfModule mod_php8.c>
+    php_flag expose_php Off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag expose_php Off
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always unset X-Powered-By
+    Header unset X-Powered-By
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    # HSTS is sent only when HTTPS is active (confirmed coverage on primary HTTPS origin)
+    Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+</IfModule>

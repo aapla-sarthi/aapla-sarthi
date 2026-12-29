@@ -57,10 +57,18 @@ jobs:
             --exclude='/.env' \
             --exclude='/.env.*' \
             --exclude='/.htaccess' \
+            --exclude='/.user.ini' \
             --exclude='/assets/uploads/' \
             --exclude='/storage/private_docs/' \
             --exclude='/storage/vendor_member_photos/' \
+            --exclude='/database/' \
             --exclude='/database/build/' \
+            --exclude='*.sql' \
+            --exclude='*.bak' \
+            --exclude='*.before-*' \
+            --exclude='**/tests/' \
+            --exclude='**/tools/' \
+            --exclude='/phpunit.xml*' \
             -e "ssh -i ~/.ssh/id_ed25519 -p $SSH_PORT -o StrictHostKeyChecking=yes" \
             ./ "$SSH_USER@$SSH_HOST:$REMOTE_PATH/"
 

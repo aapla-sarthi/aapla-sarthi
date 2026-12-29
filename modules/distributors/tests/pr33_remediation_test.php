@@ -497,13 +497,13 @@ try {
     try {
         $bootstrapPath = dirname(__DIR__) . '/includes/bootstrap.php';
 
-        // F4a: Check default mail.transport in an isolated child PHP process without forced AAPLA_MAIL_TRANSPORT/MAIL_MAILER.
+        // F4a: Check default mail.transport in an isolated child PHP process without forced or .env-injected mail transport.
         $f4aRes = t_run_php_snippet(
             $runId,
             'f4a',
-            "<?php\ndeclare(strict_types=1);\n\$_SERVER['REQUEST_METHOD'] = 'CLI';\nrequire_once " . var_export($bootstrapPath, true) . ";\necho strtolower((string) (dist_config()['mail']['transport'] ?? ''));\n",
+            "<?php\ndeclare(strict_types=1);\n\$_SERVER['REQUEST_METHOD'] = 'CLI';\n\$_ENV['AAPLA_MAIL_TRANSPORT'] = '';\n\$_SERVER['AAPLA_MAIL_TRANSPORT'] = '';\n\$_ENV['MAIL_MAILER'] = '';\n\$_SERVER['MAIL_MAILER'] = '';\nrequire_once " . var_export($bootstrapPath, true) . ";\necho strtolower((string) (dist_config()['mail']['transport'] ?? ''));\n",
             [],
-            t_child_env($actualDb, ['AAPLA_MAIL_TRANSPORT' => null, 'MAIL_MAILER' => null])
+            t_child_env($actualDb, ['AAPLA_MAIL_TRANSPORT' => '', 'MAIL_MAILER' => ''])
         );
         $transportDefault = $f4aRes['out'];
         $f4aErr = $f4aRes['err'];

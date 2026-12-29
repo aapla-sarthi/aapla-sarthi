@@ -204,7 +204,7 @@ function vp_is_cash_payment_row(?array $payRow): bool
     }
     $gw = strtolower(trim((string) ($payRow['gateway'] ?? '')));
     $pm = strtolower(trim((string) ($payRow['payment_method'] ?? '')));
-    return $gw === 'vendor_cash' || $gw === 'cash' || $pm === 'cash';
+    return in_array($gw, ['vendor_cash', 'cash-vendor', 'cash'], true) || $pm === 'cash';
 }
 
 function write_single_audit(PDO $pdo, int $userId, string $action, string $recordId, string $note): void
@@ -235,6 +235,104 @@ function vp_audit_safe(PDO $pdo, int $userId, string $action, string $recordId, 
     } catch (Throwable $e) {
         error_log('[register_customer] audit failed: ' . $e->getMessage());
     }
+}
+
+function vp_create_member_card_for_registration(
+    PDO $pdo,
+    int $registrationId,
+    int $memberId,
+    string $cardType,
+    ?array $dates,
+    string $status,
+    bool $isPaid,
+    ?string $planKey = null
+): int {
+    $type = strtolower(trim($cardType));
+    if (!in_array($type, ['health', 'gold', 'diagnostic', 'addon_resort'], true)) {
+        return 0;
+    }
+
+    $existingStmt = $pdo->prepare(
+        'SELECT id FROM member_cards WHERE registration_id = :rid OR (member_id = :mid AND card_type = :ct) LIMIT 1 FOR UPDATE'
+    );
+    $existingStmt->execute([':rid' => $registrationId, ':mid' => $memberId, ':ct' => $type]);
+    $existingId = $existingStmt->fetchColumn();
+    if ($existingId !== false) {
+        return (int) $existingId;
+    }
+
+    $prefix = match ($type) {
+        'gold'         => 'G',
+        'diagnostic'   => 'D',
+        'addon_resort' => 'A',
+        default        => 'H',
+    };
+
+    $cardNumber = '';
+    $cardCheck = $pdo->prepare('SELECT 1 FROM member_cards WHERE card_number = :num LIMIT 1');
+    for ($i = 0; $i < 15; $i++) {
+        $candidate = $prefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(4)));
+        $cardCheck->execute([':num' => $candidate]);
+        if ($cardCheck->fetchColumn() === false) {
+            $cardNumber = $candidate;
+            break;
+        }
+    }
+    if ($cardNumber === '') {
+        $cardNumber = $prefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(6)));
+    }
+
+    $verificationToken = bin2hex(random_bytes(32));
+    $hasPlanKey = function_exists('cards_table_has_column') && cards_table_has_column($pdo, 'member_cards', 'plan_key');
+
+    $cols = [
+        'registration_id',
+        'member_id',
+        'card_type',
+        'card_number',
+        'verification_token',
+        'generation_status',
+        'status',
+        'registration_date',
+    ];
+    $vals = [
+        ':rid',
+        ':mid',
+        ':ct',
+        ':cnum',
+        ':vtok',
+        "'pending'",
+        ':cst',
+        'NOW()',
+    ];
+    $params = [
+        ':rid'  => $registrationId,
+        ':mid'  => $memberId,
+        ':ct'   => $type,
+        ':cnum' => $cardNumber,
+        ':vtok' => $verificationToken,
+        ':cst'  => $status,
+    ];
+
+    if ($isPaid && $dates !== null) {
+        $cols[] = 'payment_date';
+        $vals[] = 'NOW()';
+        $cols[] = 'activation_date';
+        $vals[] = ':act';
+        $params[':act'] = $dates['act_ymd'] . ' 00:00:00';
+        $cols[] = 'expiry_date';
+        $vals[] = ':exp';
+        $params[':exp'] = $dates['exp_ymd'];
+    }
+    if ($hasPlanKey && $planKey !== null && $planKey !== '') {
+        $cols[] = 'plan_key';
+        $vals[] = ':pkey';
+        $params[':pkey'] = $planKey;
+    }
+
+    $sql = sprintf('INSERT INTO member_cards (%s) VALUES (%s)', implode(', ', $cols), implode(', ', $vals));
+    $pdo->prepare($sql)->execute($params);
+    return (int) $pdo->lastInsertId();
 }
 
 function paid_card_schedule(string $regDateStr, string $cardType, float $amount): ?array
@@ -401,6 +499,9 @@ function vp_fetch_payment(string $paymentId): array
         $res = cards_api('payments/' . $paymentId);
     } catch (Throwable $e) {
         error_log('[register_customer] Razorpay payment fetch failed: ' . $e->getMessage());
+        if (function_exists('security_log_event')) {
+            security_log_event('vendor_razorpay_fetch_failed', 'payments', 'MEDIUM', 'Vendor Razorpay payment fetch failed (' . get_class($e) . ')', null);
+        }
         throw new VpUserError('Could not confirm the payment with Razorpay. Please try again.');
     }
     return is_array($res) ? $res : [];
@@ -591,6 +692,11 @@ function vp_settle_registration_payment(
             throw new VpUserError('This registration has a Razorpay order. Use "Check Payment Status" instead of cash confirmation.');
         }
 
+        // Approved policy (NEW-SEC-02 Option B): Vendors cannot self-verify or settle cash payments.
+        if ($cashMode && $nextStatus === 'successful') {
+            throw new VpUserError('Cash payments require independent Admin verification and cannot be self-verified by a Vendor.');
+        }
+
         if ($nextStatus === 'successful') {
             if ($viaGateway) {
                 if ($gatewayOrderId === null || $gatewayPaymentId === null || $paidPaise === null) {
@@ -655,20 +761,34 @@ function vp_settle_registration_payment(
 
             if ($sched) {
                 $nextCardStatus = ($sched['act_ymd'] > $todayIst) ? 'inactive' : 'active';
-                $pdo->prepare(
-                    'UPDATE member_cards
-                     SET status = :cst,
-                         payment_date = COALESCE(payment_date, NOW()),
-                         activation_date = :act,
-                         expiry_date = :exp
-                     WHERE registration_id = :rid
-                       AND status IN ("pending", "inactive", "active")'
-                )->execute([
-                    ':cst' => $nextCardStatus,
-                    ':act' => $sched['act_ymd'] . ' 00:00:00',
-                    ':exp' => $sched['exp_ymd'],
-                    ':rid' => $regId,
-                ]);
+                $existingCardStmt = $pdo->prepare('SELECT id FROM member_cards WHERE registration_id = :rid LIMIT 1 FOR UPDATE');
+                $existingCardStmt->execute([':rid' => $regId]);
+                if ($existingCardStmt->fetchColumn() !== false) {
+                    $pdo->prepare(
+                        'UPDATE member_cards
+                         SET status = :cst,
+                             payment_date = COALESCE(payment_date, NOW()),
+                             activation_date = :act,
+                             expiry_date = :exp
+                         WHERE registration_id = :rid
+                           AND status IN ("pending", "inactive", "active")'
+                    )->execute([
+                        ':cst' => $nextCardStatus,
+                        ':act' => $sched['act_ymd'] . ' 00:00:00',
+                        ':exp' => $sched['exp_ymd'],
+                        ':rid' => $regId,
+                    ]);
+                } else {
+                    vp_create_member_card_for_registration(
+                        $pdo,
+                        $regId,
+                        (int) $regRow['member_id'],
+                        (string) $regRow['card_type'],
+                        $sched,
+                        $nextCardStatus,
+                        true
+                    );
+                }
             }
 
             if ($payRow) {
@@ -726,8 +846,16 @@ function vp_settle_registration_payment(
             ->execute([':st' => $nextStatus, ':rid' => $regId]);
 
         if ($payRow) {
-            $pdo->prepare('UPDATE payments SET status = :st WHERE id = :pid')
-                ->execute([':st' => $nextStatus, ':pid' => (int) $payRow['id']]);
+            $pdo->prepare(
+                'UPDATE payments
+                 SET status = :st,
+                     verification_status = CASE WHEN :vst = "failed" THEN "failed" ELSE verification_status END
+                 WHERE id = :pid'
+            )->execute([
+                ':st'  => $nextStatus,
+                ':vst' => $nextStatus,
+                ':pid' => (int) $payRow['id'],
+            ]);
         }
 
         write_single_audit($pdo, $vendorUserId, 'vendor_payment_' . $nextStatus, (string) $regId, 'Updated ' . $txId . ' to ' . $nextStatus);
@@ -801,6 +929,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pInfo = vp_get_vendor_payment($pdo, $regId, $vendorId);
+                if (vp_is_cash_payment_row($pInfo)) {
+                    throw new VpUserError('Cash payments require independent Admin verification.');
+                }
                 if (!in_array((string) ($pInfo['reg_status'] ?? ''), ['pending', 'failed'], true)) {
                     throw new VpUserError('Only pending or failed registrations can be verified.');
                 }
@@ -813,6 +944,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if (!vp_signature_valid($rzpOrderId, $rzpPaymentId, $rzpSignature)) {
                     vp_audit_safe($pdo, $vendorUserId, 'vendor_payment_signature_failed', (string) $regId, 'Invalid signature for ' . $rzpPaymentId);
+                    if (function_exists('security_log_event')) {
+                        security_log_event('vendor_payment_signature_failed', 'payments', 'HIGH', 'Invalid Razorpay signature on vendor payment verification', $vendorUserId, ['reg_id' => $regId], true);
+                    }
                     throw new VpUserError('Payment signature verification failed.');
                 }
 
@@ -840,7 +974,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pCheck = vp_get_vendor_payment($pdo, $regId, $vendorId);
                     $isCashPending = vp_is_cash_payment_row($pCheck);
                     if ($isCashPending) {
-                        $_SESSION['vcr_saved'] = vp_settle_registration_payment($pdo, $vendorId, $vendorUserId, $regId, 'successful', null, null, 'cash', null, false, true);
+                        vp_audit_safe($pdo, $vendorUserId, 'vendor_cash_self_verify_denied', (string) $regId, 'Blocked vendor self-verification attempt on cash registration #' . $regId);
+                        if (function_exists('security_log_event')) {
+                            security_log_event('vendor_cash_self_verify_denied', 'payments', 'HIGH', 'Vendor attempted to self-verify pending cash payment', $vendorUserId, ['reg_id' => $regId], true);
+                        }
+                        throw new VpUserError('Cash payments require independent Admin verification and cannot be self-verified by a Vendor.');
                     } elseif ($rzpEnabled) {
                         // Never trust the vendor: ask Razorpay whether the order was really paid.
                         $_SESSION['vcr_saved'] = vp_sync_from_razorpay($pdo, $vendorId, $vendorUserId, $regId);
@@ -948,13 +1086,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $isCashMode = ($old['payment_mode'] === 'cash');
                     $memberCode = make_member_code($pdo);
                     $payRef     = make_pay_ref($pdo, $isCashMode ? 'CASH_' : 'PAY_');
-                    $todayIst   = (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
-                    $dates      = paid_card_schedule($todayIst, (string) $chosen['card_type'], (float) $chosen['amount']);
 
-                    $memberInitStatus = ($isCashMode && $dates)
-                        ? (($dates['act_ymd'] > $todayIst) ? 'approved' : 'active')
-                        : 'pending';
-                    $regInitStatus = $isCashMode ? 'successful' : 'pending';
+                    // Both Razorpay and Cash start pending/unverified until gateway capture or independent Admin cash approval (NEW-SEC-02 Option B).
+                    $memberInitStatus = 'pending';
+                    $regInitStatus    = 'pending';
 
                     $pdo->prepare(
                         'INSERT INTO members
@@ -978,26 +1113,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'INSERT INTO member_registrations
                            (member_id, vendor_id, registration_type, card_type, status, amount, registration_date, activation_date, expiry_date, terms_accepted)
                          VALUES
-                           (:mid, :vid, "vendor", :ct, :st, :amt, NOW(), :act, :exp, 1)'
+                           (:mid, :vid, "vendor", :ct, :st, :amt, NOW(), NULL, NULL, 1)'
                     )->execute([
                         ':mid' => $memberId,
                         ':vid' => $vendorId,
                         ':ct'  => $chosen['card_type'],
                         ':st'  => $regInitStatus,
                         ':amt' => $chosen['amount'],
-                        ':act' => $dates ? $dates['act_ymd'] : null,
-                        ':exp' => $dates ? $dates['exp_ymd'] : null,
                     ]);
                     $regId = (int) $pdo->lastInsertId();
 
+                    vp_create_member_card_for_registration(
+                        $pdo,
+                        $regId,
+                        $memberId,
+                        (string) $chosen['card_type'],
+                        null,
+                        'pending',
+                        false,
+                        (string) $chosen['key']
+                    );
+
                     if ($isCashMode) {
+                        if (function_exists('log_system_event')) {
+                            log_system_event(
+                                $pdo,
+                                'vendor_cash_payment_recorded',
+                                'vendors',
+                                sprintf('Vendor #%d submitted cash payment %s for reg #%d (%s, INR %.2f) — pending Admin verification', $vendorId, $payRef, $regId, $memberCode, (float) $chosen['amount']),
+                                $vendorUserId
+                            );
+                        }
                         $orderId      = 'CASH-' . $regId . '-' . substr($payRef, -6);
                         $gatewayLabel = 'vendor_cash';
                         $pdo->prepare(
                             'INSERT INTO payments
-                               (registration_id, member_id, gateway, gateway_order_id, gateway_transaction_id, amount, payment_method, status, verification_status, payment_date, verification_date)
+                               (registration_id, member_id, gateway, gateway_order_id, gateway_transaction_id, amount, payment_method, status, verification_status)
                              VALUES
-                               (:rid, :mid, :gw, :ord, :txid, :amt, "cash", "successful", "verified", NOW(), NOW())'
+                               (:rid, :mid, :gw, :ord, :txid, :amt, "cash", "pending", "unverified")'
                         )->execute([
                             ':rid'  => $regId,
                             ':mid'  => $memberId,
@@ -1007,14 +1160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             ':amt'  => $chosen['amount'],
                         ]);
 
-                        if ((float) $chosen['amount'] > 0) {
-                            $commRes = record_vendor_registration_commission($pdo, $regId, $vendorUserId);
-                            if (empty($commRes['success'])) {
-                                throw new RuntimeException((string) ($commRes['message'] ?? 'Unable to record vendor commission.'));
-                            }
-                        }
-
-                        write_single_audit($pdo, $vendorUserId, 'vendor_customer_reg_cash_paid', (string) $regId, 'Cash collected ' . $memberCode . ' / ' . $payRef);
+                        write_single_audit($pdo, $vendorUserId, 'vendor_customer_reg_cash_pending', (string) $regId, 'Submitted pending cash registration ' . $memberCode . ' / ' . $payRef . ' for Admin verification');
                     } else {
                         $orderId      = 'ORD_' . $regId . '_' . substr($payRef, -6);
                         $gatewayLabel = 'razorpay_test';
@@ -1066,7 +1212,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $gotLock = false;
                     }
                     $_SESSION['vcr_saved'] = $isCashMode
-                        ? 'Cash collected & confirmed (' . $payRef . ') for ' . $memberCode . ' — ' . $old['full_name'] . ' | Paid: ₹' . number_format((float) $chosen['amount'], 2)
+                        ? 'Cash registration submitted (' . $payRef . ') for ' . $memberCode . ' — ' . $old['full_name'] . ' | Amount: ₹' . number_format((float) $chosen['amount'], 2) . '. Pending Admin verification before card activation and vendor commission approval.'
                         : 'Saved ' . $memberCode . ' for ' . $old['full_name'] . ' | Order: ' . $orderId . ' | Payable: ₹' . number_format((float) $chosen['amount'], 2);
                     vp_redirect_self();
                 } catch (Throwable $e) {
@@ -1268,8 +1414,8 @@ if (is_file($header)) require_once $header;
             Cash Collected in Person (Vendor)
           </label>
         </div>
-        <div id="cashNoteBox" style="display:none; background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; padding:8px 12px; border-radius:8px; font-size:13px; margin-top:6px;">
-          Collect ₹<span id="cashAmtView">0.00</span> cash in person from the customer before submitting. Registration and 20% vendor commission will be confirmed immediately.
+        <div id="cashNoteBox" style="display:none; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:8px 12px; border-radius:8px; font-size:13px; margin-top:6px;">
+          Collect ₹<span id="cashAmtView">0.00</span> cash in person from the customer. The payment, card activation, and 20% vendor commission remain <strong>Pending</strong> until independently verified and approved by an Admin.
         </div>
       </div>
       <div class="vcr-full">
@@ -1377,10 +1523,7 @@ if (is_file($header)) require_once $header;
                       <input type="hidden" name="update_payment_status" value="1">
                       <input type="hidden" name="reg_id" value="<?= (int) $r['reg_id'] ?>">
                       <?php if ($isCashRow): ?>
-                        <button type="submit" name="next_status" value="successful" class="vcr-btn-ok"
-                                onclick="return confirm('Confirm cash of ₹<?= h(number_format((float) $r['amount'], 2)) ?> has been collected from this member?');">
-                          Confirm Cash Collected
-                        </button>
+                        <span style="display:inline-flex;align-items:center;padding:5px 9px;border-radius:6px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;">Awaiting Admin Verification</span>
                       <?php elseif ($canCheckPay): ?>
                         <button type="submit" name="next_status" value="successful" class="vcr-btn-ok">
                           <?= $rzpEnabled ? 'Check Payment Status' : 'Verify Paid (DEV)' ?>
@@ -1502,7 +1645,7 @@ if (is_file($header)) require_once $header;
     }
     if (submitBtn) {
       submitBtn.textContent = isCash
-        ? 'Register & Confirm Cash Payment (₹' + formatted + ')'
+        ? 'Submit Cash Registration (Pending Admin Approval · ₹' + formatted + ')'
         : 'Create Registration & Payment Request';
     }
   }

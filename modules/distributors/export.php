@@ -37,6 +37,10 @@ dist_audit(
 $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $distributor['distributor_code']) ?: 'distributor';
 $filename = 'distributor-ledger-' . $safeCode . '-' . date('Ymd-His') . '.csv';
 
+if (function_exists('dist_audit')) {
+    dist_audit($pdo, 'export_distributor_ledger_csv', 'commission_ledger', (string) ($distributor['id'] ?? ''), 'Exported distributor commission ledger CSV (' . count($ledger['rows']) . ' rows)', (int) ($distributor['user_id'] ?? 0));
+}
+
 header('Content-Type: text/csv; charset=UTF-8');
 header('Content-Disposition: attachment; filename="' . $filename . '"');
 header('Cache-Control: no-store, no-cache, must-revalidate');

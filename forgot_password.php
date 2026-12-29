@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Server-side DB + session throttle: max 5 reset requests per 15 minutes per IP / target.
-    $clientIp = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $clientIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
     $now = time();
     $attempts = array_values(array_filter(
         is_array($_SESSION['pw_reset_attempts'] ?? null) ? $_SESSION['pw_reset_attempts'] : [],
@@ -93,11 +93,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $uid = (int) $user['id'];
             $rawToken = create_password_reset_token($pdo, $uid, 3600);
 
-            $baseUrl = app_config('url');
-            $relUrl = app_url('reset_password.php?token=' . urlencode($rawToken));
-            $resetUrl = (is_string($baseUrl) && $baseUrl !== '')
-                ? rtrim($baseUrl, '/') . '/reset_password.php?token=' . urlencode($rawToken)
-                : $relUrl;
+            $resetUrl = function_exists('app_canonical_url')
+                ? app_canonical_url('reset_password.php?token=' . urlencode($rawToken))
+                : app_url('reset_password.php?token=' . urlencode($rawToken));
 
             $mail = email_template($pdo, 'password_reset', [
                 'name'       => (string) $user['email'],

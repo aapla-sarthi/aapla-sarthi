@@ -1,4 +1,11 @@
-Options -Indexes
-<FilesMatch "\.(php|phtml|php3|php4|php5|php7|php8|phar)$">
-  Require all denied
-</FilesMatch>
+# Deny direct HTTP access to vendor customer photos (served exclusively via modules/vendors/customer_photo.php).
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
+<IfModule mod_autoindex.c>
+    Options -Indexes
+</IfModule>
