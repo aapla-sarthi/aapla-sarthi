@@ -59,6 +59,9 @@ $allowed = match ($role) {
 };
 
 if (!$allowed) {
+    if (function_exists('security_log_event')) {
+        security_log_event('discount_evidence_access_denied', 'discounts', 'HIGH', 'Unauthorized discount evidence download blocked', $uid, [], true);
+    }
     http_response_code(403);
     exit('You are not authorized to access this evidence file.');
 }
@@ -85,6 +88,9 @@ if (!in_array($mime, $allowedMimes, true)) {
 }
 
 $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', (string) ($row['receipt_filename'] ?: 'evidence'));
+if (function_exists('log_audit')) {
+    log_audit($pdo, 'view_discount_evidence', 'discount_transactions', (string) $safeName, 'Served evidence via role=' . $role);
+}
 header('Content-Type: ' . $mime);
 header('Content-Length: ' . (string) filesize($fullPath));
 header('Content-Disposition: inline; filename="' . $safeName . '"');

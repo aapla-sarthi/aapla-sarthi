@@ -51,7 +51,10 @@ check(!$countCredits(),'no unpaid awards');
 $paid = cards_review_orders($db,$card,$gateway('captured'));
 check($paid['paid'] && !cards_pending_applications($db,4),'capture recovered after interruption');
 check($get('SELECT status FROM members WHERE id=4')==='pending','recovery never approves account');
-check($countCredits()===2,'one credit per recipient');
+check($countCredits()===1
+    && $get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON l.source_payment_id=p.id WHERE p.registration_id=32 AND l.recipient_type='vendor'")===1
+    && $get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON l.source_payment_id=p.id WHERE p.registration_id=32 AND l.recipient_type='distributor'")===0,
+    'Vendor-only commission credited once on recovered Vendor+Distributor registration');
 check($get("SELECT COUNT(*) FROM audit_logs a JOIN payments p ON p.id=a.record_id
     WHERE p.registration_id=32 AND a.action='receipt_issued'")===1,'one receipt after recovery');
 rejected(fn()=>cards_order($db,32,4,false,32,$never,$review),'late retry cannot reopen settled application');

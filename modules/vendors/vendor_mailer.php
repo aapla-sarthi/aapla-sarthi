@@ -588,14 +588,9 @@ if (!function_exists('send_vendor_approval_email')) {
             return false;
         }
 
-        $relativeLogin = function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php';
-        if (preg_match('#^https?://#i', $relativeLogin)) {
-            $fullLoginUrl = $relativeLogin;
-        } else {
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $fullLoginUrl = $scheme . '://' . $host . '/' . ltrim($relativeLogin, '/');
-        }
+        $fullLoginUrl = function_exists('app_canonical_url')
+            ? app_canonical_url('modules/vendors/login.php')
+            : (function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php');
 
         try {
             $pdo = get_db_connection();
@@ -626,14 +621,9 @@ if (!function_exists('send_vendor_status_email')) {
             return false;
         }
 
-        $relativeLogin = function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php';
-        if (preg_match('#^https?://#i', $relativeLogin)) {
-            $fullLoginUrl = $relativeLogin;
-        } else {
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $fullLoginUrl = $scheme . '://' . $host . '/' . ltrim($relativeLogin, '/');
-        }
+        $fullLoginUrl = function_exists('app_canonical_url')
+            ? app_canonical_url('modules/vendors/login.php')
+            : (function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php');
 
         try {
             $pdo = get_db_connection();

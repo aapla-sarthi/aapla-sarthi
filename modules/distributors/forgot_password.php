@@ -7,6 +7,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';
 
 $submitted = false;
+$rateLimited = false;
 $devLink = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -14,12 +15,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = strtolower(trim((string) ($_POST['email'] ?? '')));
     $submitted = true;
 
+    $clientIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $ipBucket = $clientIp !== '' ? ('distfp_ip:' . substr(hash('sha256', $clientIp), 0, 28)) : 'distfp_ip:unknown';
+    $emailBucket = $email !== '' ? ('distfp_id:' . substr(hash('sha256', $email), 0, 28)) : '';
+    $globalBucket = 'distfp_global';
+    $rlAllowed = true;
+
+    if (function_exists('auth_rate_limit_check')) {
+        $dims = [
+            ['bucket' => $ipBucket, 'max' => 5, 'progressive' => false],
+            ['bucket' => $globalBucket, 'max' => 50, 'progressive' => false],
+        ];
+        if ($emailBucket !== '') {
+            $dims[] = ['bucket' => $emailBucket, 'max' => 5, 'progressive' => false];
+        }
+        $rl = auth_rate_limit_check($pdo, 'dist_fp', $dims, 900);
+        if (!$rl['allowed']) {
+            $rlAllowed = false;
+            $rateLimited = true;
+            if (function_exists('log_system_event')) {
+                log_system_event($pdo, 'distributor_pwreset_rate_limited', 'distributors', 'Distributor forgot-password rate limit reached', null);
+            }
+        }
+    }
+
     if (
-        $email !== ''
+        $rlAllowed
+        && $email !== ''
         && filter_var($email, FILTER_VALIDATE_EMAIL) !== false
         && in_array($distSchema->userSchemaMode(), ['admin_draft', 'rbac_tables'], true)
         && ($distSchema->hasTable('distributor_tokens') || $distSchema->hasTable('password_resets'))
     ) {
+        if (function_exists('auth_rate_limit_hit')) {
+            auth_rate_limit_hit($pdo, 'dist_fp', array_filter([$ipBucket, $emailBucket, $globalBucket]), null);
+        }
+
         if ($distSchema->userSchemaMode() === 'rbac_tables') {
             $distMap = $distSchema->distributorMap();
             $distNameCol = $distMap['name_col'];
@@ -60,6 +90,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($rawToken !== null) {
                 $resetRel = 'activate.php?token=' . $rawToken;
+                $canonicalResetUrl = function_exists('app_canonical_url')
+                    ? app_canonical_url('modules/distributors/' . $resetRel)
+                    : ('modules/distributors/' . $resetRel);
                 dist_send_templated_notification(
                     $pdo,
                     $distSchema,
@@ -67,12 +100,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'password_reset',
                     [
                         'name'       => (string) ($row['dist_name'] ?? 'Distributor'),
-                        'reset_link' => 'modules/distributors/' . $resetRel,
+                        'reset_link' => $canonicalResetUrl,
                         'expires_in' => '60 minutes',
                     ],
                     'Aapla Sarthi Distributor Password Reset',
                     "A password reset was requested for Distributor {$row['distributor_code']}.\n"
-                    . "Reset link (valid 60 minutes): {$resetRel}",
+                    . "Reset link (valid 60 minutes): {$canonicalResetUrl}",
                     (int) $row['user_id']
                 );
                 dist_audit($pdo, 'distributor_password_reset_requested', 'users', (int) $row['user_id'], 'Reset token issued', (int) $row['user_id']);
@@ -82,6 +115,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
+    } elseif ($rlAllowed && function_exists('auth_rate_limit_hit')) {
+        auth_rate_limit_hit($pdo, 'dist_fp', [$ipBucket, $globalBucket], null);
     }
 }
 
@@ -94,7 +129,9 @@ dist_render_public_top('Forgot Password', 'login');
 
     <?php if ($submitted): ?>
       <div class="alert alert-info" role="status">
-        If an approved Distributor account matches that email, password reset instructions have been sent.
+        <?= $rateLimited
+            ? 'Too many reset requests were submitted recently. Please wait a few minutes before trying again.'
+            : 'If an approved Distributor account matches that email, password reset instructions have been sent.' ?>
       </div>
       <?php if ($devLink !== null): ?>
         <div class="alert alert-warn" style="overflow-wrap:anywhere;word-break:break-all;">

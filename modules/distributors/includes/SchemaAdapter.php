@@ -18,6 +18,7 @@ final class SchemaAdapter
         'vendors',
         'members',
         'member_registrations',
+        'member_cards',
         'card_renewals',
         'payments',
         'commission_rules',

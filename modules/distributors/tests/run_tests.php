@@ -5,6 +5,12 @@
  */
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit('CLI execution only.');
+}
+
 require_once dirname(__DIR__) . '/includes/CommissionCalculator.php';
 require_once dirname(__DIR__) . '/includes/DateRangeFilter.php';
 require_once dirname(__DIR__) . '/includes/Validation.php';
@@ -134,6 +140,7 @@ assert_same('Normal Text', DistributorValidation::sanitizeCsvCell('Normal Text')
 assert_same(true, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member_registration'], null), 'Direct member registration eligible');
 assert_same(true, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'vendor_registration'], 15), 'Direct vendor registration eligible');
 assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member_registration'], 15), 'Vendor-registered member commission goes to Vendor, not Distributor');
+assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member', 'vendor_id' => 15], null), 'Embedded payment vendor_id also excludes Distributor member commission');
 assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'renewal'], null), '365-day renewal excluded from Distributor commission');
 assert_same(false, CommissionCalculator::isDistributorEligibleRegistration(['registration_type' => 'member_registration', 'is_renewal' => 1], null), 'is_renewal flag excluded from Distributor commission');
 

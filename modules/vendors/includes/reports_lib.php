@@ -652,24 +652,27 @@ function fetch_vendor_report_rows(
  * a single quote (') so Excel, LibreOffice Calc, and Google Sheets treat it strictly
  * as literal text. Multi-line cells also neutralize embedded line starts.
  */
-function sanitize_csv_cell(mixed $value): string
-{
-    if ($value === null) {
-        return '';
+if (!function_exists('sanitize_csv_cell')) {
+    function sanitize_csv_cell(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+        $text = (string) $value;
+        if ($text === '' || preg_match('/^-?\d+(?:\.\d+)?$/D', $text) === 1) {
+            return $text;
+        }
+        if (preg_match('/^\'(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+            $rest = substr($text, 1);
+            return "'" . (preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $rest) ?? $rest);
+        }
+        $text = preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $text) ?? $text;
+        if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+            return "'" . $text;
+        }
+        return $text;
     }
-
-    $text = (string) $value;
-    if ($text === '') {
-        return '';
-    }
-
-    // Neutralize embedded newline + formula trigger sequences after the first line.
-    $text = preg_replace('/([^\r\n][\r\n]+)([\s\t]*[=+\-@])/', "$1'$2", $text) ?? $text;
-
-    // Neutralize leading trigger characters or leading whitespace/control chars before trigger characters.
-    if (preg_match('/^(?:[\t\r\n]|[\s\x00-\x20]*[=+\-@])/', $text) === 1) {
-        return "'" . $text;
-    }
-
-    return $text;
 }

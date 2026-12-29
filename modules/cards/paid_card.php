@@ -25,7 +25,7 @@ if (function_exists('cards_table_has_column') && cards_table_has_column($db, 'me
 
 $cards = cards_query($db, "SELECT c.id, c.verification_token, c.card_type, c.card_number, c.registration_date,
     c.payment_date, c.activation_date, c.expiry_date, r.amount{$extraCols},
-    m.member_code, m.full_name, m.photograph_path, m.district, m.pincode, m.alternate_mobile
+    m.id AS member_db_id, m.member_code, m.full_name, m.photograph_path, m.district, m.pincode, m.alternate_mobile
     FROM member_cards c
     JOIN members m ON m.id=c.member_id
     JOIN member_registrations r ON r.id=c.registration_id AND r.member_id=m.id AND r.card_type=c.card_type
@@ -82,7 +82,8 @@ if ($phone === '+91 1800-000-0000') {
 }
 $mrDigits = static fn(string $text): string => strtr($text, ['०','१','२','३','४','५','६','७','८','९']);
 $photo = ltrim(str_replace('\\', '/', trim((string) $c['photograph_path'])), '/');
-$hasPhoto = preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photo)
+$hasPhoto = !str_contains($photo, '..')
+    && preg_match('~^(?:storage/private_docs/members|assets/uploads/members|storage/vendor_member_photos)/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photo) === 1
     && is_file(PROJECT_ROOT . '/' . $photo);
 $details = [
     'Card No.' => $c['card_number'],
@@ -107,8 +108,11 @@ $coverage = match ($plan['key']) {
 };
 require_once __DIR__.'/includes/render.php';
 $download = defined('CARDS_PDF_DOWNLOAD');
+if (function_exists('log_audit')) {
+    log_audit($db, $download ? 'download_member_card_pdf' : 'view_member_card', 'member_cards', (int) $c['id'], 'Card ' . (string) $c['card_number']);
+}
 $logo = '../../assets/images/aapla_sarthi_logo.jpeg';
-$portrait = '../../'.$photo;
+$portrait = $hasPhoto ? ('photo.php?member_id=' . (int) $c['member_db_id']) : '';
 $qr = '';
 try {
     $url = cards_verification_url($c['verification_token']);

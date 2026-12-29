@@ -1,28 +1,69 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/payments_lib.php';
-require_admin();
+$me = require_admin();
 
 /*
- * Payment Management (brief 13-B and 19): successful / failed / pending
- * payments, transaction IDs, verification and refund status, revenue
- * reports and payment reconciliation. Read-only for money: payments are
- * verified with the gateway on the server by the card module, never by hand.
+ * Payment Management (brief 13-B, 19 and NEW-SEC-02 Option B): successful / failed / pending
+ * payments, transaction IDs, verification and refund status, revenue reports,
+ * reconciliation, and independent Admin approval for pending Vendor cash payments.
  */
-$tab = in_array(get('tab'), ['list', 'reconcile', 'revenue'], true) ? get('tab') : 'list';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = post('action');
+    $payId  = (int) post('payment_id');
+    $returnTo = post('return_to') === 'detail' && $payId > 0
+        ? "payments.php?id={$payId}"
+        : 'payments.php?tab=cash_pending';
+
+    if ($action === 'approve_cash') {
+        try {
+            $res = admin_approve_cash_payment($pdo, $payId, (int) $me['id']);
+            flash(
+                'success',
+                'Cash payment #' . $res['payment_id'] . ' (' . $res['transaction_id'] . ', ' . rupees($res['amount']) . ') verified. Member card activated and vendor commission recorded.'
+            );
+        } catch (DomainException $e) {
+            if (function_exists('security_log_event')) {
+                security_log_event('admin_cash_approval_rejected', 'payments', 'MEDIUM', 'Admin cash approval rejected: ' . $e->getMessage(), (int) $me['id'], ['payment_id' => $payId]);
+            }
+            flash('error', $e->getMessage());
+        } catch (Throwable $e) {
+            error_log('[Admin Payments] Cash approval failed: ' . $e->getMessage());
+            if (function_exists('security_log_event')) {
+                security_log_event('admin_cash_approval_error', 'payments', 'HIGH', 'Admin cash approval failed (' . get_class($e) . ')', (int) $me['id'], ['payment_id' => $payId], true);
+            }
+            flash('error', 'Could not verify cash payment due to a system error. Changes were rolled back.');
+        }
+        redirect($returnTo);
+    }
+
+    flash('error', 'Unsupported payment action.');
+    redirect('payments.php');
+}
+
+$tab = in_array(get('tab'), ['list', 'cash_pending', 'reconcile', 'revenue'], true) ? get('tab') : 'list';
 $id  = (int) get('id');
 
 // ------------------------------------------------------------ detail
 if ($id > 0) {
     $s = $pdo->prepare('SELECT p.*, r.card_type, r.registration_type, r.status AS registration_status, r.amount AS registration_amount,
-                               r.registration_date, m.id AS member_db_id, m.member_code, m.full_name, m.mobile, m.email '
-                       . PAYMENT_FROM . ' WHERE p.id = ?');
+                               r.registration_date, r.vendor_id, m.id AS member_db_id, m.member_code, m.full_name, m.mobile, m.email,
+                               v.vendor_code, v.business_name AS vendor_business_name '
+                       . PAYMENT_FROM . ' LEFT JOIN vendors v ON v.id = r.vendor_id WHERE p.id = ?');
     $s->execute([$id]);
     $p = $s->fetch();
     if (!$p) {
         flash('error', 'Payment not found.');
         redirect('payments.php');
     }
+    admin_audit($pdo, 'view_payment_detail', 'payments', $id, 'Viewed payment #' . $id . ' details');
+    $cashMeta = is_vendor_cash_payment($p) ? admin_cash_approval_meta($pdo, $id) : null;
+    $canApproveCash = is_vendor_cash_payment($p)
+        && $p['status'] === 'pending'
+        && $p['verification_status'] === 'unverified'
+        && $p['refund_status'] === 'none'
+        && (float) $p['refunded_amount'] === 0.0;
     $refunds = $pdo->prepare('SELECT * FROM payment_refunds WHERE payment_id = ? ORDER BY requested_at DESC');
     $refunds->execute([$id]);
     $refunds = $refunds->fetchAll();
@@ -49,7 +90,15 @@ if ($id > 0) {
         <dl class="kv">
           <dt>Amount</dt><dd><b><?= e(rupees($p['amount'])) ?></b></dd>
           <dt>Status</dt><dd><?= payment_status_badge($p['status']) ?></dd>
-          <dt>Gateway verification</dt><dd><?= payment_status_badge($p['verification_status']) ?> <?= e($dt($p['verification_date'])) ?></dd>
+          <dt>Verification status</dt><dd><?= payment_status_badge($p['verification_status']) ?> <?= e($dt($p['verification_date'])) ?></dd>
+          <?php if ($cashMeta): ?>
+            <dt>Verified by Admin</dt>
+            <dd>
+              <?= $cashMeta['admin_email'] !== '' ? e($cashMeta['admin_email']) . ' ' : '' ?>
+              (User #<?= (int) $cashMeta['admin_user_id'] ?>)
+              on <?= e($dt($cashMeta['verification_date'])) ?>
+            </dd>
+          <?php endif; ?>
           <dt>Gateway</dt><dd><?= e($p['gateway'] ?? '—') ?></dd>
           <dt>Order ID</dt><dd><code><?= e($p['gateway_order_id'] ?? '—') ?></code></dd>
           <dt>Transaction ID</dt><dd><code><?= e($p['gateway_transaction_id'] ?? '—') ?></code></dd>
@@ -70,9 +119,25 @@ if ($id > 0) {
           <dt>Registration</dt><dd>#<?= (int) $p['registration_id'] ?> · <?= payment_status_badge((string) ($p['registration_status'] ?? 'none')) ?></dd>
           <dt>Registration amount</dt><dd><?= $p['registration_amount'] !== null ? e(rupees($p['registration_amount'])) : '—' ?></dd>
           <dt>Registered on</dt><dd><?= e($dt($p['registration_date'])) ?></dd>
+          <?php if (!empty($p['vendor_code']) || !empty($p['vendor_business_name'])): ?>
+            <dt>Vendor</dt><dd><?= e(trim(($p['vendor_code'] ?? '') . ' – ' . ($p['vendor_business_name'] ?? ''), ' –')) ?></dd>
+          <?php endif; ?>
         </dl>
       </section>
     </div>
+    <?php if ($canApproveCash): ?>
+      <section class="card" style="border-left:4px solid #d97706;">
+        <h2>Independent Admin Cash Verification</h2>
+        <p class="hint">Confirm that cash of <strong><?= e(rupees($p['amount'])) ?></strong> has been received and reconciled before activating the member card and accruing vendor commission.</p>
+        <form method="post" action="payments.php" onsubmit="return confirm('Approve this cash payment of <?= e(rupees($p['amount'])) ?> and activate the member card?');">
+          <?= csrf_field() ?>
+          <input type="hidden" name="action" value="approve_cash">
+          <input type="hidden" name="payment_id" value="<?= (int) $p['id'] ?>">
+          <input type="hidden" name="return_to" value="detail">
+          <button type="submit" class="btn btn-blue">Approve Cash Payment</button>
+        </form>
+      </section>
+    <?php endif; ?>
     <section class="card">
       <h2>Refunds</h2>
       <?php if (!$refunds): ?>
@@ -173,6 +238,12 @@ if ($tab === 'revenue') {
     }
 }
 
+$pendingCashRows = [];
+if ($tab === 'cash_pending') {
+    $pendingCashRows = admin_pending_cash_payments($pdo);
+}
+$pendingCashCount = admin_pending_cash_count($pdo);
+
 $recCount = 0;
 foreach (reconciliation_checks() as [, , $cond]) {
     $recCount += (int) $pdo->query('SELECT COUNT(*) ' . PAYMENT_FROM . " WHERE {$cond}")->fetchColumn();
@@ -185,13 +256,15 @@ require __DIR__ . '/includes/layout_top.php';
 ?>
 <nav class="tabs" aria-label="Payments">
   <a href="payments.php" class="<?= $tab === 'list' ? 'active' : '' ?>">Payments</a>
+  <a href="payments.php?tab=cash_pending" class="<?= $tab === 'cash_pending' ? 'active' : '' ?>">Cash Approvals
+    <?php if ($pendingCashCount): ?><span class="count"><?= $pendingCashCount ?></span><?php endif; ?></a>
   <a href="payments.php?tab=reconcile" class="<?= $tab === 'reconcile' ? 'active' : '' ?>">Reconciliation
     <?php if ($recCount): ?><span class="count"><?= $recCount ?> to check</span><?php endif; ?></a>
   <a href="payments.php?tab=revenue" class="<?= $tab === 'revenue' ? 'active' : '' ?>">Revenue</a>
 </nav>
 
 <?php if ($tab === 'list'): ?>
-<p class="hint" style="margin-top:-.5rem">Payments are created and verified with the gateway by the Health/Gold Card module. Nothing here can mark a payment as paid.</p>
+<p class="hint" style="margin-top:-.5rem">Online Razorpay payments are verified automatically with the gateway. Vendor Cash and Cash-Vendor payments remain pending until independently verified by an Admin under <a href="payments.php?tab=cash_pending">Cash Approvals</a>.</p>
 <div class="stats">
   <?php foreach (['successful' => 'Successful', 'pending' => 'Pending', 'failed' => 'Failed', 'refunded' => 'Refunded'] as $st => $label): $b = $byStatus[$st] ?? ['n' => 0, 'total' => 0]; ?>
     <a class="stat<?= $st === 'pending' && $b['n'] ? ' attn' : '' ?>" href="<?= e(qs(['status' => $st, 'page' => null])) ?>"><b><?= (int) $b['n'] ?></b><span><?= e($label) ?> · <?= e(rupees($b['total'])) ?></span></a>
@@ -246,6 +319,51 @@ require __DIR__ . '/includes/layout_top.php';
   <?php if ($page < $pages): ?><a class="btn btn-light btn-sm" href="<?= e(qs(['page' => $page + 1])) ?>">Next →</a><?php endif; ?>
 </div>
 <?php endif; ?>
+<?php endif; ?>
+
+<?php if ($tab === 'cash_pending'): ?>
+<p class="hint" style="margin-top:-.5rem">Pending Vendor Cash and Cash-Vendor payments stay unverified (and cards inactive with zero commission) until independently verified and approved below by an authorized Admin.</p>
+<div class="table-wrap">
+  <?php if (!$pendingCashRows): ?>
+    <div class="alert alert-success">No pending Vendor cash payments require approval.</div>
+  <?php else: ?>
+  <table class="stack">
+    <thead><tr><th>Submitted</th><th>Member / Reg</th><th>Vendor</th><th>Card &amp; Amount</th><th>Reference</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody>
+    <?php foreach ($pendingCashRows as $cp): ?>
+      <tr>
+        <td data-label="Submitted"><?= e(date('d M Y, H:i', strtotime((string) ($cp['registration_date'] ?: $cp['created_at'])))) ?></td>
+        <td data-label="Member / Reg">
+          <strong><?= e((string) $cp['member_code']) ?></strong> · <?= e((string) $cp['full_name']) ?>
+          <span class="sub">Reg #<?= (int) $cp['registration_id'] ?> · <?= e((string) ($cp['mobile'] ?? '')) ?></span>
+        </td>
+        <td data-label="Vendor">
+          <?= !empty($cp['vendor_code']) ? e((string) $cp['vendor_code']) : ('Vendor #' . (int) ($cp['vendor_id'] ?? 0)) ?>
+          <?php if (!empty($cp['vendor_business_name'])): ?><span class="sub"><?= e((string) $cp['vendor_business_name']) ?></span><?php endif; ?>
+        </td>
+        <td data-label="Card &amp; Amount">
+          <?= e(ucfirst((string) $cp['card_type'])) ?> card · <strong><?= e(rupees($cp['amount'])) ?></strong>
+        </td>
+        <td data-label="Reference">
+          <code style="font-size:.78rem"><?= e((string) ($cp['gateway_order_id'] ?? '—')) ?></code>
+          <span class="sub"><?= e((string) $cp['gateway']) ?><?= !empty($cp['gateway_transaction_id']) ? (' · ' . (string) $cp['gateway_transaction_id']) : '' ?></span>
+        </td>
+        <td data-label="Status"><?= payment_status_badge((string) $cp['status']) ?> <?= payment_status_badge((string) $cp['verification_status']) ?></td>
+        <td data-label="Action" style="white-space:nowrap;">
+          <form method="post" action="payments.php" style="display:inline;" onsubmit="return confirm('Approve cash payment of <?= e(rupees($cp['amount'])) ?> for <?= e((string) $cp['member_code']) ?>?');">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="approve_cash">
+            <input type="hidden" name="payment_id" value="<?= (int) $cp['id'] ?>">
+            <button type="submit" class="btn btn-sm btn-blue">Approve Cash Payment</button>
+          </form>
+          <a class="btn btn-sm btn-light" href="payments.php?id=<?= (int) $cp['id'] ?>">Details</a>
+        </td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+  <?php endif; ?>
+</div>
 <?php endif; ?>
 
 <?php if ($tab === 'reconcile'): ?>

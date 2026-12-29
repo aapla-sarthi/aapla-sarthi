@@ -279,8 +279,17 @@ final class DistributorValidation
      */
     public static function sanitizeCsvCell(string|int|float|null $value): string
     {
+        if (function_exists('sanitize_csv_cell')) {
+            return sanitize_csv_cell($value);
+        }
         $str = (string) ($value ?? '');
-        if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str) === 1) {
+        if ($str === '') {
+            return '';
+        }
+        if (is_int($value) || is_float($value) || preg_match('/^-?\d+(?:\.\d+)?$/D', $str) === 1) {
+            return $str;
+        }
+        if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $str) === 1) {
             return "'" . $str;
         }
         return $str;

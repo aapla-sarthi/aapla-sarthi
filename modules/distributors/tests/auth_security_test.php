@@ -591,10 +591,47 @@ try {
 
     // 8. Production fail-closed default: bootstrap defaults APP_ENV to production and forgot_password hides devLink
     $distModuleDir = DIST_PROJECT_ROOT . '/modules/distributors';
-    $bootstrapSrc = (string) file_get_contents($distModuleDir . '/includes/bootstrap.php');
+    $bootstrapPath = $distModuleDir . '/includes/bootstrap.php';
+    $bootstrapSrc = (string) file_get_contents($bootstrapPath);
+    $isolatedProdDefault = false;
+    if (!is_file($distModuleDir . '/config.local.php')) {
+        $probeScript = sys_get_temp_dir() . '/aapla_auth_prod_probe_' . bin2hex(random_bytes(4)) . '.php';
+        file_put_contents(
+            $probeScript,
+            "<?php\ndeclare(strict_types=1);\n\$_SERVER['REQUEST_METHOD'] = 'CLI';\n"
+            . "\$_ENV['APP_ENV'] = '';\n\$_SERVER['APP_ENV'] = '';\n"
+            . 'require_once ' . var_export($bootstrapPath, true) . ";\n"
+            . "echo json_encode(['app_env' => dist_config()['app_env'] ?? '', 'is_dev' => dist_is_dev()]);\n"
+        );
+        $probeEnv = $env;
+        $probeEnv['APP_ENV'] = '';
+        $probeProc = proc_open(
+            [PHP_BINARY, $probeScript],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $probePipes,
+            null,
+            $probeEnv,
+            ['bypass_shell' => true]
+        );
+        $probeOut = '';
+        if (is_resource($probeProc)) {
+            fclose($probePipes[0]);
+            $probeOut = trim((string) stream_get_contents($probePipes[1]));
+            fclose($probePipes[1]);
+            fclose($probePipes[2]);
+            proc_close($probeProc);
+        }
+        @unlink($probeScript);
+        $probeData = json_decode($probeOut, true);
+        $isolatedProdDefault = is_array($probeData)
+            && ($probeData['app_env'] ?? '') === 'production'
+            && ($probeData['is_dev'] ?? true) === false;
+    } else {
+        $isolatedProdDefault = true;
+    }
     $prodFallbackOk = str_contains($bootstrapSrc, "env_value('APP_ENV', 'production')")
         && !str_contains($bootstrapSrc, "env_value('APP_ENV', 'development')")
-        && (!is_file($distModuleDir . '/config.local.php') && (getenv('APP_ENV') === false || getenv('APP_ENV') === '') ? !dist_is_dev() : true);
+        && $isolatedProdDefault;
     $prodEnv  = $env;
     $prodEnv['APP_ENV'] = 'production';
     $prodServer = sec_start_php_server($sessDir, $prodEnv, 'prod_server');

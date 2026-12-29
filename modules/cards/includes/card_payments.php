@@ -46,6 +46,16 @@ function cards_resolve_purchase_plan(PDO $db, array $row, bool $renew = false): 
     $plans = cards_get_plans($db);
 
     $dbPlanKey = strtolower(trim((string) ($row['reg_plan_key'] ?? $row['card_plan_key'] ?? $row['plan_key'] ?? '')));
+    $planAliases = [
+        'health_basic'    => 'basic_health',
+        'health_standard' => 'standard_health',
+        'health_silver'   => 'silver_health',
+        'health_premium'  => 'premium_health',
+        'gold_365'        => 'gold',
+    ];
+    if (isset($planAliases[$dbPlanKey])) {
+        $dbPlanKey = $planAliases[$dbPlanKey];
+    }
     if ($dbPlanKey !== '') {
         return $plans[$dbPlanKey] ?? throw new DomainException('Plan unavailable. Contact support.');
     }
@@ -197,14 +207,16 @@ function cards_order(PDO $db, int $id, int $user, bool $renew, int $registration
     }
 }
 
-function cards_register_paid(PDO $db, array $card, int $payment): void
+function cards_register_paid(PDO $db, array $card, int $payment, ?int $calculatedBy = null): void
 {
     $registered = cards_query($db, "SELECT payment_date FROM payments
-        WHERE id=? AND registration_id=? AND status='successful' AND verification_status='verified'",
+        WHERE id=? AND registration_id=? AND status='successful' AND verification_status='verified' FOR UPDATE",
         [$payment, $card['registration_id']])->fetchColumn();
     if (!$registered) {
         throw new DomainException('Verified registration time missing.');
     }
+
+    cards_query($db, 'SELECT id FROM member_registrations WHERE id=? FOR UPDATE', [$card['registration_id']])->fetchColumn();
 
     $dates = paid_schedule($registered);
 
@@ -229,17 +241,34 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
     $setParams[] = $card['id'];
     cards_query($db, 'UPDATE member_cards SET ' . implode(', ', $setCols) . ' WHERE id=?', $setParams);
 
+    // Approved policy (FUNC-02 Option B): when a Vendor is associated with the Member registration,
+    // award commission strictly to the Vendor and 0% to any Distributor (including parent Distributor).
+    $hasAssociatedVendor = $card['vendor_id'] !== null && (int) $card['vendor_id'] > 0;
+    $hasCalculatedBy = function_exists('cards_table_has_column') && cards_table_has_column($db, 'commission_ledger', 'calculated_by');
+
     foreach (['vendor', 'distributor'] as $role) {
-        if ($card[$role . '_id'] === null) {
+        if ($role === 'distributor' && $hasAssociatedVendor) {
             continue;
         }
-        // A registration-sourced award uses a different trigger key. Never add a second
-        // credit over one already posted by another writer. Reconcile the conflict.
-        if (cards_query($db, "SELECT id FROM commission_ledger
-            WHERE recipient_type=? AND source_type='member_registration'
-            AND (source_payment_id=? OR source_registration_id=?) LIMIT 1",
-            [$role, $payment, $card['registration_id']])->fetchColumn()) {
+        if ($card[$role . '_id'] === null || (int) $card[$role . '_id'] <= 0) {
+            continue;
+        }
+        $recipientId = (int) $card[$role . '_id'];
+        // Prevent double commission across payment-sourced and registration-sourced writers.
+        if (cards_query($db, "SELECT l.id FROM commission_ledger l
+            LEFT JOIN payments p ON p.id = l.source_payment_id
+            WHERE l.recipient_type=? AND l.status<>'cancelled'
+            AND (
+                (l.source_type='member_registration' AND (l.source_payment_id=? OR l.source_registration_id=?))
+                OR (l.source_payment_id IS NOT NULL AND l.source_payment_id<>? AND p.registration_id=?)
+            ) LIMIT 1 FOR UPDATE",
+            [$role, $payment, $card['registration_id'], $payment, $card['registration_id']])->fetchColumn()) {
             throw new DomainException('Existing registration commission requires reconciliation.');
+        }
+        // Reject colliding cancelled row on this exact payment key rather than treating cancelled as active or leaking SQL errors.
+        $paymentCommissionKey = sprintf('%s:%d:payment:%d', $role, $recipientId, $payment);
+        if (cards_query($db, "SELECT id FROM commission_ledger WHERE commission_key=? AND status='cancelled' LIMIT 1 FOR UPDATE", [$paymentCommissionKey])->fetchColumn()) {
+            throw new DomainException('Cancelled commission entry for this payment requires reconciliation.');
         }
         $planKeyForComm = (string) ($card['plan_key'] ?? '');
         if (in_array($planKeyForComm, ['resort_gold', 'beauty_gold'], true)) {
@@ -256,20 +285,25 @@ function cards_register_paid(PDO $db, array $card, int $payment): void
         // Round once, half up to the nearest paisa. Bind a decimal string to DECIMAL(12,2).
         $creditPaise = intdiv($card['paise'] * $basisPoints + 5000, 10000);
         $credit = sprintf('%d.%02d', intdiv($creditPaise, 100), $creditPaise % 100);
-        cards_query($db, "INSERT INTO commission_ledger
-            (recipient_type,vendor_id,distributor_id,source_type,source_payment_id,
-             commission_rule_id,commission_percent,commissionable_amount,commission_amount,pending_amount)
-            VALUES (?,?,?,'payment',?,?,?,?,?,?)", [
-                $role,
-                $role === 'vendor' ? $card['vendor_id'] : null,
-                $role === 'distributor' ? $card['distributor_id'] : null,
-                $payment,
-                $rule['rule_id'],
-                $percent,
-                $card['amount'],
-                $credit,
-                $credit,
-            ]);
+        $cols = 'recipient_type,vendor_id,distributor_id,source_type,source_payment_id,commission_rule_id,commission_percent,commissionable_amount,commission_amount,pending_amount';
+        $placeholders = "?,?,?,'payment',?,?,?,?,?,?";
+        $vals = [
+            $role,
+            $role === 'vendor' ? $card['vendor_id'] : null,
+            $role === 'distributor' ? $card['distributor_id'] : null,
+            $payment,
+            $rule['rule_id'],
+            $percent,
+            $card['amount'],
+            $credit,
+            $credit,
+        ];
+        if ($hasCalculatedBy && $calculatedBy !== null && $calculatedBy > 0) {
+            $cols .= ',calculated_by';
+            $placeholders .= ',?';
+            $vals[] = $calculatedBy;
+        }
+        cards_query($db, "INSERT INTO commission_ledger ($cols) VALUES ($placeholders)", $vals);
     }
 }
 

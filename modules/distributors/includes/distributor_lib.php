@@ -111,9 +111,12 @@ function dist_register_application(PDO $pdo, array $cleanData, SchemaAdapter $sc
     );
     $dupStmt->execute([$cleanData['contact_number'], $cleanData['email']]);
     if ($dupStmt->fetch()) {
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, 'distributor_duplicate_registration_attempt', 'distributors', 'Duplicate distributor registration attempt blocked', null);
+        }
         return [
             'success' => false,
-            'error'   => 'An active or pending Distributor application already exists for this mobile number or email.',
+            'error'   => 'Unable to submit application with the provided details. Please contact support if you need assistance.',
         ];
     }
 
@@ -875,6 +878,24 @@ function dist_change_password(
         return ['success' => false, 'error' => 'New password must be different from your current password.'];
     }
 
+    $cpIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $cpBuckets = ['distcp_u:' . $userId];
+    $cpDims = [['bucket' => 'distcp_u:' . $userId, 'max' => 5, 'progressive' => true]];
+    if ($cpIp !== '') {
+        $ipB = 'distcp_ip:' . substr(hash('sha256', $cpIp), 0, 28);
+        $cpBuckets[] = $ipB;
+        $cpDims[] = ['bucket' => $ipB, 'max' => 15, 'progressive' => true];
+    }
+    if ($schema->hasTable('audit_logs') && function_exists('auth_rate_limit_check')) {
+        $cpRl = auth_rate_limit_check($pdo, 'dist_cp', $cpDims, 900);
+        if (!$cpRl['allowed']) {
+            if (function_exists('log_system_event')) {
+                log_system_event($pdo, 'distributor_change_password_rate_limited', 'distributors', 'Distributor password-change throttled', $userId);
+            }
+            return ['success' => false, 'error' => $cpRl['reason']];
+        }
+    }
+
     $ownTx = !$pdo->inTransaction();
     if ($ownTx) {
         $pdo->beginTransaction();
@@ -895,6 +916,12 @@ function dist_change_password(
             if ($ownTx) {
                 $pdo->rollBack();
             }
+            if ($schema->hasTable('audit_logs') && function_exists('auth_rate_limit_hit')) {
+                auth_rate_limit_hit($pdo, 'dist_cp', $cpBuckets, $userId);
+            }
+            if (function_exists('log_system_event')) {
+                log_system_event($pdo, 'distributor_change_password_failed', 'distributors', 'Incorrect current password on distributor change-password', $userId);
+            }
             return ['success' => false, 'error' => 'Current password is incorrect.'];
         }
 
@@ -911,6 +938,9 @@ function dist_change_password(
         }
 
         dist_revoke_user_login_instances($pdo, $schema, $userId, $preserveLoginInstanceId);
+        if ($schema->hasTable('audit_logs') && function_exists('auth_rate_limit_reset')) {
+            auth_rate_limit_reset($pdo, 'dist_cp', $cpBuckets, $userId);
+        }
         dist_audit($pdo, 'distributor_password_changed', 'users', $userId, 'Password changed by authenticated distributor', $userId);
         if ($ownTx) {
             $pdo->commit();
@@ -1532,9 +1562,17 @@ function dist_admin_record_commission_for_payment(
         $regId    = !empty($payment['registration_id']) ? (int) $payment['registration_id'] : null;
         $distributorId = !empty($payment['distributor_id']) ? (int) $payment['distributor_id'] : 0;
 
+        $mrPlanKey = '';
         if ($regId !== null && $schema->hasTable('member_registrations')) {
-            $extraSelect = $schema->hasColumn('member_registrations', 'registration_type') ? ', registration_type' : '';
-            $mrStmt = $pdo->prepare("SELECT member_id, vendor_id, distributor_id{$extraSelect} FROM member_registrations WHERE id = ? LIMIT 1");
+            $mrExtraCols = [];
+            if ($schema->hasColumn('member_registrations', 'registration_type')) {
+                $mrExtraCols[] = 'registration_type';
+            }
+            if ($schema->hasColumn('member_registrations', 'plan_key')) {
+                $mrExtraCols[] = 'plan_key';
+            }
+            $extraSelect = $mrExtraCols ? (', ' . implode(', ', $mrExtraCols)) : '';
+            $mrStmt = $pdo->prepare("SELECT member_id, vendor_id, distributor_id{$extraSelect} FROM member_registrations WHERE id = ? LIMIT 1 FOR UPDATE");
             $mrStmt->execute([$regId]);
             $mrRow = $mrStmt->fetch();
             if ($mrRow) {
@@ -1549,6 +1587,7 @@ function dist_admin_record_commission_for_payment(
                 ) {
                     $payment['is_renewal'] = 1;
                 }
+                $mrPlanKey = strtolower(trim((string) ($mrRow['plan_key'] ?? '')));
             }
         }
 
@@ -1580,9 +1619,59 @@ function dist_admin_record_commission_for_payment(
             throw new RuntimeException('Payment has no linked direct Distributor referral.');
         }
 
-        $ratePercent = $sourceType === 'vendor_registration'
-            ? $rates['distributor_vendor_registration']
-            : $rates['distributor_member_registration'];
+        // Resolve plan key consistently with cards_resolve_purchase_plan() for special gold tiers (resort_gold / beauty_gold).
+        $resolvedPlanKey = $mrPlanKey !== '' ? $mrPlanKey : strtolower(trim((string) ($payment['plan_key'] ?? '')));
+        if ($sourceType === 'member_registration' && $regId !== null && $resolvedPlanKey === '') {
+            if ($schema->hasTable('member_cards') && $schema->hasColumn('member_cards', 'registration_id')) {
+                $mcPlanSelect = $schema->hasColumn('member_cards', 'plan_key') ? ', plan_key' : '';
+                $mcStmt = $pdo->prepare("SELECT card_number{$mcPlanSelect} FROM member_cards WHERE registration_id = ? LIMIT 1");
+                $mcStmt->execute([$regId]);
+                $mcRow = $mcStmt->fetch();
+                if ($mcRow) {
+                    $mcPlan = strtolower(trim((string) ($mcRow['plan_key'] ?? '')));
+                    $mcNum  = strtoupper(trim((string) ($mcRow['card_number'] ?? '')));
+                    if ($mcPlan !== '') {
+                        $resolvedPlanKey = $mcPlan;
+                    } elseif (str_starts_with($mcNum, 'G-RSRT-')) {
+                        $resolvedPlanKey = 'resort_gold';
+                    } elseif (str_starts_with($mcNum, 'G-BTYG-')) {
+                        $resolvedPlanKey = 'beauty_gold';
+                    }
+                }
+            }
+            if ($resolvedPlanKey === '' && $schema->hasTable('audit_logs')) {
+                $aStmt = $pdo->prepare(
+                    "SELECT new_values FROM audit_logs
+                     WHERE module = 'member_registrations' AND action = 'member_card_registered' AND record_id = ?
+                     ORDER BY id LIMIT 1"
+                );
+                $aStmt->execute([(string) $regId]);
+                $rawAudit = $aStmt->fetchColumn();
+                $auditDetails = is_string($rawAudit) ? (string) (json_decode($rawAudit, true)['details'] ?? '') : '';
+                if (preg_match('/^Plan: ([a-z0-9_]+),/', $auditDetails, $pMatch)) {
+                    $resolvedPlanKey = strtolower(trim($pMatch[1]));
+                }
+            }
+        }
+        $planAliases = [
+            'health_basic'    => 'basic_health',
+            'health_standard' => 'standard_health',
+            'health_silver'   => 'silver_health',
+            'health_premium'  => 'premium_health',
+            'gold_365'        => 'gold',
+        ];
+        if (isset($planAliases[$resolvedPlanKey])) {
+            $resolvedPlanKey = $planAliases[$resolvedPlanKey];
+        }
+        $isSpecialGoldPlan = ($sourceType === 'member_registration' && in_array($resolvedPlanKey, ['resort_gold', 'beauty_gold'], true));
+
+        if ($sourceType === 'vendor_registration') {
+            $ratePercent = $rates['distributor_vendor_registration'];
+        } elseif ($isSpecialGoldPlan) {
+            $ratePercent = 20.00;
+        } else {
+            $ratePercent = $rates['distributor_member_registration'];
+        }
 
         $baseRupees = !empty($payment['commissionable_amount'])
             ? (string) $payment['commissionable_amount']
@@ -1602,7 +1691,7 @@ function dist_admin_record_commission_for_payment(
             $dupWhere    = '(commission_key = ? OR commission_key = ? OR source_payment_id = ? OR source_registration_id = ?)';
             $dupParams[] = $regId;
         }
-        $dup = $pdo->prepare("SELECT id FROM commission_ledger WHERE recipient_type = 'distributor' AND {$dupWhere} LIMIT 1");
+        $dup = $pdo->prepare("SELECT id FROM commission_ledger WHERE recipient_type = 'distributor' AND status <> 'cancelled' AND {$dupWhere} LIMIT 1 FOR UPDATE");
         $dup->execute($dupParams);
         $existing = $dup->fetch();
         if ($existing) {
@@ -1612,8 +1701,14 @@ function dist_admin_record_commission_for_payment(
             return ['created' => false, 'ledger_id' => (int) $existing['id'], 'message' => 'Commission already recorded (idempotent skip).'];
         }
 
+        $cancStmt = $pdo->prepare("SELECT id FROM commission_ledger WHERE commission_key = ? AND status = 'cancelled' LIMIT 1 FOR UPDATE");
+        $cancStmt->execute([$key]);
+        if ($cancStmt->fetch()) {
+            throw new RuntimeException('A cancelled commission ledger entry holds this key and requires Admin reconciliation.');
+        }
+
         $ruleId = null;
-        if ($schema->hasTable('commission_rules')) {
+        if (!$isSpecialGoldPlan && $schema->hasTable('commission_rules')) {
             $rStmt = $pdo->prepare(
                 "SELECT id FROM commission_rules
                  WHERE recipient_type = 'distributor' AND transaction_type = ? AND is_active = 1

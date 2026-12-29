@@ -339,7 +339,7 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 ALTER TABLE member_registrations
-  MODIFY COLUMN card_type ENUM('none','health','gold','addon_resort') NOT NULL,
+  MODIFY COLUMN card_type ENUM('none','health','gold','diagnostic','addon_resort') NOT NULL,
   MODIFY COLUMN process_scope ENUM('public','internal') NOT NULL DEFAULT 'public';
 
 SET @index_exists = (
@@ -429,6 +429,8 @@ ALTER TABLE member_cards
     (card_type = 'health' AND card_number LIKE 'H%')
     OR
     (card_type = 'gold' AND card_number LIKE 'G%')
+    OR
+    (card_type = 'diagnostic' AND card_number LIKE 'D%')
     OR
     (card_type = 'addon_resort' AND card_number LIKE 'A%')
   );

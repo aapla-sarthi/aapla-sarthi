@@ -144,7 +144,10 @@ final class CommissionCalculator
         if (!empty($payment['is_renewal']) || !empty($payment['renewal_id'])) {
             return false;
         }
-        if ($regType !== 'vendor_registration' && $vendorId !== null && $vendorId > 0) {
+        $effectiveVendorId = ($vendorId !== null && $vendorId > 0)
+            ? $vendorId
+            : (!empty($payment['vendor_id']) && is_numeric((string) $payment['vendor_id']) ? (int) $payment['vendor_id'] : null);
+        if ($regType !== 'vendor_registration' && $effectiveVendorId !== null && $effectiveVendorId > 0) {
             return false;
         }
         return true;

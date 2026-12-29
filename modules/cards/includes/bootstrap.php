@@ -20,6 +20,7 @@ require_once PROJECT_ROOT . '/config/app.php';
 require_once PROJECT_ROOT . '/config/security.php';
 require_once PROJECT_ROOT . '/config/db.php';
 require_once PROJECT_ROOT . '/config/auth.php';
+require_once __DIR__ . '/paid_dates.php';
 
 if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
     start_secure_session();
@@ -155,42 +156,6 @@ if (!function_exists('cards_table_exists')) {
 
         $cache[$table] = ($stmt->fetchColumn() !== false);
         return $cache[$table];
-    }
-}
-
-if (!function_exists('cards_table_has_column')) {
-    /**
-     * Check whether an optional column (e.g., district_code, registration_for) exists
-     * on a table in the active database, keeping queries compatible with database/schema.sql.
-     */
-    function cards_table_has_column(PDO $pdo, string $table, string $column): bool
-    {
-        static $cache = [];
-
-        if (!preg_match('/^[a-zA-Z0-9_]+$/', $table) || !preg_match('/^[a-zA-Z0-9_]+$/', $column)) {
-            return false;
-        }
-
-        $cacheKey = $table . '.' . $column;
-        if (array_key_exists($cacheKey, $cache)) {
-            return $cache[$cacheKey];
-        }
-
-        $stmt = $pdo->prepare(
-            'SELECT 1
-             FROM INFORMATION_SCHEMA.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE()
-               AND TABLE_NAME = :table_name
-               AND COLUMN_NAME = :column_name
-             LIMIT 1'
-        );
-        $stmt->execute([
-            ':table_name'  => $table,
-            ':column_name' => $column,
-        ]);
-
-        $cache[$cacheKey] = ($stmt->fetchColumn() !== false);
-        return $cache[$cacheKey];
     }
 }
 

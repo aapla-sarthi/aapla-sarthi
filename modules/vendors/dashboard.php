@@ -81,20 +81,9 @@ if ($vendor['approval_status'] !== 'approved' || $vendor['activation_status'] !=
 
 $vendorId = (int) $vendor['id'];
 
-// Build shareable customer registration referral link for this vendor
-$refBase = function_exists('app_config') ? rtrim((string) app_config('url', ''), '/') : '';
-if ($refBase !== '') {
-    $vendorReferralUrl = $refBase . '/modules/home/index.php?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
-} else {
-    $refRelative = function_exists('app_url') ? app_url('modules/home/index.php') : '/modules/home/index.php';
-    if (preg_match('#^https?://#i', $refRelative)) {
-        $vendorReferralUrl = $refRelative . '?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
-    } else {
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        $vendorReferralUrl = $scheme . '://' . $host . '/' . ltrim($refRelative, '/') . '?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
-    }
-}
+// Build shareable customer registration referral link for this vendor using trusted canonical configuration.
+$vendorReferralUrl = (function_exists('app_canonical_url') ? app_canonical_url('modules/home/index.php') : app_url('modules/home/index.php'))
+    . '?ref=' . rawurlencode((string) $vendor['vendor_code']) . '#cards';
 
 // ---------------------------------------------------------------------------
 // 9 Live KPI Cards (Centralized via Member 1's ledger_query.php)

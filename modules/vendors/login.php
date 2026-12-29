@@ -51,8 +51,11 @@ function vendor_login_redirect_with_flash(string $type, string $message, string 
 
 function vendor_request_meta(): array
 {
+    $ip = function_exists('auth_client_ip')
+        ? auth_client_ip()
+        : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
     return [
-        'ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+        'ip' => $ip,
         'user_agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
         'method' => substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'POST'), 0, 10),
     ];
@@ -87,94 +90,21 @@ function vendor_login_record_audit(
     }
 }
 
-function vendor_login_remaining_lock_seconds(PDO $pdo, string $rateKey): int
+function vendor_login_rate_buckets(string $normalizedIdentifier): array
 {
-    $now = time();
-    $rl = $_SESSION['vendor_login_rl'] ?? null;
-    $sessionRemaining = 0;
-
-    if (is_array($rl)) {
-        $lockedUntil = (int) ($rl['locked_until'] ?? 0);
-        if ($lockedUntil > $now) {
-            $sessionRemaining = $lockedUntil - $now;
-        }
-    }
-
-    $dbRemaining = 0;
-    try {
-        $meta = vendor_request_meta();
-        $ip = $meta['ip'];
-
-        if ($ip !== '') {
-            $lastOkStmt = $pdo->prepare(
-                'SELECT COALESCE(MAX(id), 0)
-                 FROM audit_logs
-                 WHERE module = "vendors"
-                   AND action = "vendor_login_rl_reset"
-                   AND record_id = :rate_ok
-                   AND ip_address = :ip_ok
-                   AND created_at >= DATE_SUB(NOW(), INTERVAL 900 SECOND)'
-            );
-            $lastOkStmt->bindValue(':ip_ok', $ip, PDO::PARAM_STR);
-            $lastOkStmt->bindValue(':rate_ok', $rateKey, PDO::PARAM_STR);
-            $lastOkStmt->execute();
-            $lastSuccessId = (int) $lastOkStmt->fetchColumn();
-
-            $failStmt = $pdo->prepare(
-                'SELECT
-                   COUNT(*) AS fail_count,
-                   TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(MAX(created_at), INTERVAL 900 SECOND)) AS remaining_seconds
-                 FROM audit_logs
-                 WHERE module = "vendors"
-                   AND action = "vendor_login_failed"
-                   AND record_id = :rate_key
-                   AND ip_address = :ip_fail
-                   AND id > :last_ok_id
-                   AND created_at >= DATE_SUB(NOW(), INTERVAL 900 SECOND)'
-            );
-            $failStmt->bindValue(':rate_key', $rateKey, PDO::PARAM_STR);
-            $failStmt->bindValue(':ip_fail', $ip, PDO::PARAM_STR);
-            $failStmt->bindValue(':last_ok_id', $lastSuccessId, PDO::PARAM_INT);
-            $failStmt->execute();
-            $row = $failStmt->fetch();
-
-            $failCount = (int) ($row['fail_count'] ?? 0);
-            $remainingDb = (int) ($row['remaining_seconds'] ?? 0);
-            if ($failCount >= VENDOR_LOGIN_MAX_ATTEMPTS && $remainingDb > 0) {
-                $dbRemaining = $remainingDb;
-            }
-        }
-    } catch (Throwable $e) {
-        error_log('[Aapla Sarthi Vendor Rate Limit] ' . $e->getMessage());
-    }
-
-    return max($sessionRemaining, $dbRemaining);
-}
-
-function vendor_login_register_failure(): int
-{
-    $now = time();
-    $rl = $_SESSION['vendor_login_rl'] ?? null;
-
-    if (
-        !is_array($rl)
-        || ($now - (int) ($rl['window_start'] ?? 0)) > VENDOR_LOGIN_LOCK_SECONDS
-        || ((int) ($rl['locked_until'] ?? 0) > 0 && (int) $rl['locked_until'] <= $now)
-    ) {
-        $rl = [
-            'attempts' => 0,
-            'window_start' => $now,
-            'locked_until' => 0,
-        ];
-    }
-
-    $rl['attempts'] = (int) $rl['attempts'] + 1;
-    if ($rl['attempts'] >= VENDOR_LOGIN_MAX_ATTEMPTS) {
-        $rl['locked_until'] = $now + VENDOR_LOGIN_LOCK_SECONDS;
-    }
-
-    $_SESSION['vendor_login_rl'] = $rl;
-    return max(0, (int) $rl['locked_until'] - $now);
+    $ip = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $subnet = function_exists('auth_client_ip_subnet') ? auth_client_ip_subnet($ip) : '';
+    $identBucket = 'v_ident:' . substr(hash('sha256', $normalizedIdentifier), 0, 32);
+    $pairBucket = 'v_pair:' . substr(hash('sha256', $normalizedIdentifier . '|' . $ip), 0, 32);
+    $ipBucket = $ip !== '' ? ('v_ip:' . substr(hash('sha256', $ip), 0, 32)) : '';
+    $subnetBucket = $subnet !== '' ? ('v_sub:' . substr(hash('sha256', $subnet), 0, 32)) : '';
+    return [
+        'pair'   => $pairBucket,
+        'ident'  => $identBucket,
+        'ip'     => $ipBucket,
+        'subnet' => $subnetBucket,
+        'all'    => array_values(array_filter([$pairBucket, $identBucket, $ipBucket, $subnetBucket])),
+    ];
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -211,16 +141,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 
     $normalizedIdentifier = strtolower($identifier);
-    $rateKey = 'rl:' . substr(hash('sha256', $normalizedIdentifier), 0, 40);
+    $buckets = vendor_login_rate_buckets($normalizedIdentifier);
+    $rateKey = $buckets['pair'];
 
-    $lockedSeconds = vendor_login_remaining_lock_seconds($pdo, $rateKey);
-    if ($lockedSeconds > 0) {
-        $waitMinutes = max(1, (int) ceil($lockedSeconds / 60));
-        vendor_login_redirect_with_flash(
-            'danger',
-            'Too many failed login attempts. Please wait ' . $waitMinutes . ' minute(s) before trying again.',
-            $identifier
-        );
+    $dims = [
+        ['bucket' => $buckets['pair'], 'max' => VENDOR_LOGIN_MAX_ATTEMPTS, 'progressive' => true],
+        ['bucket' => $buckets['ident'], 'max' => 15, 'progressive' => true],
+    ];
+    if ($buckets['ip'] !== '') {
+        $dims[] = ['bucket' => $buckets['ip'], 'max' => 20, 'progressive' => true];
+    }
+    if ($buckets['subnet'] !== '') {
+        $dims[] = ['bucket' => $buckets['subnet'], 'max' => 45, 'progressive' => false];
+    }
+    $rlStatus = auth_rate_limit_check($pdo, 'vendor_login', $dims, VENDOR_LOGIN_LOCK_SECONDS);
+    if (!$rlStatus['allowed']) {
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, 'vendor_login_rate_limited', 'vendors', 'Vendor login throttled (' . $rateKey . ') retry_after=' . $rlStatus['retry_after'], null);
+        }
+        vendor_login_redirect_with_flash('danger', $rlStatus['reason'], $identifier);
     }
 
     $identCode = strtoupper($identifier);
@@ -299,7 +238,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             );
         }
 
-        $lockNow = vendor_login_register_failure();
+        auth_rate_limit_hit($pdo, 'vendor_login', $buckets['all'], $otherUser ? (int) $otherUser['id'] : null);
         vendor_login_record_audit(
             $pdo,
             $otherUser ? (int) $otherUser['id'] : null,
@@ -308,40 +247,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             ['reason' => 'invalid_credentials']
         );
 
-        $msg = $lockNow > 0
-            ? 'Too many failed login attempts. Login is temporarily locked for ' . max(1, (int) ceil($lockNow / 60)) . ' minute(s).'
-            : 'Invalid login credentials.';
-        vendor_login_redirect_with_flash('danger', $msg, $identifier);
+        vendor_login_redirect_with_flash(
+            'danger',
+            'Unable to log in. Please check your credentials or contact support.',
+            $identifier
+        );
     }
 
     if ($account['user_id'] === null || empty($account['password_hash'])) {
         verify_user_password($password, VENDOR_LOGIN_DUMMY_HASH);
-        $lockNow = vendor_login_register_failure();
+        auth_rate_limit_hit($pdo, 'vendor_login', $buckets['all'], null);
         vendor_login_record_audit($pdo, null, 'vendor_login_failed', $rateKey, [
             'vendor_id' => (int) $account['vendor_id'],
             'reason' => 'unprovisioned_vendor_account',
             'approval_status' => (string) $account['approval_status'],
         ]);
-
-        if ($lockNow > 0) {
-            vendor_login_redirect_with_flash(
-                'danger',
-                'Too many failed login attempts. Login is temporarily locked for ' . max(1, (int) ceil($lockNow / 60)) . ' minute(s).',
-                $identifier
-            );
-        }
-
-        if ($account['approval_status'] === 'pending') {
-            vendor_login_redirect_with_flash(
-                'warning',
-                'Your Authorised Vendor application is still pending Admin approval. Login credentials are issued after approval.',
-                $identifier
-            );
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, 'vendor_login_unprovisioned_or_pending', 'vendors', 'Vendor login attempt for unprovisioned account #' . (int) $account['vendor_id'] . ' status=' . (string) $account['approval_status'], null);
         }
 
         vendor_login_redirect_with_flash(
             'danger',
-            'Your Authorised Vendor account is not active or has not been approved yet.',
+            'Unable to log in. Please check your credentials or contact support.',
             $identifier
         );
     }
@@ -350,16 +277,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $vendorId = (int) $account['vendor_id'];
 
     if (!verify_user_password($password, (string) $account['password_hash'])) {
-        $lockNow = vendor_login_register_failure();
+        auth_rate_limit_hit($pdo, 'vendor_login', $buckets['all'], $userId);
         vendor_login_record_audit($pdo, $userId, 'vendor_login_failed', $rateKey, [
             'vendor_id' => $vendorId,
             'reason' => 'wrong_password',
         ]);
 
-        $msg = $lockNow > 0
-            ? 'Too many failed login attempts. Login is temporarily locked for ' . max(1, (int) ceil($lockNow / 60)) . ' minute(s).'
-            : 'Invalid login credentials.';
-        vendor_login_redirect_with_flash('danger', $msg, $identifier);
+        vendor_login_redirect_with_flash(
+            'danger',
+            'Unable to log in. Please check your credentials or contact support.',
+            $identifier
+        );
     }
 
     $rolesStmt = $pdo->prepare(
@@ -451,7 +379,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         'vendor_code' => (string) $account['vendor_code'],
         'event' => 'login_success',
     ]);
-    vendor_login_record_audit($pdo, $userId, 'vendor_login_rl_reset', $rateKey, ['event' => 'rate_limit_reset']);
+    auth_rate_limit_reset($pdo, 'vendor_login', [$buckets['pair'], $buckets['ident']], $userId);
 
     header('Location: dashboard.php', true, 303);
     exit;

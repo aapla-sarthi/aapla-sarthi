@@ -190,6 +190,9 @@ function csrf_check(): void
     $sent = $_POST['csrf_token'] ?? '';
     $expected = $_SESSION['asp_csrf'] ?? '';
     if (!is_string($sent) || $expected === '' || !hash_equals($expected, $sent)) {
+        if (function_exists('security_log_event')) {
+            security_log_event('csrf_validation_failed', 'asp', 'HIGH', 'ASP fallback CSRF rejection', null, [], true);
+        }
         http_response_code(400);
         exit('Invalid or expired form submission. Please go back, reload the page, and try again.');
     }
