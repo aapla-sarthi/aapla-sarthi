@@ -68,6 +68,7 @@ $pincode         = preg_replace('/\D+/', '', $cleanText($_POST['pincode'] ?? '')
 $termsAccepted   = !empty($_POST['terms_accepted']);
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
+$pdo              = null;
 $password         = (string) ($_POST['password'] ?? '');
 $passwordConfirm  = (string) ($_POST['password_confirm'] ?? '');
 
@@ -125,6 +126,41 @@ if ($alternateMobile !== '' && !preg_match('/^[6-9]\d{9}$/', $alternateMobile)) 
 
 if ($email === '' || mb_strlen($email) > 190 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
     $errors[] = 'A valid Email Address is required.';
+}
+
+if (
+    !$isLoggedInMember
+    && filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+    && preg_match('/^[6-9]\d{9}$/', $mobile)
+) {
+    try {
+        $pdo = get_db_connection();
+        $memberAccountStmt = $pdo->prepare(
+            'SELECT m.id
+             FROM users u
+             INNER JOIN members m ON m.user_id = u.id
+             WHERE LOWER(u.email) = LOWER(:email)
+                OR u.mobile = :mobile
+             LIMIT 1'
+        );
+        $memberAccountStmt->execute([
+            ':email' => $email,
+            ':mobile' => $mobile,
+        ]);
+
+        if ($memberAccountStmt->fetchColumn() !== false) {
+            cards_set_flash(
+                'info',
+                'This email or mobile is already linked to a membership account. Please sign in with your existing password to continue.'
+            );
+            cards_redirect('login.php');
+        }
+    } catch (Throwable $e) {
+        error_log('[Aapla Sarthi Cards] Existing member lookup failed: ' . $e->getMessage());
+        cards_set_old_input($oldInput);
+        cards_set_flash('error', 'We could not verify your membership account right now. Please try again later.');
+        cards_redirect('register.php?plan=' . urlencode($planKey !== '' ? $planKey : 'basic_health'));
+    }
 }
 
 if ($address === '' || mb_strlen($address) > 1000) {
@@ -196,13 +232,15 @@ if ($districtCode === '') {
     $districtCode = cards_normalize_district_code($district);
 }
 
-try {
-    $pdo = get_db_connection();
-} catch (Throwable $e) {
-    error_log('[Aapla Sarthi Cards] DB connection unavailable in process_registration: ' . $e->getMessage());
-    cards_set_old_input($oldInput);
-    cards_set_flash('error', 'Database connection is unavailable right now. Please ensure .env and MySQL are configured, then try again.');
-    cards_redirect('register.php?plan=' . urlencode($planKey !== '' ? $planKey : 'basic_health'));
+if (!$pdo instanceof PDO) {
+    try {
+        $pdo = get_db_connection();
+    } catch (Throwable $e) {
+        error_log('[Aapla Sarthi Cards] DB connection unavailable in process_registration: ' . $e->getMessage());
+        cards_set_old_input($oldInput);
+        cards_set_flash('error', 'Database connection is unavailable right now. Please ensure .env and MySQL are configured, then try again.');
+        cards_redirect('register.php?plan=' . urlencode($planKey !== '' ? $planKey : 'basic_health'));
+    }
 }
 
 // Verify optional vendor_code exists and is approved + active.
@@ -291,9 +329,11 @@ try {
         if ($existingUserId !== false) {
             $pdo->rollBack();
             @unlink($photoAbsPath);
-            cards_set_old_input($oldInput);
-            cards_set_flash('error', 'An account with this email or mobile already exists. Please log in first to apply.');
-            cards_redirect('register.php?plan=' . urlencode($planKey));
+            cards_set_flash(
+                'info',
+                'An account with this email or mobile already exists. Please sign in to continue.'
+            );
+            cards_redirect('login.php');
         }
 
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
@@ -477,6 +517,20 @@ try {
     if (cards_table_has_column($pdo, 'member_cards', 'plan_key')) {
         $cardCols[] = 'plan_key';
         $cardParams[':plan_key'] = $planKey;
+    }
+    if (!$isDiagnostic && cards_table_has_column($pdo, 'member_cards', 'plan_id')
+        && cards_table_exists($pdo, 'card_plans')) {
+        $planIdLookup = $pdo->prepare(
+            'SELECT id FROM card_plans
+             WHERE plan_key = :plan_key AND card_type = :card_type AND is_active = 1
+             LIMIT 1'
+        );
+        $planIdLookup->execute([':plan_key'=>$planKey, ':card_type'=>$cardType]);
+        $planId = $planIdLookup->fetchColumn();
+        if ($planId !== false) {
+            $cardCols[] = 'plan_id';
+            $cardParams[':plan_id'] = (int) $planId;
+        }
     }
 
     $cardPlaceholders = array_map(

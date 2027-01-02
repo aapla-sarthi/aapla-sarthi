@@ -27,6 +27,7 @@ final class WrapperTestPDO extends PDO {
     public array|false $partner = ['id'=>20,'user_id'=>6];
     public ?string $throwOn = null;
     public function __construct() {} // Deliberately no database connection.
+    public function inTransaction(): bool { return true; }
     public function prepare(string $query, array $options = []): PDOStatement|false {
         $kind = match (true) {
             str_contains($query, 'FROM users u') => 'actor',
@@ -72,7 +73,7 @@ $resolveFacts=function(PDO $db,array $data,string $day): array {
     ];
 };
 $lookupCalls=0;
-$row=['purchase_id'=>42,'purchase_reference'=>'PUR-001','member_id'=>10,'asp_id'=>20,'private'=>'secret'];
+$row=['purchase_id'=>42,'purchase_reference'=>'PUR-001','member_id'=>10,'asp_id'=>20,'card_id'=>90,'offer_id'=>'O1','private'=>'secret'];
 $lookup=function(PDO $db,string $ref,array $data) use (&$lookupCalls,$row): ?array {
     ++$lookupCalls; return $ref==='PUR-001' ? $row : null;
 };
@@ -87,9 +88,10 @@ foreach ([['member',5,'member'],['asp',6,'ASP']] as [$actorRole,$actorId,$expect
 }
 $actorRole='member'; $actorId=5;
 $existing=$input+['purchase_mode'=>'existing','purchase_reference'=>'PUR-001'];
-foreach (['missing','wrong member','wrong ASP','wrong reference','missing ID','unbound party','bad resolver','lookup exception'] as $case) {
+foreach (['missing','wrong member','wrong ASP','wrong card','wrong offer','wrong reference','missing ID','unbound party','bad resolver','lookup exception'] as $case) {
     $bad=function() use ($case,$row): mixed { return match($case) {
         'missing'=>null,'wrong member'=>array_replace($row,['member_id'=>11]),'wrong ASP'=>array_replace($row,['asp_id'=>21]),
+        'wrong card'=>array_replace($row,['card_id'=>91]),'wrong offer'=>array_replace($row,['offer_id'=>'O2']),
         'wrong reference'=>array_replace($row,['purchase_reference'=>'PUR-002']),'missing ID'=>array_replace($row,['purchase_id'=>null]),
         'unbound party'=>array_replace($row,['asp_id'=>null]),'bad resolver'=>true, default=>throw new RuntimeException('private exception'),
     }; };

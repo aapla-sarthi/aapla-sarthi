@@ -95,6 +95,8 @@ final class ValidationDouble implements D\DiscountValidator
         'member_id' => 11, 'asp_id' => '22',
         'bill_amount' => '100.00', 'discount_amount' => '10.00',
         'payable_amount' => '90.00', 'discount_percent' => '10.00',
+        'card_id' => '90', 'card_type' => 'health', 'package_id' => 'P2',
+        'category_id' => '3', 'offer_id' => 'O1',
     ];
     public array $lastDetails = [];
 
@@ -177,7 +179,7 @@ class MemoryStore implements D\DiscountStore
         return $this->receipts[$formToken] ?? null;
     }
 
-    public function createPurchase(string $reference, string $memberId, string $aspId): string
+    public function createPurchase(string $reference, string $memberId, string $aspId, string $cardId): string
     {
         if ($this->lockedToken === null) {
             throw new RuntimeException('Write outside unit of work');
@@ -190,6 +192,7 @@ class MemoryStore implements D\DiscountStore
         $this->purchases[$reference] = [
             'purchase_id' => $id, 'purchase_reference' => $reference,
             'member_id' => $memberId, 'asp_id' => $aspId,
+            'card_id' => $cardId, 'offer_id' => null,
             'member_entry' => null, 'asp_entry' => null, 'reconciliation_required' => false,
         ];
         return $id;
@@ -233,6 +236,7 @@ class MemoryStore implements D\DiscountStore
             'payable_amount' => $payable, 'discount_percent' => $percent,
             'created_at' => 1000, 'context' => $context,
         ]);
+        $this->purchases[$ref]['offer_id'] ??= $context['offer_id'] ?? null;
         $this->receipts[$entry['form_token']] = $receipt;
         if ($this->failSave) {
             throw new RuntimeException('private storage diagnostic');
@@ -264,7 +268,7 @@ function snapshot(): array
     ];
     return [
         'purchase_id' => '5', 'purchase_reference' => 'test-reference', 'reconciliation_required' => false,
-        'member_id' => '11', 'asp_id' => '22',
+        'member_id' => '11', 'asp_id' => '22', 'card_id' => '90', 'offer_id' => 'O1',
         'member_entry' => $common + ['entry_mode' => 'member', 'member_id' => 11, 'asp_id' => null],
         'asp_entry' => $common + ['entry_mode' => 'ASP', 'member_id' => null, 'asp_id' => 22],
     ];

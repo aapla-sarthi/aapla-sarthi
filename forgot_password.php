@@ -60,7 +60,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($user) {
             $uid = (int) $user['id'];
-            $rawToken = create_password_reset_token($pdo, $uid, 3600);
+            $tokenPurpose = 'password_reset';
+            if ((string) ($user['status'] ?? '') === 'pending') {
+                // Allow pending accounts to activate via password setup only if an admin-approved profile exists.
+                $approvedCheck = $pdo->prepare(
+                    "SELECT 1 FROM service_providers WHERE user_id = :u1 AND approval_status = 'approved' AND activation_status = 'active'
+                     UNION ALL
+                     SELECT 1 FROM distributors WHERE user_id = :u2 AND approval_status = 'approved' AND activation_status = 'active'
+                     UNION ALL
+                     SELECT 1 FROM vendors WHERE user_id = :u3 AND approval_status = 'approved' AND activation_status = 'active'
+                     LIMIT 1"
+                );
+                $approvedCheck->execute([':u1' => $uid, ':u2' => $uid, ':u3' => $uid]);
+                if ($approvedCheck->fetchColumn() !== false) {
+                    $tokenPurpose = 'activation';
+                } else {
+                    $user = false;
+                }
+            }
+        }
+
+        if ($user) {
+            $uid = (int) $user['id'];
+            $rawToken = create_password_reset_token($pdo, $uid, 3600, $tokenPurpose);
 
             $baseUrl = app_config('url');
             $relUrl = app_url('reset_password.php?token=' . urlencode($rawToken));

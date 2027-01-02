@@ -6,7 +6,7 @@ use AaplaSarthi\Discounts as D;
 if (PHP_SAPI !== 'cli' || PDO::getAvailableDrivers() !== []) exit(1);
 define('DISCOUNT_SPRINT_TESTS', true);
 require __DIR__ . '/sprint_fixtures.php';
-require __DIR__ . '/../../storage/admin_actions.php';
+require_once __DIR__ . '/../../storage/admin_actions.php';
 set_error_handler(static function (int $level, string $message, string $file, int $line): never {
     throw new ErrorException($message, 0, $level, $file, $line);
 });

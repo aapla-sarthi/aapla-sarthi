@@ -22,15 +22,20 @@
 
 ## Team dependencies
 
-- **Team B:** populate and use `member_cards.plan_id` for plan-aware cards.
-  The column and FK exist, but current card PHP has no `plan_id` usage.
-- **Team D:** integrate durable request-event/idempotency records, notification
-  reservations/retries, receipt upload/evidence handling, offer relationships,
-  and `discount_correction_history` writes. Current Admin corrections write
-  central audit logs but not the domain correction table. Confirm eligibility
-  rules with Team D; none were invented here.
-- **Team D / Team B:** confirm how the selected card is associated with a
-  discount purchase through `discount_purchases.card_id`.
+- **Team B:** new paid-card registrations now save `member_cards.plan_id` when
+  the exact active plan row exists. Existing cards with a NULL plan remain
+  unassigned until an administrator supplies the authoritative mapping.
+- **Team D:** the online entry workflow now reads current verified membership,
+  explicit plan/category permissions, partner approval, and active linked
+  offers; it binds purchases to `discount_purchases.card_id` and uses the
+  existing request-event and submission-evidence tables. Missing or ambiguous
+  mappings remain ineligible. Notification delivery/retries, receipt uploads,
+  and `discount_correction_history` writes remain pending; Admin review audit
+  records continue to use the shared `audit_logs` table.
+- **Team D / Team B:** the selected-card association is now explicit for new
+  secure-flow purchases. Historical purchases with no card association are
+  preserved but cannot be joined into the secure submission flow without a
+  verified mapping.
 - **Team F:** test offline synchronization and its interaction with discount
   submissions against the isolated database.
 - **Database owner:** approve any production change only after a verified backup

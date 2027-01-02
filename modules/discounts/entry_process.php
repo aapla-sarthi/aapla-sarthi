@@ -29,7 +29,7 @@ try {
     $tokens = D\DiscountFormTokens::current();
     $pdo = get_db_connection();
     $boundary = new D\SessionDiscountBoundary($pdo, $tokens);
-    $dependencies = D\approved_discount_dependencies();
+    $dependencies = D\approved_discount_dependencies($pdo);
     if ($issueGrant) {
         $actor = $boundary->currentParticipant();
         if ($actor === null) {

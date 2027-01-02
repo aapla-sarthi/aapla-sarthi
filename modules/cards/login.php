@@ -119,6 +119,9 @@ require_once __DIR__ . '/../../includes/header.php';
             </form>
 
             <div class="as-auth-footer">
+                <p style="margin:0 0 10px;">
+                    <a href="../../forgot_password.php"><?= cards_label('Forgot your password?') ?></a>
+                </p>
                 <p style="margin:0 0 8px;"><?= cards_label('Don’t have a card yet?') ?></p>
                 <div class="as-auth-links">
                     <a href="index.php?card=health"><?= cards_label('Health Card (₹120)') ?></a>

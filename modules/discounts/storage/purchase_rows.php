@@ -90,7 +90,9 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
     $columns = DISCOUNT_ENTRY_COLUMNS;
     $sql = <<<SQL
         SELECT dp.purchase_id, dp.purchase_reference, dp.member_id AS purchase_member_id,
-               dp.asp_id AS purchase_asp_id, {$columns},
+               dp.asp_id AS purchase_asp_id, dp.card_id AS purchase_card_id,
+               JSON_UNQUOTE(JSON_EXTRACT(e.original_payload, '$.validated_context.offer_id')) AS entry_offer_id,
+               {$columns},
                CASE
                    WHEN dt.id IS NULL THEN 1
                    WHEN dt.entry_mode = 'member' AND dt.entered_by = member_profile.user_id THEN 1
@@ -99,6 +101,7 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
                END AS participant_authored
         FROM discount_purchases dp
         LEFT JOIN discount_transactions dt ON dt.purchase_id = dp.purchase_id
+        LEFT JOIN discount_submission_evidence e ON e.transaction_id = dt.id AND e.purchase_id = dp.purchase_id
         LEFT JOIN members member_profile ON member_profile.id = dp.member_id
         LEFT JOIN service_providers asp_profile ON asp_profile.id = dp.asp_id
         WHERE dp.purchase_reference = :reference
@@ -116,6 +119,8 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
         'purchase_reference' => $first['purchase_reference'],
         'member_id' => $first['purchase_member_id'] === null ? null : discount_id($first['purchase_member_id']),
         'asp_id' => $first['purchase_asp_id'] === null ? null : discount_id($first['purchase_asp_id']),
+        'card_id' => $first['purchase_card_id'] === null ? null : discount_id($first['purchase_card_id']),
+        'offer_id' => null,
         'reconciliation_required' => null,
         'participant_authored' => true,
         'member_entry' => null,
@@ -130,6 +135,13 @@ function discount_purchase_rows(PDO $pdo, string $reference, bool $forUpdate = f
         $slot = $mode === 'member' ? 'member_entry' : 'asp_entry';
         if ($purchase[$slot] !== null || !discount_entry_belongs($purchase, $entry, $mode)) {
             throw new RuntimeException('Stored submission does not belong to its purchase slot.');
+        }
+        $offerId = $row['entry_offer_id'] === null ? null : discount_storage_reference($row['entry_offer_id']);
+        if ($offerId !== null && $purchase['offer_id'] !== null && $purchase['offer_id'] !== $offerId) {
+            throw new RuntimeException('Purchase submissions do not share one validated offer.');
+        }
+        if ($offerId !== null) {
+            $purchase['offer_id'] = $offerId;
         }
         $purchase['participant_authored'] = $purchase['participant_authored']
             && discount_storage_uint($row['participant_authored']) === 1;

@@ -199,6 +199,11 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         {
             return $this->rows;
         }
+
+        public function rowCount(): int
+        {
+            return 1;
+        }
     }
 
     final class EvidenceDouble implements D\DiscountStorageEvidence
@@ -299,6 +304,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
         return [
             'purchase_id' => PURCHASE_ID, 'purchase_reference' => PURCHASE_REFERENCE,
             'purchase_member_id' => 11, 'purchase_asp_id' => '22',
+            'purchase_card_id' => '90', 'entry_offer_id' => 'O1',
             'participant_authored' => 1,
         ] + $entry;
     }
@@ -307,6 +313,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
     {
         $pdo->expect('INSERT INTO discount_purchases', [
             'reference' => PURCHASE_REFERENCE, 'member_id' => '11', 'asp_id' => '22',
+            'card_id' => '90', 'selected_member_id' => '11',
         ], $error ?? []);
         if ($error === null) {
             $pdo->insertIds[] = PURCHASE_ID;
@@ -330,7 +337,7 @@ namespace AaplaSarthi\Discounts\Tests\Storage {
     {
         return $store->atomic(static function () use ($store, $entry): array {
             same(null, $store->lockReceipt($entry['form_token']), 'confirmed receipt absence');
-            same(PURCHASE_ID, $store->createPurchase(PURCHASE_REFERENCE, '11', '22'), 'unsigned purchase ID');
+            same(PURCHASE_ID, $store->createPurchase(PURCHASE_REFERENCE, '11', '22', '90'), 'unsigned purchase ID');
             return save($store, $entry);
         });
     }

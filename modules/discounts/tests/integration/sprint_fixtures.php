@@ -55,6 +55,10 @@ final class SprintStatement extends PDOStatement
     {
         return array_shift($this->rows) ?? false;
     }
+    public function rowCount(): int
+    {
+        return str_contains($this->sql, 'INSERT INTO discount_purchases') ? 1 : 0;
+    }
 }
 
 final class SprintDb extends PDO implements D\DiscountStorageEvidence
@@ -68,7 +72,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
 
     public static self $db;
     public static string $role = 'member';
-    public array $purchases = [], $entries = [], $receipts = [], $context = [], $queries = [], $events = [];
+    public array $purchases = [], $entries = [], $receipts = [], $context = [], $queries = [], $events = [], $loginInstances = [];
     public bool $unavailablePending = false, $unavailableReceipt = false, $unavailableCounts = false, $rollbackUnknown = false, $beginFails = false;
     public bool $active = true, $lost = false, $badReadback = false, $hold = false, $noFacts = false;
     public bool $holdUnrecorded = false;
@@ -164,10 +168,40 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
     public function answer(string $sql, array $args): array
     {
         // Shared session activity stays separate from the discount storage boundary.
-        if (preg_match('/\ASELECT COUNT\(\*\)\s+FROM login_instances\b/', $sql)) {
-            return [[1]];
+        if (str_contains($sql, 'INFORMATION_SCHEMA.TABLES')) {
+            return [[0]];
         }
-        if (preg_match('/\A(?:INSERT INTO|UPDATE) login_instances\b/', $sql)) {
+        if (str_contains($sql, 'INFORMATION_SCHEMA.COLUMNS')) {
+            return [[0]];
+        }
+        if (preg_match('/\ASELECT COUNT\(\*\)\s+FROM login_instances\b/', $sql)) {
+            $instance = $this->loginInstances[(string) ($args[0] ?? '')] ?? null;
+            return [[(int) ($instance !== null && $instance['revoked'] === false)]];
+        }
+        if (preg_match('/\AINSERT INTO login_instances\b/', $sql)) {
+            $this->loginInstances[(string) $args[0]] = [
+                'user_id'=>(string) $args[1], 'role'=>strtolower((string) $args[2]), 'revoked'=>false,
+            ];
+            return [];
+        }
+        if (preg_match('/\AUPDATE login_instances\b/', $sql)) {
+            if (str_contains($sql, 'SET revoked_at = COALESCE')) {
+                $instance = (string) ($args[0] ?? '');
+                if (isset($this->loginInstances[$instance])) {
+                    $this->loginInstances[$instance]['revoked'] = true;
+                }
+            }
+            return [];
+        }
+        if (preg_match('/\ASELECT li\.login_instance_id\b/', $sql)) {
+            $instance = (string) ($args[0] ?? '');
+            $row = $this->loginInstances[$instance] ?? null;
+            if ($row !== null && !$row['revoked']
+                && $row['user_id'] === (string) ($args[1] ?? '')
+                && $row['role'] === strtolower((string) ($args[2] ?? ''))
+                && $row['role'] === strtolower((string) ($args[3] ?? ''))) {
+                return [['login_instance_id'=>$instance]];
+            }
             return [];
         }
         $this->queries[] = $sql;
@@ -179,7 +213,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
         if (str_contains($sql, 'FROM users u')) return $this->active ? [[current_user_id()]] : [];
         if (str_contains($sql, 'FROM members m')) return [['id'=>11,'user_id'=>101]];
         if (str_contains($sql, 'FROM service_providers WHERE asp_code')) return [['id'=>22,'user_id'=>202]];
-        if (str_contains($sql, 'FROM member_cards c')) {
+        if (str_starts_with(ltrim($sql), 'SELECT c.card_number, c.card_type') && str_contains($sql, 'FROM member_cards c')) {
             if ($args !== ['card'=>'41','member'=>'11','asp'=>'22','asp_code'=>'ASP-22']) return [];
             return [['card_number'=>$this->card,'member_code'=>'M-11','card_type'=>$this->cardType,
                 'active_from'=>'2020-01-01','expiry_date'=>'2099-12-31']];
@@ -194,6 +228,7 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
             $this->purchases[$args['reference']] = [
                 'purchase_id'=>$this->last, 'purchase_reference'=>$args['reference'],
                 'purchase_member_id'=>$args['member_id'], 'purchase_asp_id'=>$args['asp_id'],
+                'purchase_card_id'=>$args['card_id'], 'entry_offer_id'=>null,
             ];
             return [];
         }
@@ -233,7 +268,11 @@ final class SprintDb extends PDO implements D\DiscountStorageEvidence
             foreach ($this->entries as $entry) {
                 if ($parent && $entry['purchase_id'] === $parent['purchase_id']) {
                     $roleAccount = $entry['entry_mode'] === 'member' ? '101' : '202';
-                    $rows[] = $parent + $entry + ['participant_authored' => (int)(($entry['entered_by'] ?? $roleAccount) === $roleAccount)];
+                    $context = $this->context[$entry['id']] ?? [];
+                    $rows[] = array_replace($parent, $entry, [
+                        'entry_offer_id'=>$context['offer_id'] ?? $parent['entry_offer_id'],
+                        'participant_authored'=>(int)(($entry['entered_by'] ?? $roleAccount) === $roleAccount),
+                    ]);
                 }
             }
             return $rows;

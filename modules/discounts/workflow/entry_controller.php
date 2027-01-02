@@ -17,7 +17,7 @@ function discount_entry_form(PDO $pdo, DiscountFormTokens $tokens, int $offset =
         throw new SubmissionRejected('FORBIDDEN');
     }
     $pending = list_pending_discount_purchases($pdo, $actor, 26, $offset);
-    $ready = $tokens->hasUniqueLogin() && approved_discount_dependencies()->ready();
+    $ready = $tokens->hasUniqueLogin() && approved_discount_dependencies($pdo)->ready();
     return [
         'role' => $actor->entryMode, 'pending' => array_slice($pending, 0, 25),
         'has_more' => count($pending) > 25, 'offset' => $offset, 'ready' => $ready,

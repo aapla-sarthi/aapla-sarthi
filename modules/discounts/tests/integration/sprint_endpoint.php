@@ -56,7 +56,10 @@ if (in_array($case,['grant_closed','grant_wrong_fields'],true)) {
     $_POST = ['action'=>'issue_form_token','csrf_token'=>$csrf];
     if ($case === 'grant_wrong_fields') $_POST['form_token'] = $token;
 }
-if ($case === 'wrong_role') $_SESSION['auth_user']['role'] = 'admin';
+if ($case === 'wrong_role') {
+    $_SESSION['auth_user']['role'] = 'admin';
+    $db->loginInstances[$_SESSION['auth_user']['login_instance_id']]['role'] = 'admin';
+}
 if ($case === 'revoked') $db->active = false;
 $db->queries = [];
 ob_start();

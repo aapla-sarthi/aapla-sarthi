@@ -9,25 +9,33 @@ use RuntimeException;
 require_once __DIR__ . '/transaction_store.php';
 require_once __DIR__ . '/admin_actions.php';
 
-/** Requires the reviewed evidence migration. The public dependency factory does not enable it. */
+/** Stores transaction evidence and idempotency using the shared schema tables. */
 final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurchaseEvidenceInitializer, DiscountSubmissionEvents
 {
     public function initialisePurchase(PDO $pdo, string $purchaseId): void
     {
         self::requireTransaction($pdo);
-        discount_storage_query($pdo, "INSERT INTO discount_purchase_evidence (purchase_id, reconciliation) VALUES (:id, 'clear')", [
-            'id'=>discount_id($purchaseId),
-        ]);
+        $row = discount_storage_query($pdo, <<<'SQL'
+            SELECT dp.member_id, dp.card_id, c.member_id AS card_member_id
+            FROM discount_purchases dp
+            JOIN member_cards c ON c.id = dp.card_id
+            WHERE dp.purchase_id = :id
+            FOR UPDATE
+            SQL, ['id'=>discount_id($purchaseId)])->fetch(PDO::FETCH_ASSOC);
+        if ($row === false || $row['card_id'] === null
+            || discount_id($row['member_id']) !== discount_id($row['card_member_id'])) {
+            throw new RuntimeException('Purchase membership binding could not be verified.');
+        }
     }
 
     public function reconciliationRequired(PDO $pdo, string $purchaseId): bool
     {
-        $state = discount_storage_query($pdo, 'SELECT reconciliation FROM discount_purchase_evidence WHERE purchase_id = :id', [
+        $state = discount_storage_query($pdo, 'SELECT reconciliation_status FROM discount_purchases WHERE purchase_id = :id', [
             'id'=>discount_id($purchaseId),
         ])->fetchColumn();
         return match ($state) {
-            'clear' => false,
-            'held' => true,
+            'pending', 'neither_submitted', 'missing_member', 'missing_asp', 'matched' => false,
+            'mismatch' => true,
             false => throw new DiscountReconciliationUnrecorded('No reconciliation decision is recorded.'),
             default => throw new RuntimeException('Authoritative reconciliation state is unavailable.'),
         };
@@ -37,20 +45,39 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
     {
         self::requireTransaction($pdo);
         $row = discount_storage_query($pdo, <<<'SQL'
-            SELECT LOWER(HEX(e.request_digest)) AS digest, e.purchase_reference, e.submission_reference,
-                   p.purchase_reference AS current_purchase, t.reference_id AS current_submission
-            FROM discount_submission_evidence e
-            JOIN discount_transactions t ON t.id = e.submission_id
+            SELECT e.original_payload, ev.processing_result, ev.result_reference,
+                   ev.purchase_id AS event_purchase_id, ev.transaction_id AS event_transaction_id,
+                   t.purchase_id AS current_purchase_id, t.id AS current_transaction_id,
+                   p.purchase_reference AS current_purchase, t.reference_id AS current_submission, t.form_token
+            FROM discount_request_events ev
+            JOIN discount_transactions t ON t.id = ev.transaction_id
             JOIN discount_purchases p ON p.purchase_id = t.purchase_id
-            WHERE t.form_token = :token AND BINARY t.form_token = BINARY :exact
+            JOIN discount_submission_evidence e ON e.transaction_id = t.id AND e.purchase_id = p.purchase_id
+            WHERE ev.request_key = :token AND BINARY ev.request_key = BINARY :exact
+              AND ev.request_source = 'web' AND ev.request_status = 'processed'
             SQL, ['token'=>$formToken,'exact'=>$formToken])->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
         }
-        if ($row['purchase_reference'] !== $row['current_purchase'] || $row['submission_reference'] !== $row['current_submission']) {
+        $payload = self::decodeObject($row['original_payload']);
+        $result = self::decodeObject($row['processing_result']);
+        $digest = $payload['request_digest'] ?? null;
+        $purchaseReference = $payload['purchase_reference'] ?? null;
+        $submissionReference = $payload['submission_reference'] ?? null;
+        if ($row['form_token'] !== $formToken
+            || $row['current_purchase'] !== $purchaseReference
+            || $row['current_submission'] !== $submissionReference
+            || $row['result_reference'] !== $submissionReference
+            || discount_id($row['event_purchase_id']) !== discount_id($row['current_purchase_id'])
+            || discount_id($row['event_transaction_id']) !== discount_id($row['current_transaction_id'])
+            || ($result['request_digest'] ?? null) !== $digest
+            || ($result['purchase_reference'] ?? null) !== $purchaseReference
+            || ($result['submission_reference'] ?? null) !== $submissionReference
+            || !is_string($digest) || preg_match('/\A[0-9a-f]{64}\z/', $digest) !== 1
+            || !is_string($purchaseReference) || !is_string($submissionReference)) {
             throw new RuntimeException('Historical receipt linkage is inconsistent.');
         }
-        return new DiscountReceipt($row['digest'], $row['purchase_reference'], $row['submission_reference']);
+        return new DiscountReceipt($digest, $purchaseReference, $submissionReference);
     }
 
     public function persistSubmission(PDO $pdo, string $submissionId, string $formToken, DiscountReceipt $receipt, array $context): void
@@ -71,12 +98,22 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
         }
         discount_storage_query($pdo, <<<'SQL'
             INSERT INTO discount_submission_evidence
-                (submission_id, request_digest, purchase_reference, submission_reference, validated_context, original_entry)
-            VALUES (:id, UNHEX(:digest), :purchase, :submission, :context, :original)
+                (transaction_id, purchase_id, submitted_by, submitted_as, original_invoice_number,
+                 original_bill_amount, original_discount_amount, original_payable_amount, original_discount_percent,
+                 original_payload, receipt_status, evidence_status, submitted_at)
+            VALUES (:id, :purchase_id, :submitter, :mode, :invoice, :bill, :discount, :payable, :percent,
+                    :payload, 'none', 'submitted', CURRENT_TIMESTAMP)
             SQL, [
-                'id'=>$submissionId, 'digest'=>$receipt->requestDigest, 'purchase'=>$receipt->purchaseReference,
-                'submission'=>$receipt->submissionReference, 'context'=>json_encode($context, JSON_THROW_ON_ERROR),
-                'original'=>json_encode(discount_storage_entry($row), JSON_THROW_ON_ERROR),
+                'id'=>$submissionId, 'purchase_id'=>$row['purchase_id'], 'submitter'=>$row['entered_by'],
+                'mode'=>$row['entry_mode'], 'invoice'=>$row['invoice_number'],
+                'bill'=>$row['bill_amount'], 'discount'=>$row['discount_amount'],
+                'payable'=>$row['payable_amount'], 'percent'=>$row['discount_percent'],
+                'payload'=>json_encode([
+                    'version'=>1, 'request_digest'=>$receipt->requestDigest,
+                    'purchase_reference'=>$receipt->purchaseReference,
+                    'submission_reference'=>$receipt->submissionReference,
+                    'validated_context'=>$context, 'original_entry'=>discount_storage_entry($row),
+                ], JSON_THROW_ON_ERROR),
             ]);
     }
 
@@ -94,13 +131,17 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
     {
         self::requireTransaction($pdo);
         $row = discount_storage_query($pdo,
-            'SELECT validated_context, original_entry FROM discount_submission_evidence WHERE submission_id = :id',
+            'SELECT original_payload FROM discount_submission_evidence WHERE transaction_id = :id',
             ['id'=>discount_id($submissionId)]
         )->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             throw new RuntimeException('Submission evidence is unavailable.');
         }
-        $value = json_decode($row[$field], true, flags: JSON_THROW_ON_ERROR);
+        $payload = self::decodeObject($row['original_payload']);
+        if (!array_key_exists($field, $payload)) {
+            throw new RuntimeException('Submission evidence is invalid.');
+        }
+        $value = $payload[$field];
         if (!is_array($value)) {
             throw new RuntimeException('Submission evidence is invalid.');
         }
@@ -110,19 +151,54 @@ final class PdoDiscountEvidence implements DiscountStorageEvidence, DiscountPurc
     public function capture(PDO $pdo, DiscountSubmissionEvent $event): void
     {
         self::requireTransaction($pdo);
-        $eventRow = discount_storage_query($pdo, <<<'SQL'
-            INSERT INTO discount_submission_events (submission_id)
-            SELECT t.id FROM discount_transactions t
-            JOIN discount_submission_evidence e ON e.submission_id = t.id
-            WHERE t.id = :id AND t.purchase_id = :purchase_id AND t.entry_mode = :mode
-                AND BINARY e.purchase_reference = BINARY :purchase AND BINARY e.submission_reference = BINARY :submission
-            SQL, [
-                'id'=>$event->submissionId, 'purchase_id'=>$event->purchaseId, 'mode'=>$event->entryMode,
-                'purchase'=>$event->purchaseReference, 'submission'=>$event->receiptReference,
-            ]);
-        if ($eventRow->rowCount() !== 1) {
+        $row = discount_storage_query($pdo, <<<'SQL'
+            SELECT t.form_token, t.entry_mode, t.reference_id, p.purchase_reference, e.original_payload
+            FROM discount_transactions t
+            JOIN discount_purchases p ON p.purchase_id = t.purchase_id
+            JOIN discount_submission_evidence e ON e.transaction_id = t.id AND e.purchase_id = p.purchase_id
+            WHERE t.id = :id AND t.purchase_id = :purchase_id
+            SQL, ['id'=>$event->submissionId,'purchase_id'=>$event->purchaseId])->fetch(PDO::FETCH_ASSOC);
+        if ($row === false || $row['form_token'] === '' || $row['entry_mode'] !== $event->entryMode
+            || $row['reference_id'] !== $event->receiptReference || $row['purchase_reference'] !== $event->purchaseReference) {
             throw new RuntimeException('Committed notification event could not be prepared.');
         }
+        $payload = self::decodeObject($row['original_payload']);
+        $digest = $payload['request_digest'] ?? null;
+        if (!is_string($digest) || preg_match('/\A[0-9a-f]{64}\z/', $digest) !== 1
+            || ($payload['purchase_reference'] ?? null) !== $event->purchaseReference
+            || ($payload['submission_reference'] ?? null) !== $event->receiptReference) {
+            throw new RuntimeException('Committed submission evidence is inconsistent.');
+        }
+        $processing = json_encode([
+            'request_digest'=>$digest, 'purchase_reference'=>$event->purchaseReference,
+            'submission_reference'=>$event->receiptReference,
+        ], JSON_THROW_ON_ERROR);
+        $inserted = discount_storage_query($pdo, <<<'SQL'
+            INSERT INTO discount_request_events
+                (request_key, purchase_id, transaction_id, request_source, request_status,
+                 result_reference, processing_result, processed_at)
+            VALUES (:token, :purchase_id, :transaction_id, 'web', 'processed',
+                    :reference, :result, CURRENT_TIMESTAMP)
+            SQL, [
+                'token'=>$row['form_token'], 'purchase_id'=>$event->purchaseId,
+                'transaction_id'=>$event->submissionId, 'reference'=>$event->receiptReference,
+                'result'=>$processing,
+            ]);
+        if ($inserted->rowCount() !== 1) {
+            throw new RuntimeException('Committed notification event could not be prepared.');
+        }
+    }
+
+    private static function decodeObject(mixed $json): array
+    {
+        if (!is_string($json) || $json === '') {
+            throw new RuntimeException('Submission evidence is unavailable.');
+        }
+        $value = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        if (!is_array($value)) {
+            throw new RuntimeException('Submission evidence is invalid.');
+        }
+        return $value;
     }
 
     private static function requireTransaction(PDO $pdo): void

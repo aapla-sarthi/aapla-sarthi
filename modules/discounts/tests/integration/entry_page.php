@@ -46,6 +46,7 @@ for ($i=1; $i<=$size; $i++) {
     $ref = $reference($i);
     $db->purchases[$ref] = [
         'purchase_id'=>(string)$i,'purchase_reference'=>$ref,'purchase_member_id'=>'11','purchase_asp_id'=>'22',
+        'purchase_card_id'=>'90','entry_offer_id'=>'O1',
     ];
     $db->entries[$i] = [
         'purchase_id'=>(string)$i,'entry_mode'=>$other,'status'=>'pending','bill_amount'=>'98765.43',
@@ -56,6 +57,7 @@ $otherRef = $reference(90);
 $db->purchases[$otherRef] = [
     'purchase_id'=>'90','purchase_reference'=>$otherRef,
     'purchase_member_id'=>$role === 'member' ? '93' : '11','purchase_asp_id'=>$role === 'asp' ? '94' : '22',
+    'purchase_card_id'=>'90','entry_offer_id'=>'O1',
 ];
 $db->entries[90] = ['purchase_id'=>'90','entry_mode'=>$other,'status'=>'pending'];
 

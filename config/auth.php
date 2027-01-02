@@ -587,7 +587,7 @@ if (!function_exists('resolve_role_profile_for_login')) {
                     return ['found' => false, 'display_name' => '', 'eligibility_data' => []];
                 }
                 $memberStatus = strtolower(trim((string) ($row['status'] ?? '')));
-                $isMemberAllowed = in_array($memberStatus, ['approved', 'active'], true);
+                $isMemberAllowed = in_array($memberStatus, ['pending', 'approved', 'active'], true);
                 return [
                     'found' => true,
                     'display_name' => (string) ($row['full_name'] ?? $fallbackLabel),

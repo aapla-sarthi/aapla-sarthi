@@ -28,7 +28,8 @@ $_SERVER['REQUEST_URI']='/modules/discounts/';
 $_GET=[];
 $ref='PUR-'.str_repeat('a',32);
 $receipt='SUB-'.str_repeat('b',32);
-$db->purchases[$ref]=['purchase_id'=>'1','purchase_reference'=>$ref,'purchase_member_id'=>'11','purchase_asp_id'=>'22'];
+$db->purchases[$ref]=['purchase_id'=>'1','purchase_reference'=>$ref,'purchase_member_id'=>'11','purchase_asp_id'=>'22',
+    'purchase_card_id'=>'90','entry_offer_id'=>'O1'];
 $db->entries[11]=[
     'purchase_id'=>'1','reference_id'=>$receipt,'entry_mode'=>'member','member_id'=>'11','asp_id'=>null,
     'bill_amount'=>'100.00','discount_amount'=>'10.00','payable_amount'=>'90.00','discount_percent'=>'10.00',

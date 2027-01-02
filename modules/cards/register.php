@@ -189,6 +189,14 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?= cards_label('This card application will be linked directly to your existing member account.') ?>
                 </div>
             </div>
+        <?php else: ?>
+            <div class="as-alert as-alert-info" role="status">
+                <span class="as-alert-icon" aria-hidden="true">i</span>
+                <div class="as-alert-body">
+                    <?= cards_label('Already a member?') ?>
+                    <a href="login.php"><?= cards_label('Member Login') ?></a>
+                </div>
+            </div>
         <?php endif; ?>
 
         <div class="as-panel as-panel-accent">

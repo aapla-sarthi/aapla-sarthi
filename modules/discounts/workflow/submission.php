@@ -52,12 +52,13 @@ interface DiscountStore
     public function lockReceipt(string $formToken): ?DiscountReceipt;
 
     /** Create only this explicitly confirmed purchase. Leave all other purchases untouched. */
-    public function createPurchase(string $reference, string $memberId, string $aspId): string;
+    public function createPurchase(string $reference, string $memberId, string $aspId, string $cardId): string;
 
     /**
      * Lock the selected purchase and read both slots. Missing purchase returns null.
      * @return array{purchase_id:int|string,purchase_reference:string,member_id:int|string|null,
-     *   asp_id:int|string|null,reconciliation_required:bool,member_entry:?array,asp_entry:?array}|null
+     *   asp_id:int|string|null,card_id:int|string|null,offer_id:int|string|null,
+     *   reconciliation_required:bool,member_entry:?array,asp_entry:?array}|null
      */
     public function lockPurchase(string $reference): ?array;
 
@@ -370,7 +371,7 @@ final readonly class DiscountWorkflow
                 }
                 $locked ??= $this->store->lockPurchase($reference);
                 return $locked === null ? null : array_intersect_key($locked, array_flip([
-                    'purchase_id', 'purchase_reference', 'member_id', 'asp_id',
+                    'purchase_id', 'purchase_reference', 'member_id', 'asp_id', 'card_id', 'offer_id',
                 ]));
             };
         }
@@ -395,13 +396,16 @@ final readonly class DiscountWorkflow
         if ($reference === null) {
             $reference = $this->references->purchase();
             $attempt->writeStarted = true;
-            $id = $this->store->createPurchase($reference, $memberId, $aspId);
+            $cardId = discount_id($validated['card_id'] ?? null);
+            $id = $this->store->createPurchase($reference, $memberId, $aspId, $cardId);
             $association = 'initiated';
             $purchase = [
                 'purchase_id' => discount_id($id),
                 'purchase_reference' => $reference,
                 'member_id' => $memberId,
                 'asp_id' => $aspId,
+                'card_id' => $cardId,
+                'offer_id' => $validated['offer_id'],
                 'member_entry' => null,
                 'asp_entry' => null,
                 'reconciliation_required' => false,
@@ -515,6 +519,10 @@ final readonly class DiscountWorkflow
         }
         if ($association !== 'associated') {
             // Do not reveal whether a reference belongs to somebody else.
+            throw new SubmissionRejected('ASSOCIATION_UNRESOLVED');
+        }
+        if (discount_id($purchase['card_id'] ?? null) !== discount_id($validated['card_id'] ?? null)
+            || ($purchase['offer_id'] ?? null) !== ($validated['offer_id'] ?? null)) {
             throw new SubmissionRejected('ASSOCIATION_UNRESOLVED');
         }
         if (!array_key_exists('member_entry', $purchase) || !array_key_exists('asp_entry', $purchase)) {

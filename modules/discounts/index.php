@@ -18,6 +18,9 @@ if ($role === 'admin') {
     exit;
 }
 
+header('Location: entry.php', true, 303);
+exit;
+
 $pdo = get_db_connection();
 $uid = (int) current_user_id();
 $actor = discounts_resolve_actor($pdo, $uid, $role);

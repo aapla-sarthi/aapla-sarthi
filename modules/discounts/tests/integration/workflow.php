@@ -521,6 +521,11 @@ $aspValidator = clone $validator;
 $aspValidator->values += $aspContext;
 $joined = D\submit_discount($aspContext + requestFor($asp, $ref), $asp, $aspValidator, $store);
 expect('independent supplied context accepted', 'ACCEPTED', $joined['code']);
-expect('original Member context retrieved', ['card_number' => 'G-TEST', 'service_delivered' => 'test service'],
+expect('original Member context retrieved', [
+    'card_number' => 'G-TEST', 'service_delivered' => 'test service', 'card_id' => '90',
+    'card_type' => 'health', 'package_id' => 'P2', 'category_id' => '3', 'offer_id' => 'O1',
+],
     $store->purchases[$ref]['member_entry']['context']);
-expect('ASP context retrieved', $aspContext, $store->purchases[$ref]['asp_entry']['context']);
+expect('ASP context retrieved', $aspContext + [
+    'card_id' => '90', 'card_type' => 'health', 'package_id' => 'P2', 'category_id' => '3', 'offer_id' => 'O1',
+], $store->purchases[$ref]['asp_entry']['context']);

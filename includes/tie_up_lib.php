@@ -196,11 +196,12 @@ if (!function_exists('tie_up_get_category_suggestions')) {
     {
         try {
             $stmt = $pdo->query(
-                'SELECT DISTINCT c.name
+                'SELECT c.name
                  FROM business_categories c
                  JOIN business_categories p ON p.id = c.parent_id
                  WHERE c.is_active = 1 AND p.is_active = 1 AND p.parent_id IS NULL
-                 ORDER BY p.sort_order ASC, c.sort_order ASC, c.name ASC'
+                 GROUP BY c.name
+                 ORDER BY MIN(p.sort_order) ASC, MIN(c.sort_order) ASC, c.name ASC'
             );
             $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
             return array_values(array_filter(array_map('strval', $names ?: [])));

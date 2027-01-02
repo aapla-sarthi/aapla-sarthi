@@ -98,8 +98,11 @@ final readonly class PdoDiscountAdminActionStore implements DiscountAdminActionS
     }
 }
 
-function approved_discount_admin_write_evidence(): ?DiscountAdminWriteEvidence
+function approved_discount_admin_write_evidence(?PDO $pdo = null): ?DiscountAdminWriteEvidence
 {
-    // Team G must approve the atomic audit and original/effective correction storage.
-    return null;
+    if ($pdo === null || !function_exists(__NAMESPACE__ . '\discount_schema_contract_available')
+        || !discount_schema_contract_available($pdo)) {
+        return null;
+    }
+    return new PdoDiscountReviewEvidence(new PdoDiscountEvidence());
 }

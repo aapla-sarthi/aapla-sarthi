@@ -40,14 +40,18 @@ function bindPurchaseSelection(array $selection, array $verified, ?array $purcha
     $denied = ['ok'=>false, 'errors'=>['purchase_reference'=>'Purchase is unavailable for this submission.'], 'data'=>null];
     $memberId = normalizedRecordId($verified['member_id'] ?? null);
     $aspId = normalizedRecordId($verified['asp_id'] ?? null);
-    if ($memberId === null || $aspId === null) { return $denied; }
+    $cardId = normalizedRecordId($verified['card_id'] ?? null);
+    $offerId = $verified['offer_id'] ?? null;
+    if ($memberId === null || $aspId === null || $cardId === null || !isEligibilityKey($offerId)) { return $denied; }
     if ($selection['purchase_mode'] === 'new') {
         return $purchase === null ? ['ok'=>true, 'errors'=>[], 'data'=>$selection + ['purchase_id'=>null]] : $denied;
     }
     $id = normalizedRecordId($purchase['purchase_id'] ?? null);
     if ($id === null || ($purchase['purchase_reference'] ?? null) !== $selection['purchase_reference']
         || normalizedRecordId($purchase['member_id'] ?? null) !== $memberId
-        || normalizedRecordId($purchase['asp_id'] ?? null) !== $aspId) { return $denied; }
+        || normalizedRecordId($purchase['asp_id'] ?? null) !== $aspId
+        || normalizedRecordId($purchase['card_id'] ?? null) !== $cardId
+        || ($purchase['offer_id'] ?? null) !== $offerId) { return $denied; }
     return ['ok'=>true, 'errors'=>[], 'data'=>$selection + ['purchase_id'=>$id]];
 }
 
@@ -90,13 +94,13 @@ function validatePurchaseSubmission(PDO $pdo, array $input, callable $resolveFac
         if (!$eligible['ok']) { return $eligible; }
         $details = purchaseServiceDetails($facts);
         if ($details === null) { return unavailableEligibility(); }
-        $data = $eligible['data'];
+        $data = $eligible['data'] + $details;
         $purchase = $selection['data']['purchase_mode'] === 'existing'
             ? $resolvePurchase($pdo, $selection['data']['purchase_reference'], $data) : null;
         if ($purchase !== null && !is_array($purchase)) { return unavailableEligibility(); }
         $bound = bindPurchaseSelection($selection['data'], $data, $purchase);
         if (!$bound['ok']) { return $bound; }
-        return ['ok'=>true, 'errors'=>[], 'data'=>$data + $details + $bound['data']];
+        return ['ok'=>true, 'errors'=>[], 'data'=>$data + $bound['data']];
     } catch (Throwable $e) {
         error_log('[Discount validation] Purchase validation failed: ' . get_class($e));
         return unavailableEligibility();

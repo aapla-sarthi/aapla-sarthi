@@ -29,13 +29,13 @@ try {
     require_once __DIR__ . '/storage/admin_actions.php';
     require_once __DIR__ . '/workflow/eligibility_resolver.php';
     require_once __DIR__ . '/workflow/participant_resolver.php';
-    $writer = D\approved_discount_admin_write_evidence();
-    $storage = D\approved_discount_dependencies()->evidence;
+    $pdo = get_db_connection();
+    $writer = D\approved_discount_admin_write_evidence($pdo);
+    $storage = D\approved_discount_dependencies($pdo)->evidence;
     if ($writer === null || $storage === null) {
         http_response_code(503);
         exit('Saving discount reviews is currently unavailable.');
     }
-    $pdo = get_db_connection();
     $store = new D\PdoDiscountAdminActionStore($pdo, $storage, $writer);
     $result = D\discount_apply_admin_action(
         $_POST,

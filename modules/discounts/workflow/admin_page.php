@@ -40,14 +40,14 @@ try {
         }
         $reportFilters = ['q'=>trim($query), 'date'=>$date, 'status'=>$status, 'group'=>$group];
     }
-    $reviewWriter = !empty($loadReviewActions) ? D\approved_discount_admin_write_evidence() : null;
-    $reviewStorage = D\approved_discount_dependencies()->evidence;
+    $pdo = get_db_connection();
+    $reviewWriter = !empty($loadReviewActions) ? D\approved_discount_admin_write_evidence($pdo) : null;
+    $reviewStorage = D\approved_discount_dependencies($pdo)->evidence;
     $reminderRules = null;
     if (!empty($loadReminders)) {
         require_once __DIR__ . '/notification_worker.php';
         $reminderRules = D\approved_discount_notification_worker()?->reminderPreviewRules();
     }
-    $pdo = get_db_connection();
     $result = D\discount_admin_data(
         $pdo, $page, $reference, $loadReminders ?? false, $reviewStorage, $reminderRules,
         dashboard: $dashboard,

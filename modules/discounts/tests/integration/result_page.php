@@ -33,7 +33,7 @@ $notice=D\discount_public_result(['success'=>$good,'code'=>$case,'message'=>'Pri
 $handle=$tokens->flash($actor,$notice,time(),$case==='UNAVAILABLE'?['form_token'=>$token]:null);
 $_GET=['result'=>$handle];
 if ($case==='EXPIRED') $tokens->clean(time()+86400);
-if ($case==='OTHER') { $_SESSION['auth_user']=['id'=>'202','role'=>'asp','logged_in_at'=>current_user()['logged_in_at']]; SprintDb::$role='asp'; }
+if ($case === 'OTHER') { establish_authenticated_session(['id'=>'202','role'=>'asp']); SprintDb::$role='asp'; }
 ob_start();
 require dirname(__DIR__, 2) . '/entry_result.php';
 $html=ob_get_clean();

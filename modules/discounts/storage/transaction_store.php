@@ -170,7 +170,7 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
         return $receipt;
     }
 
-    public function createPurchase(string $reference, string $memberId, string $aspId): string
+    public function createPurchase(string $reference, string $memberId, string $aspId, string $cardId): string
     {
         $pdo = $this->requireToken();
         if ($this->purchase !== null) {
@@ -180,12 +180,19 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
             'reference' => discount_storage_reference($reference),
             'member_id' => discount_id($memberId),
             'asp_id' => discount_id($aspId),
+            'card_id' => discount_id($cardId),
         ];
         try {
-            discount_storage_query($pdo, <<<'SQL'
-                INSERT INTO discount_purchases (purchase_reference, member_id, asp_id)
-                VALUES (:reference, :member_id, :asp_id)
-                SQL, $params);
+            $created = discount_storage_query($pdo, <<<'SQL'
+                INSERT INTO discount_purchases (purchase_reference, member_id, asp_id, card_id)
+                SELECT :reference, :member_id, :asp_id, c.id
+                FROM member_cards c
+                WHERE c.id = CAST(:card_id AS UNSIGNED)
+                  AND c.member_id = CAST(:selected_member_id AS UNSIGNED)
+                SQL, $params + ['selected_member_id'=>$params['member_id']]);
+            if ($created->rowCount() !== 1) {
+                throw new RuntimeException('The selected membership card could not be bound to the purchase.');
+            }
         } catch (PDOException $error) {
             if (self::mysqlCode($error) === 1062
                 && discount_storage_query($pdo, 'SELECT 1 FROM discount_purchases WHERE purchase_reference = :reference', [
@@ -204,6 +211,8 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
             'purchase_reference' => $reference,
             'member_id' => $params['member_id'],
             'asp_id' => $params['asp_id'],
+            'card_id' => $params['card_id'],
+            'offer_id' => null,
             'reconciliation_required' => false,
             'member_entry' => null,
             'asp_entry' => null,
@@ -271,6 +280,9 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
             }
         }
         $this->evidence->persistSubmission($pdo, $id, $this->formToken, $receipt, $context);
+        $this->submissionEvents?->capture($pdo, new DiscountSubmissionEvent(
+            $purchase['purchase_id'], $id, $receipt->purchaseReference, $receipt->submissionReference, $mode,
+        ));
         $storedReceipt = $this->evidence->readReceipt($pdo, $this->formToken);
         $storedContext = $this->evidence->readContext($pdo, $id);
         if ($storedReceipt === null || $storedReceipt->requestDigest !== $receipt->requestDigest
@@ -283,9 +295,6 @@ final class PdoDiscountTransactionStore implements DiscountTransactionStore
                 throw new RuntimeException('Stored discount context differs from the validated context.');
             }
         }
-        $this->submissionEvents?->capture($pdo, new DiscountSubmissionEvent(
-            $purchase['purchase_id'], $id, $receipt->purchaseReference, $receipt->submissionReference, $mode,
-        ));
         $this->purchase[$slot] = $actual;
         return discount_canonical_amounts($actual) + array_intersect_key($storedContext, $context);
     }
