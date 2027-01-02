@@ -50,8 +50,10 @@ $transitions = [
     'vendors'      => [],
     'distributors' => [],
     'members' => [
-        // Members become active through verified payment + activation rule (Team B).
-        'suspend'  => [['active', 'approved'], ['status' => 'blocked']],
+        'approve'  => [['pending', 'rejected'], ['status' => 'approved']],
+        'reject'   => [['pending'], ['status' => 'rejected']],
+        // Card eligibility still depends on verified payment + activation rule (Team B).
+        'suspend'  => [['approved', 'active'], ['status' => 'blocked']],
         'activate' => [['blocked'], ['status' => 'active']],
     ],
 ];
@@ -113,12 +115,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $ptype  = post('type');
     $action = post('action');
-    $id     = (int) post('id');
+    $id     = filter_var(post('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $note   = mb_substr(post('note'), 0, 500);
 
-    if (!isset($types[$ptype], $transitions[$ptype][$action]) || $id <= 0) {
+    if (!isset($types[$ptype], $transitions[$ptype][$action])) {
         flash('error', 'Unknown action.');
         redirect('registrations.php');
+    }
+    if ($id === false) {
+        flash('error', $ptype === 'members' ? 'Invalid member ID.' : 'Invalid record ID.');
+        redirect('registrations.php' . qs(['type' => $ptype]));
     }
     [$from, $sets] = $transitions[$ptype][$action];
     $model = $types[$ptype]['model'];
@@ -142,13 +148,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cols[] = "{$col} = ?";
             $vals[] = $val;
         }
-        if ($action === 'approve') {
+        if ($action === 'approve' && $model !== 'member') {
             $cols[] = 'approved_at = NOW()';
             $cols[] = 'approved_by = ?';
             $cols[] = 'rejection_reason = NULL';
             $vals[] = $me['id'];
         }
-        if ($action === 'reject' && $note !== '') {
+        if ($action === 'reject' && $model !== 'member' && $note !== '') {
             $cols[] = 'rejection_reason = ?';
             $vals[] = $note;
         }
@@ -307,7 +313,7 @@ require __DIR__ . '/includes/layout_top.php';
 </form>
 
 <?php if ($type === 'members'): ?>
-  <p class="hint">Members become active automatically after verified payment and the activation rule (Health/Gold Card module). Here you can suspend or re-activate a member.</p>
+  <p class="hint">Approve or reject pending member applications here. Approval does not verify payment or activate a card; card benefits remain subject to verified payment and the card activation rule. Approved or active members can be suspended or re-activated.</p>
 <?php elseif (!empty($T['managed_by'])): ?>
   <p class="hint">Approving <?= $type === 'vendors' ? 'a vendor' : 'a distributor' ?> also creates their login, so approve, reject, suspend and activate are done in the
     <a href="<?= e($T['managed_by']) ?>"><?= e($T['managed_label']) ?></a>.</p>
@@ -359,7 +365,7 @@ require __DIR__ . '/includes/layout_top.php';
               <input type="hidden" name="type" value="<?= e($type) ?>">
               <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
               <input type="hidden" name="action" value="<?= e($act) ?>">
-              <?php if (in_array($act, ['reject', 'suspend'], true)): ?>
+              <?php if (($act === 'reject' && $T['model'] !== 'member') || $act === 'suspend'): ?>
                 <input type="text" name="note" placeholder="Reason (optional)" maxlength="500" aria-label="Reason" style="width:150px;padding:.25rem .5rem;font-size:.82rem">
               <?php endif; ?>
               <button class="btn btn-sm <?= $btn ?>" type="submit"><?= e(ucfirst($act)) ?></button>
