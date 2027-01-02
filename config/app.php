@@ -206,6 +206,88 @@ if (!function_exists('detect_base_path')) {
     }
 }
 
+if (!function_exists('is_trusted_proxy_request')) {
+    /**
+     * Check whether REMOTE_ADDR is explicitly listed in TRUSTED_PROXY_IPS.
+     */
+    function is_trusted_proxy_request(): bool
+    {
+        $remote = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        if ($remote === '') {
+            return false;
+        }
+        $configured = trim((string) env_value('TRUSTED_PROXY_IPS', ''));
+        if ($configured === '') {
+            return false;
+        }
+        $trusted = array_filter(array_map('trim', explode(',', $configured)), static fn (string $v): bool => $v !== '');
+        return in_array($remote, $trusted, true);
+    }
+}
+
+if (!function_exists('trusted_client_ip')) {
+    /**
+     * Resolve client IP strictly from REMOTE_ADDR unless behind a configured trusted proxy.
+     */
+    function trusted_client_ip(): string
+    {
+        $remote = substr(trim((string) ($_SERVER['REMOTE_ADDR'] ?? '')), 0, 45);
+        if ($remote !== '' && is_trusted_proxy_request()) {
+            $xff = trim((string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+            if ($xff !== '') {
+                $parts = array_map('trim', explode(',', $xff));
+                foreach ($parts as $cand) {
+                    if (filter_var($cand, FILTER_VALIDATE_IP) !== false) {
+                        return substr($cand, 0, 45);
+                    }
+                }
+            }
+        }
+        return $remote;
+    }
+}
+
+if (!function_exists('is_allowed_app_host')) {
+    /**
+     * Validate request Host header against APP_ALLOWED_HOSTS / APP_URL host (VULN-12).
+     */
+    function is_allowed_app_host(string $hostHeader, ?string $configuredAppUrl = null): bool
+    {
+        $hostOnly = strtolower(trim(explode(':', $hostHeader, 2)[0]));
+        if ($hostOnly === '' || !preg_match('/^[a-z0-9.\-]+$/D', $hostOnly)) {
+            return false;
+        }
+
+        $allowed = [];
+        $configuredHosts = trim((string) env_value('APP_ALLOWED_HOSTS', ''));
+        if ($configuredHosts !== '') {
+            foreach (explode(',', $configuredHosts) as $h) {
+                $clean = strtolower(trim($h));
+                if ($clean !== '') {
+                    $allowed[] = $clean;
+                }
+            }
+        }
+        if ($configuredAppUrl !== null && $configuredAppUrl !== '') {
+            $parsedHost = parse_url($configuredAppUrl, PHP_URL_HOST);
+            if (is_string($parsedHost) && $parsedHost !== '') {
+                $allowed[] = strtolower($parsedHost);
+            }
+        }
+
+        $rawEnv = strtolower(trim((string) env_value('APP_ENV', 'production')));
+        $isDev = in_array($rawEnv, ['development', 'dev', 'local'], true);
+        if ($isDev) {
+            $allowed[] = 'localhost';
+            $allowed[] = '127.0.0.1';
+            $allowed[] = '[::1]';
+        }
+
+        $allowed = array_values(array_unique($allowed));
+        return $allowed !== [] && in_array($hostOnly, $allowed, true);
+    }
+}
+
 if (!function_exists('is_https_request')) {
     /**
      * Detect whether the current HTTP request is served over HTTPS.
@@ -221,13 +303,14 @@ if (!function_exists('is_https_request')) {
             return true;
         }
 
-        return strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        return is_trusted_proxy_request()
+            && strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
     }
 }
 
 if (!function_exists('detect_base_url')) {
     /**
-     * Determine the application URL only when APP_URL is configured or an HTTP host is active.
+     * Determine canonical application URL: always prefer configured APP_URL over Host headers.
      */
     function detect_base_url(?string $configuredAppUrl, string $basePath): ?string
     {
@@ -235,13 +318,37 @@ if (!function_exists('detect_base_url')) {
             return rtrim($configuredAppUrl, '/');
         }
 
-        $host = $_SERVER['HTTP_HOST'] ?? '';
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
         if ($host === '' || !preg_match('/^[a-zA-Z0-9.\-:\[\]]+$/', $host)) {
             return null;
         }
 
+        if (!is_allowed_app_host($host, $configuredAppUrl)) {
+            $serverName = (string) ($_SERVER['SERVER_NAME'] ?? '');
+            if ($serverName !== '' && is_allowed_app_host($serverName, $configuredAppUrl)) {
+                $host = $serverName;
+            } else {
+                return null;
+            }
+        }
+
         $scheme = is_https_request() ? 'https' : 'http';
         return $scheme . '://' . $host . $basePath;
+    }
+}
+
+if (!function_exists('app_canonical_url')) {
+    /**
+     * Build a canonical absolute URL from trusted configuration (never trusting spoofed Host headers).
+     */
+    function app_canonical_url(string $relativePath = ''): string
+    {
+        $base = app_config('url');
+        $cleaned = ltrim($relativePath, '/');
+        if (is_string($base) && $base !== '') {
+            return $cleaned === '' ? rtrim($base, '/') . '/' : rtrim($base, '/') . '/' . $cleaned;
+        }
+        return app_url($relativePath);
     }
 }
 

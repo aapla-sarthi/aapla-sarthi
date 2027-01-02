@@ -20,6 +20,23 @@ prevent_direct_file_access(__FILE__);
 const VENDOR_REPORT_PERIODS = ['daily', 'weekly', 'monthly', 'yearly', 'custom', 'all'];
 const VENDOR_REPORT_STATUSES = ['all', 'successful', 'pending', 'failed', 'cancelled', 'refunded'];
 const VENDOR_REPORT_CARDS = ['all', 'health', 'gold', 'none'];
+const VENDOR_REPORT_PAYMENT_METHODS = ['all', 'cash', 'online'];
+
+function vendor_report_payment_method_label(?string $method, ?string $gateway): string
+{
+    $m = strtolower(trim((string) ($method ?? '')));
+    $g = strtolower(trim((string) ($gateway ?? '')));
+    if ($m === 'cash' || $g === 'vendor_cash' || $g === 'cash') {
+        return 'Cash';
+    }
+    if ($m !== '') {
+        return ucfirst($m);
+    }
+    if ($g !== '') {
+        return str_starts_with($g, 'razorpay') ? 'Razorpay' : ucfirst($g);
+    }
+    return '—';
+}
 
 /**
  * Authenticate the current request as an approved, active Authorised Vendor.
@@ -262,6 +279,11 @@ function parse_vendor_report_filters(array $query): array
         $cardType = 'all';
     }
 
+    $paymentMethod = strtolower(trim((string) ($query['payment_method'] ?? 'all')));
+    if (!in_array($paymentMethod, VENDOR_REPORT_PAYMENT_METHODS, true)) {
+        $paymentMethod = 'all';
+    }
+
     $search = trim((string) ($query['q'] ?? ''));
     if (mb_strlen($search) > 100) {
         $search = mb_substr($search, 0, 100);
@@ -271,6 +293,7 @@ function parse_vendor_report_filters(array $query): array
         'range' => $range,
         'status' => $status,
         'card_type' => $cardType,
+        'payment_method' => $paymentMethod,
         'search' => $search,
     ];
 }
@@ -340,6 +363,13 @@ function build_vendor_report_sql_parts(int $vendorId, array $filters): array
     if ($filters['card_type'] !== 'all') {
         $where[] = 'mr.card_type = ?';
         $params[] = $filters['card_type'];
+    }
+
+    $pmFilter = (string) ($filters['payment_method'] ?? 'all');
+    if ($pmFilter === 'cash') {
+        $where[] = '(p.payment_method = "cash" OR p.gateway = "vendor_cash")';
+    } elseif ($pmFilter === 'online') {
+        $where[] = 'p.id IS NOT NULL AND COALESCE(p.payment_method, "") <> "cash" AND COALESCE(p.gateway, "") <> "vendor_cash"';
     }
 
     if ($filters['search'] !== '') {
@@ -589,6 +619,8 @@ function fetch_vendor_report_rows(
             CASE WHEN cl.status = "cancelled" OR mr.status = "refunded" OR COALESCE(p.status, "") = "refunded" THEN 0.00 ELSE COALESCE(cl.paid_amount, 0.00) END AS commission_paid,
             CASE WHEN cl.status = "cancelled" OR mr.status = "refunded" OR COALESCE(p.status, "") = "refunded" THEN 0.00 ELSE COALESCE(cl.pending_amount, 0.00) END AS commission_pending,
             COALESCE(cl.payment_status, p.status, mr.status) AS payment_status,
+            p.payment_method AS payment_method,
+            p.gateway AS payment_gateway,
             mr.status AS registration_status,
             m.status AS member_status,
             p.verification_status AS verification_status
@@ -620,24 +652,27 @@ function fetch_vendor_report_rows(
  * a single quote (') so Excel, LibreOffice Calc, and Google Sheets treat it strictly
  * as literal text. Multi-line cells also neutralize embedded line starts.
  */
-function sanitize_csv_cell(mixed $value): string
-{
-    if ($value === null) {
-        return '';
+if (!function_exists('sanitize_csv_cell')) {
+    function sanitize_csv_cell(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+        $text = (string) $value;
+        if ($text === '' || preg_match('/^-?\d+(?:\.\d+)?$/D', $text) === 1) {
+            return $text;
+        }
+        if (preg_match('/^\'(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+            $rest = substr($text, 1);
+            return "'" . (preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $rest) ?? $rest);
+        }
+        $text = preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $text) ?? $text;
+        if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+            return "'" . $text;
+        }
+        return $text;
     }
-
-    $text = (string) $value;
-    if ($text === '') {
-        return '';
-    }
-
-    // Neutralize embedded newline + formula trigger sequences after the first line.
-    $text = preg_replace('/([^\r\n][\r\n]+)([\s\t]*[=+\-@])/', "$1'$2", $text) ?? $text;
-
-    // Neutralize leading trigger characters or leading whitespace/control chars before trigger characters.
-    if (preg_match('/^(?:[\t\r\n]|[\s\x00-\x20]*[=+\-@])/', $text) === 1) {
-        return "'" . $text;
-    }
-
-    return $text;
 }

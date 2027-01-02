@@ -108,11 +108,11 @@ $adminId = (int) $pdo->lastInsertId();
 $adminRoleId = (int) $pdo->query("SELECT id FROM roles WHERE name = 'admin'")->fetchColumn();
 $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$adminId, $adminRoleId]);
 
-// Verify central RBAC admin lookup query matches what admin/login.php runs
+// Verify central RBAC admin lookup query matches what admin/login.php runs (including r.is_active = 1)
 $aStmt = $pdo->prepare(
     "SELECT u.* FROM users u
      INNER JOIN user_roles ur ON ur.user_id = u.id
-     INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin'
+     INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'admin' AND r.is_active = 1
      WHERE u.email = ? LIMIT 1"
 );
 $aStmt->execute(['admin.rbac@aaplasarthi.test']);
@@ -518,6 +518,115 @@ mt_assert(
     && count($dummyLeaked) === 0,
     'Tutorials catalog merges active Admin videos dynamically and filters placeholder seed links'
 );
+
+// 12. Central login_instances detection, inactive role blocking, and suspend/reset instance revocation
+mt_assert($distSchema->hasTable('login_instances'), 'SchemaAdapter recognizes central login_instances table');
+
+$pdo->prepare("UPDATE roles SET is_active = 0 WHERE name = 'distributor'")->execute();
+$inactiveDistLookup = dist_find_active_distributor_by_user_id($pdo, (int) $distUser['id'], $distSchema);
+$pdo->prepare("UPDATE roles SET is_active = 1 WHERE name = 'distributor'")->execute();
+$restoredDistLookup = dist_find_active_distributor_by_user_id($pdo, (int) $distUser['id'], $distSchema);
+mt_assert(
+    $inactiveDistLookup === null && $restoredDistLookup !== null,
+    'dist_find_active_distributor_by_user_id rejects inactive distributor role and restores when active'
+);
+
+$suspInstId = bin2hex(random_bytes(32));
+$pdo->prepare(
+    "INSERT INTO login_instances (login_instance_id, user_id, role, session_id_hash, ip_address, user_agent)
+     VALUES (?, ?, 'distributor', ?, '127.0.0.1', 'CLI-Test')"
+)->execute([$suspInstId, (int) $distUser['id'], hash('sha256', 'seed-sid-1')]);
+dist_admin_transition($pdo, (int) $reg1['id'], 'suspend', $adminId, 'Revoke instance check', $distSchema);
+$revokedAtSusp = $pdo->prepare('SELECT revoked_at FROM login_instances WHERE login_instance_id = ?');
+$revokedAtSusp->execute([$suspInstId]);
+$suspRevokedVal = $revokedAtSusp->fetchColumn();
+dist_admin_transition($pdo, (int) $reg1['id'], 'activate', $adminId, 'Restore after check', $distSchema);
+mt_assert($suspRevokedVal !== false && $suspRevokedVal !== null, 'Suspending a distributor revokes active central login_instances');
+
+// 13. Manual Admin commission consistency for resort_gold & beauty_gold (FUNC-02 Option B)
+require_once dirname(__DIR__, 2) . '/cards/includes/card_payments.php';
+
+$distIdForSpecial = (int) $reg1['id'];
+$specialCases = [
+    ['code' => 'MEM-RSRT-D', 'mobile' => '9800019101', 'card' => 'G-RSRT-2026-9101', 'plan' => 'resort_gold', 'vendor' => null,      'dist' => $distIdForSpecial, 'tx' => 'RZP-RSRT-DIST'],
+    ['code' => 'MEM-BTYG-D', 'mobile' => '9800019102', 'card' => 'G-BTYG-2026-9102', 'plan' => 'beauty_gold', 'vendor' => null,      'dist' => $distIdForSpecial, 'tx' => 'RZP-BTYG-DIST'],
+    ['code' => 'MEM-RSRT-V', 'mobile' => '9800019103', 'card' => 'G-RSRT-2026-9103', 'plan' => 'resort_gold', 'vendor' => $vendorId, 'dist' => $distIdForSpecial, 'tx' => 'RZP-RSRT-VEND'],
+    ['code' => 'MEM-BTYG-V', 'mobile' => '9800019104', 'card' => 'G-BTYG-2026-9104', 'plan' => 'beauty_gold', 'vendor' => $vendorId, 'dist' => $distIdForSpecial, 'tx' => 'RZP-BTYG-VEND'],
+];
+foreach ($specialCases as $sc) {
+    $pdo->prepare(
+        "INSERT INTO members (member_code, vendor_id, distributor_id, full_name, mobile, address, pincode, registration_type, status, terms_accepted, registered_at)
+         VALUES (?, ?, ?, ?, ?, 'Pune', '411001', ?, 'active', 1, NOW())"
+    )->execute([$sc['code'], $sc['vendor'], $sc['dist'], 'Special ' . $sc['plan'], $sc['mobile'], $sc['vendor'] ? 'vendor' : 'self']);
+    $scMemId = (int) $pdo->lastInsertId();
+
+    $pdo->prepare(
+        "INSERT INTO member_registrations (member_id, vendor_id, distributor_id, registration_type, card_type, status, amount, registration_date, terms_accepted)
+         VALUES (?, ?, ?, ?, 'gold', 'successful', 100.00, NOW(), 1)"
+    )->execute([$scMemId, $sc['vendor'], $sc['dist'], $sc['vendor'] ? 'vendor' : 'self']);
+    $scRegId = (int) $pdo->lastInsertId();
+
+    $pdo->prepare(
+        "INSERT INTO member_cards (registration_id, member_id, card_type, card_number, verification_token, status, registration_date)
+         VALUES (?, ?, 'gold', ?, ?, 'pending', NOW())"
+    )->execute([$scRegId, $scMemId, $sc['card'], bin2hex(random_bytes(32))]);
+    $scCardId = (int) $pdo->lastInsertId();
+
+    $pdo->prepare(
+        "INSERT INTO payments (registration_id, member_id, gateway, gateway_transaction_id, amount, payment_method, status, verification_status, payment_date, verification_date)
+         VALUES (?, ?, 'Razorpay', ?, 100.00, 'upi', 'successful', 'verified', NOW(), NOW())"
+    )->execute([$scRegId, $scMemId, $sc['tx']]);
+    $scPayId = (int) $pdo->lastInsertId();
+
+    if ($sc['vendor'] === null) {
+        $mRes = dist_admin_record_commission_for_payment($pdo, $scPayId, $adminId, $distSchema, dist_config());
+        $mRep = dist_admin_record_commission_for_payment($pdo, $scPayId, $adminId, $distSchema, dist_config());
+        $rows = $pdo->query("SELECT recipient_type, commission_percent, commission_amount, commission_rule_id FROM commission_ledger WHERE source_payment_id = {$scPayId} OR source_registration_id = {$scRegId}")->fetchAll(PDO::FETCH_ASSOC);
+        mt_assert(
+            $mRes['created'] === true
+            && $mRes['rate'] === '20.00'
+            && $mRes['amount'] === '20.00'
+            && $mRep['created'] === false
+            && count($rows) === 1
+            && $rows[0]['recipient_type'] === 'distributor'
+            && $rows[0]['commission_percent'] === '20.00'
+            && $rows[0]['commission_amount'] === '20.00'
+            && $rows[0]['commission_rule_id'] === null,
+            "Manual Admin trigger credits Distributor 20.00% once on Distributor-only {$sc['plan']} (idempotent on replay)"
+        );
+    } else {
+        $manualBlocked = false;
+        try {
+            dist_admin_record_commission_for_payment($pdo, $scPayId, $adminId, $distSchema, dist_config());
+        } catch (RuntimeException $e) {
+            $manualBlocked = str_contains($e->getMessage(), 'Vendor');
+        }
+        $pdo->beginTransaction();
+        cards_register_paid($pdo, [
+            'id' => $scCardId,
+            'registration_id' => $scRegId,
+            'member_id' => $scMemId,
+            'vendor_id' => $sc['vendor'],
+            'distributor_id' => $sc['dist'],
+            'plan_key' => $sc['plan'],
+            'plan_name' => $sc['plan'],
+            'amount' => '100.00',
+            'paise' => 10000,
+        ], $scPayId, $adminId);
+        $pdo->commit();
+        $rows = $pdo->query("SELECT recipient_type, vendor_id, distributor_id, commission_percent, commission_amount FROM commission_ledger WHERE source_payment_id = {$scPayId} OR source_registration_id = {$scRegId}")->fetchAll(PDO::FETCH_ASSOC);
+        mt_assert(
+            $manualBlocked
+            && count($rows) === 1
+            && $rows[0]['recipient_type'] === 'vendor'
+            && (int) $rows[0]['vendor_id'] === (int) $sc['vendor']
+            && $rows[0]['distributor_id'] === null
+            && $rows[0]['commission_percent'] === '10.00'
+            && $rows[0]['commission_amount'] === '10.00',
+            "Manual Admin trigger refuses Distributor commission on Vendor-associated {$sc['plan']}; Vendor gets 10.00% only"
+        );
+    }
+}
 
 ob_end_flush();
 echo "\nCentral Main Schema Compatibility Results: {$passed} passed, {$failed} failed.\n";

@@ -60,11 +60,17 @@ $vendorCode       = strtoupper($cleanText($_POST['vendor_code'] ?? ''));
 if ($registrationMode === 'self') {
     $vendorCode = '';
 }
+$paymentOption = strtolower($cleanText($_POST['payment_option'] ?? ''));
 $address         = $cleanText($_POST['address'] ?? '');
 $landmark        = $cleanText($_POST['landmark'] ?? '');
 $district        = $cleanText($_POST['district'] ?? '');
 $districtCode    = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $cleanText($_POST['district_code'] ?? '')) ?? '');
 $pincode         = preg_replace('/\D+/', '', $cleanText($_POST['pincode'] ?? '')) ?? '';
+// Accept the earlier vendor form as well as the explicit method selector.
+$legacyMethod = match ($paymentOption) {
+    'cash' => 'cash_vendor', 'online' => 'online', default => '',
+};
+$paymentMethod = strtolower($cleanText($_POST['payment_method'] ?? $legacyMethod));
 $termsAccepted   = !empty($_POST['terms_accepted']);
 
 $isLoggedInMember = is_logged_in() && current_user_role() === 'member';
@@ -82,11 +88,13 @@ $oldInput = [
     'email'             => $email,
     'registration_mode' => $registrationMode,
     'vendor_code'       => $vendorCode,
+    'payment_option'    => $paymentOption,
     'address'          => $address,
     'landmark'         => $landmark,
     'district'         => $district,
     'district_code'    => $districtCode,
     'pincode'          => $pincode,
+    'payment_method'   => $paymentMethod,
     'terms_accepted'   => $termsAccepted ? '1' : '',
 ];
 
@@ -94,6 +102,16 @@ $errors = [];
 
 if (!$isDiagnostic && !array_key_exists($planKey, $defaultPlans)) {
     $errors[] = 'Please select a valid Aapla Suvidha membership plan.';
+}
+
+if (!$isDiagnostic && $paymentOption !== '' && $paymentMethod !== $legacyMethod) {
+    $errors[] = 'Please confirm one payment method.';
+}
+if (!$isDiagnostic && $paymentMethod === 'cash_vendor' && ($registrationMode !== 'vendor' || $vendorCode === '')) {
+    $errors[] = 'Cash payment requires an authorised vendor code.';
+}
+if (!$isDiagnostic && !in_array($paymentMethod, ['online', 'cash_vendor'], true)) {
+    $errors[] = 'Please select a payment method: Online Payment or Cash Payment To Vendor.';
 }
 
 if ($fullName === '' || mb_strlen($fullName) > 200) {
@@ -131,8 +149,12 @@ if ($address === '' || mb_strlen($address) > 1000) {
     $errors[] = 'Full Address is required (max 1000 characters).';
 }
 
-if ($district === '') {
+$resolvedDistrict = cards_resolve_maharashtra_district($district);
+if ($district === '' || $resolvedDistrict === null) {
     $errors[] = 'Please select your District.';
+} else {
+    $district = $resolvedDistrict;
+    $oldInput['district'] = $district;
 }
 
 if (!preg_match('/^[1-9]\d{5}$/', $pincode)) {
@@ -233,8 +255,8 @@ if ($vendorCode !== '') {
     $distributorId = $vendorRow['distributor_id'] !== null ? (int) $vendorRow['distributor_id'] : null;
 }
 
-// Save uploaded photograph securely to assets/uploads/members/
-$uploadSubdir = 'assets/uploads/members';
+// Save uploaded photograph outside public assets in storage/private_docs/members/
+$uploadSubdir = 'storage/private_docs/members';
 $uploadDirAbs = PROJECT_ROOT . '/' . $uploadSubdir;
 if (!is_dir($uploadDirAbs) && !mkdir($uploadDirAbs, 0755, true) && !is_dir($uploadDirAbs)) {
     error_log('[Aapla Sarthi Cards] Unable to create upload directory: ' . $uploadDirAbs);
@@ -267,8 +289,10 @@ if ($isDiagnostic) {
     $regType        = $vendorId !== null ? 'vendor' : 'self';
     $cardPrefix     = $cardType === 'gold' ? 'G' : 'H';
 }
-$registrationId = 0;
-$cardId         = 0;
+$registrationId  = 0;
+$cardId          = 0;
+$registrationRef = '';
+$hasRegRefCol    = cards_ensure_registration_reference_column($pdo);
 
 try {
     $pdo->beginTransaction();
@@ -291,9 +315,7 @@ try {
         if ($existingUserId !== false) {
             $pdo->rollBack();
             @unlink($photoAbsPath);
-            cards_set_old_input($oldInput);
-            cards_set_flash('error', 'An account with this email or mobile already exists. Please log in first to apply.');
-            cards_redirect('register.php?plan=' . urlencode($planKey));
+            cards_redirect('register.php?continue=1');
         }
 
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
@@ -345,6 +367,9 @@ try {
             $pdo->rollBack();
             @unlink($photoAbsPath);
             cards_set_old_input($oldInput);
+            if (!$isDiagnostic) {
+                cards_redirect('dashboard.php');
+            }
             cards_set_flash('error', 'You already have a ' . ucfirst($cardType) . ' Card registration on your account.');
             cards_redirect('register.php?plan=' . urlencode($planKey));
         }
@@ -398,6 +423,7 @@ try {
     }
 
     // 3. Insert into member_registrations (paid: pending payment; diagnostic: ₹0 successful, 30-day wait + 6-month validity).
+    $registrationRef = cards_generate_registration_reference($pdo);
     $regCols = [
         'member_id', 'vendor_id', 'distributor_id', 'registration_type',
         'card_type', 'status', 'amount', 'registration_date', 'terms_accepted',
@@ -414,6 +440,10 @@ try {
         ':card_type'         => $cardType,
         ':amount'            => $amount,
     ];
+    if ($hasRegRefCol) {
+        $regCols[] = 'registration_reference';
+        $regParams[':registration_reference'] = $registrationRef;
+    }
     if (cards_table_has_column($pdo, 'member_registrations', 'plan_key')) {
         $regCols[] = 'plan_key';
         $regParams[':plan_key'] = $planKey;
@@ -446,7 +476,13 @@ try {
     $cardNumber = '';
     $cardCheck  = $pdo->prepare('SELECT 1 FROM member_cards WHERE card_number = :num LIMIT 1');
     for ($i = 0; $i < 15; $i++) {
-        $candidate = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(4)));
+        if ($planKey === 'resort_gold') {
+            $candidate = 'G-RSRT-' . date('Y') . '-' . str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        } elseif ($planKey === 'beauty_gold') {
+            $candidate = 'G-BTYG-' . date('Y') . '-' . str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        } else {
+            $candidate = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(4)));
+        }
         $cardCheck->execute([':num' => $candidate]);
         if ($cardCheck->fetchColumn() === false) {
             $cardNumber = $candidate;
@@ -454,7 +490,13 @@ try {
         }
     }
     if ($cardNumber === '') {
-        $cardNumber = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(6)));
+        if ($planKey === 'resort_gold') {
+            $cardNumber = 'G-RSRT-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        } elseif ($planKey === 'beauty_gold') {
+            $cardNumber = 'G-BTYG-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        } else {
+            $cardNumber = $cardPrefix . '-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(6)));
+        }
     }
 
     $verificationToken = bin2hex(random_bytes(32));
@@ -501,13 +543,38 @@ try {
     $cardInsert->execute($cardParams);
     $cardId = (int) $pdo->lastInsertId();
 
+    $cashOrderRef = null;
+    // 5. If Cash Payment To Vendor was selected, record a pending unverified payment entry.
+    //    Card & registration remain 'pending' until Vendor/Admin verifies cash receipt.
+    if (!$isDiagnostic && $paymentMethod === 'cash_vendor') {
+        $cashOrderRef = 'CASH-' . ($registrationRef !== '' ? $registrationRef : (date('Ymd') . '-' . $registrationId));
+        $cashInsert = $pdo->prepare(
+            "INSERT INTO payments (
+               registration_id, member_id, gateway, gateway_order_id,
+               amount, payment_method, status, verification_status
+             ) VALUES (
+               :registration_id, :member_id, 'Cash-Vendor', :gateway_order_id,
+               :amount, 'cash', 'pending', 'unverified'
+             )"
+        );
+        $cashInsert->execute([
+            ':registration_id'  => $registrationId,
+            ':member_id'        => $memberId,
+            ':gateway_order_id' => $cashOrderRef,
+            ':amount'           => $amount,
+        ]);
+    }
+
     $pdo->commit();
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
     @unlink($photoAbsPath);
-    error_log('[Aapla Sarthi Paid Card Reg] Error: ' . $e->getMessage());
+    if ($e instanceof PDOException && ($e->errorInfo[1] ?? null) === 1062) {
+        cards_redirect($isLoggedInMember ? 'dashboard.php' : 'register.php?continue=1');
+    }
+    error_log('[Cards] Registration failed');
     cards_set_old_input($oldInput);
     cards_set_flash('error', 'Unable to complete your registration right now. Please try again.');
     cards_redirect('register.php?plan=' . urlencode($planKey));
@@ -551,33 +618,60 @@ if ($isDiagnostic) {
     if ($isLoggedInMember) {
         cards_set_flash(
             'success',
-            '10% Discount Card In Home Diagnosis (' . $cardNumber . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
+            '20% Discount Card In Home Diagnosis (' . $cardNumber . ' | Ref: ' . $registrationRef . ') registered! Card Fee: ₹0. Pending 30-day activation (activates ' . $actDisplay . ', valid 6 months until ' . $expDisplay . ').'
         );
         cards_redirect('dashboard.php');
     }
 
     $_SESSION['cards_diagnostic_success'] = [
-        'card_number'     => $cardNumber,
-        'member_code'     => $memberCodeDisplay,
-        'full_name'       => $fullName,
-        'activation_date' => $actDisplay,
-        'expiry_date'     => $expDisplay,
+        'card_number'            => $cardNumber,
+        'member_code'            => $memberCodeDisplay,
+        'registration_reference' => $registrationRef,
+        'full_name'              => $fullName,
+        'activation_date'        => $actDisplay,
+        'expiry_date'            => $expDisplay,
     ];
-    cards_set_flash('success', '10% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
+    cards_set_flash('success', '20% Discount Card In Home Diagnosis registered successfully! No card fee payment is required.');
     cards_redirect('register.php?card=diagnostic&registered=1');
 }
 
-$_SESSION['cards_selected_plan'] = $planKey;
-$_SESSION['cards_checkout_plan'] = [
-    'registration_id' => $registrationId,
-    'card_id'         => $cardId,
-    'plan_key'        => $planKey,
-    'card_type'       => $cardType,
-    'amount'          => $amount,
-];
+$_SESSION['cards_last_registration_ref'] = $registrationRef;
 
 // New accounts cannot sign in until approved. Authorize only this checkout.
 if (!$isLoggedInMember) {
-    $_SESSION["cards_checkout"] = [$cardId, $registrationId, $userId, time() + 1800];
+    require_once __DIR__.'/includes/recovery.php';
+    cards_recovery_start((int)$userId,$passwordHash);
+}
+if ($cashOrderRef !== null) {
+    unset($_SESSION['referral_vendor_code']);
+    if ($isLoggedInMember) {
+        cards_set_flash(
+            'success',
+            'Registration saved for Cash to Vendor (' . $vendorCode . '). Pay ₹' . number_format($amount, 0) . ' cash in person to the vendor (Ref: ' . $cashOrderRef . ') to confirm activation.'
+        );
+        cards_redirect('dashboard.php');
+    }
+    $memberCodeVal = '';
+    try {
+        $mcStmt = $pdo->prepare('SELECT member_code FROM members WHERE id = :mid LIMIT 1');
+        $mcStmt->execute([':mid' => $memberId]);
+        $memberCodeVal = (string) ($mcStmt->fetchColumn() ?: '');
+    } catch (Throwable $e) {
+        $memberCodeVal = '';
+    }
+    $_SESSION['cards_cash_pending'] = [
+        'card_number' => $cardNumber,
+        'member_code' => $memberCodeVal,
+        'full_name'   => $fullName,
+        'amount'      => number_format($amount, 0),
+        'vendor_code' => $vendorCode,
+        'order_ref'   => $cashOrderRef,
+        'registration_reference' => $registrationRef,
+    ];
+    cards_set_flash(
+        'success',
+        'Registration saved! Pay ₹' . number_format($amount, 0) . ' cash in person to Authorised Vendor ' . $vendorCode . ' (Ref: ' . $cashOrderRef . ').'
+    );
+    cards_redirect('register.php?plan=' . urlencode($planKey) . '&cash_pending=1');
 }
 cards_redirect(getPaymentRedirectUrl($registrationId, $cardId));

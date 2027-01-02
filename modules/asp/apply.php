@@ -45,11 +45,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $clean['contact_number']
         );
         if ($dup) {
-            $errors['general'] = sprintf(
-                'An application for "%s" with this phone number or business + pincode already exists (status: %s). Please contact support if you need updates.',
-                $dup['business_name'],
-                $dup['status']
-            );
+            if (function_exists('log_system_event')) {
+                log_system_event($pdo, 'asp_duplicate_application_attempt', 'asp', 'Blocked duplicate ASP application check for pincode ' . ($clean['pincode'] ?? ''), null);
+            }
+            $errors['general'] = 'An application using these details may already exist. Please contact support if you need assistance.';
         }
     }
 
@@ -94,7 +93,8 @@ $fieldAria = static function (string $field, ?string $hintId = null) use ($error
 <div class="asp-apply-shell">
   <section class="asp-hero">
     <h1>Apply as an Authorised Service Provider (ASP)</h1>
-    <p>Submit your business details to join the Aapla Sarthi partner network. Every application is reviewed by our admin team before appearing in the public directory.</p>
+    <p>Submit your business details to join Aapla Sarthi as an Authorised Service Provider. Every application is reviewed by our admin team before appearing in the public directory.</p>
+    <p><a class="asp-btn asp-btn-light" href="discount-entry.php">Already registered? Record Member Discount</a></p>
   </section>
 
   <?php if ($submitted): ?>

@@ -134,6 +134,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $label = $side === 'ae' ? 'ASP' : 'Member';
                 admin_audit($pdo, 'correct_discount', 'discount_transactions', $entryId,
                     "{$d['purchase_reference']} ({$label} entry). Reason: {$reason}", $before, $after);
+                try {
+                    $evRow = $pdo->prepare('SELECT id FROM discount_submission_evidence WHERE transaction_id = ? LIMIT 1');
+                    $evRow->execute([(int) $entryId]);
+                    $evId = $evRow->fetchColumn();
+                    $recStmt = $pdo->prepare('SELECT reconciliation_status FROM discount_purchases WHERE purchase_id = ? LIMIT 1');
+                    $recStmt->execute([$pid]);
+                    $recStatus = $recStmt->fetchColumn();
+                    $pdo->prepare(
+                        'INSERT INTO discount_correction_history
+                            (purchase_id, transaction_id, evidence_id, admin_user_id, previous_values, corrected_values,
+                             correction_reason, previous_reconciliation_status, updated_reconciliation_status,
+                             previous_verification_status, updated_verification_status)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    )->execute([
+                        $pid,
+                        (int) $entryId,
+                        $evId !== false ? (int) $evId : null,
+                        (int) $me['id'],
+                        json_encode($before, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                        json_encode($after, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                        $reason,
+                        $recStatus !== false ? (string) $recStatus : null,
+                        $recStatus !== false ? (string) $recStatus : null,
+                        (string) ($d[$side . '_status'] ?? 'pending'),
+                        'pending',
+                    ]);
+                } catch (Throwable $ignored) {
+                    // Keep admin correction resilient if optional history table is absent.
+                }
                 flash('success', "{$label} entry corrected. Verify the purchase again.");
                 break;
 
@@ -165,12 +194,31 @@ if (get('purchase') !== '') {
     require __DIR__ . '/includes/layout_top.php';
     $sides = ['me' => 'Member entry', 'ae' => 'ASP entry'];
     $diff = fn(string $f) => $d['match_state'] === 'mismatch' && $d['me_' . $f] !== $d['ae_' . $f] ? ' style="color:var(--bad);font-weight:700"' : '';
+    $dpMeta = ['reconciliation_status' => 'pending'];
+    $evByTx = [];
+    try {
+        $mStmt = $pdo->prepare('SELECT reconciliation_status FROM discount_purchases WHERE purchase_id = ? LIMIT 1');
+        $mStmt->execute([(int) $d['purchase_id']]);
+        $dpMeta = $mStmt->fetch() ?: $dpMeta;
+        $eStmt = $pdo->prepare(
+            'SELECT transaction_id, original_payload, receipt_filename, receipt_storage_reference,
+                    receipt_mime_type, receipt_file_size_bytes, receipt_status, evidence_status
+             FROM discount_submission_evidence
+             WHERE purchase_id = ?'
+        );
+        $eStmt->execute([(int) $d['purchase_id']]);
+        foreach ($eStmt->fetchAll() as $evRow) {
+            $evByTx[(int) $evRow['transaction_id']] = $evRow;
+        }
+    } catch (Throwable $ignored) {
+        $evByTx = [];
+    }
     ?>
     <p><a href="discounts.php">← All discount records</a></p>
     <section class="card">
       <div style="display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between;align-items:center">
         <div><b><?= e($d['purchase_reference']) ?></b> · <?= match_badge($d['match_state']) ?> · <?= discount_status_badge($d['overall_status']) ?>
-          <span class="sub">Member <?= e(($d['member_code'] ?? '—') . ' ' . ($d['full_name'] ?? '')) ?> · ASP <?= e(($d['asp_code'] ?? '—') . ' ' . ($d['business_name'] ?? '')) ?> · created <?= e($dt($d['created_at'])) ?></span></div>
+          <span class="sub">Reconciliation: <b><?= e((string) ($dpMeta['reconciliation_status'] ?? 'pending')) ?></b> · Member <?= e(($d['member_code'] ?? '—') . ' ' . ($d['full_name'] ?? '')) ?> · ASP <?= e(($d['asp_code'] ?? '—') . ' ' . ($d['business_name'] ?? '')) ?> · created <?= e($dt($d['created_at'])) ?></span></div>
         <div class="actions">
           <?php if ($d['overall_status'] !== 'verified' && $d['match_state'] === 'matched'): ?>
             <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="purchase_id" value="<?= (int) $d['purchase_id'] ?>"><input type="hidden" name="action" value="verify">
@@ -193,11 +241,33 @@ if (get('purchase') !== '') {
         <?php if (!$d[$p . '_id']): ?>
           <p class="empty">Not submitted yet.</p>
         <?php else: ?>
+          <?php
+            $ev = $evByTx[(int) $d[$p . '_id']] ?? null;
+            $evPayload = ($ev && is_string($ev['original_payload'] ?? null)) ? (json_decode($ev['original_payload'], true) ?: []) : [];
+            $evCtx = is_array($evPayload['validated_context'] ?? null) ? $evPayload['validated_context'] : [];
+          ?>
           <dl class="kv">
             <dt>Bill amount</dt><dd<?= $diff('bill') ?>><?= e(rupees($d[$p . '_bill'])) ?></dd>
             <dt>Discount</dt><dd<?= $diff('disc') ?>><?= e(rupees($d[$p . '_disc'])) ?> (<?= e(discount_percent_text($d[$p . '_bill'], $d[$p . '_disc'])) ?>)</dd>
             <dt>Payable</dt><dd><?= e(rupees((float) $d[$p . '_bill'] - (float) $d[$p . '_disc'])) ?></dd>
             <dt>Invoice number</dt><dd><?= e($d[$p . '_inv'] ?? '—') ?></dd>
+            <?php if (!empty($evCtx['card_number'])): ?><dt>Card number</dt><dd><?= e((string) $evCtx['card_number']) ?></dd><?php endif; ?>
+            <?php if (!empty($evCtx['service_category'])): ?><dt>Service category</dt><dd><?= e((string) $evCtx['service_category']) ?></dd><?php endif; ?>
+            <?php if (!empty($evCtx['service_delivered'])): ?><dt>Service provided</dt><dd><?= e((string) $evCtx['service_delivered']) ?></dd><?php endif; ?>
+            <?php if (!empty($evCtx['service_date'])): ?><dt>Service date</dt><dd><?= e((string) $evCtx['service_date']) ?></dd><?php endif; ?>
+            <?php if (!empty($evCtx['service_description'])): ?><dt>Service description</dt><dd><?= e((string) $evCtx['service_description']) ?></dd><?php endif; ?>
+            <?php if (!empty($evCtx['offer_id'])): ?><dt>Approved offer ID</dt><dd>#<?= e((string) $evCtx['offer_id']) ?></dd><?php endif; ?>
+            <?php if ($ev): ?>
+              <dt>Evidence status</dt><dd><?= e((string) ($ev['evidence_status'] ?? 'submitted')) ?> (Receipt: <?= e((string) ($ev['receipt_status'] ?? 'none')) ?>)</dd>
+              <?php if (!empty($ev['receipt_storage_reference'])): ?>
+                <dt>Invoice file</dt>
+                <dd>
+                  <a class="btn btn-sm btn-light" href="../discounts/evidence.php?transaction_id=<?= (int) $d[$p . '_id'] ?>" target="_blank" rel="noopener">
+                    View <?= e((string) ($ev['receipt_filename'] ?: 'receipt')) ?>
+                  </a>
+                </dd>
+              <?php endif; ?>
+            <?php endif; ?>
             <dt>Submitted</dt><dd><?= e($dt($d[$p . '_at'])) ?></dd>
           </dl>
           <details class="more" style="margin-top:.75rem">

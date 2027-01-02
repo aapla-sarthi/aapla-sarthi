@@ -88,6 +88,11 @@ final readonly class Member2DiscountValidator implements DiscountValidator
             'card_number' => $details['card_number'],
             'service_delivered' => $details['service_delivered'],
         ];
+        foreach (['service_category', 'service_date'] as $optField) {
+            if (($details[$optField] ?? null) !== null) {
+                $requested[$optField] = $details[$optField];
+            }
+        }
 
         // Member 2 converts callback errors to a generic unavailable response. Remember only
         // confirmed refusals locally. Nothing here survives an atomic() retry.
@@ -170,6 +175,10 @@ final readonly class Member2DiscountValidator implements DiscountValidator
             }
         } elseif ($binding !== null || $data['purchase_id'] !== null) {
             throw new SubmissionRejected('UNAVAILABLE');
+        }
+        // The request boundary validates this optional participant note. It is not proof of eligibility.
+        if (($details['service_description'] ?? null) !== null) {
+            $context['service_description'] = $details['service_description'];
         }
         return ['member_id' => $memberId, 'asp_id' => $aspId] + discount_canonical_amounts($data) + $context;
     }

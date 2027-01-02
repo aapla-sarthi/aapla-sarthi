@@ -25,6 +25,9 @@ $rawBody   = (string) file_get_contents('php://input');
 $signature = trim((string) ($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? ''));
 
 if ($rawBody === '' || $signature === '') {
+    if (function_exists('security_log_event')) {
+        security_log_event('webhook_malformed_request', 'payments', 'MEDIUM', 'Missing Razorpay webhook payload or signature header', null, [], true);
+    }
     http_response_code(400);
     echo json_encode(['error' => 'Missing webhook payload or signature']);
     exit;
@@ -33,6 +36,9 @@ if ($rawBody === '' || $signature === '') {
 try {
     $webhookSecret = cards_key('WEBHOOK_SECRET');
 } catch (Throwable $e) {
+    if (function_exists('security_log_event')) {
+        security_log_event('webhook_secret_unavailable', 'payments', 'HIGH', 'Razorpay webhook secret not configured', null, [], true);
+    }
     http_response_code(401);
     echo json_encode(['error' => 'Webhook secret not configured']);
     exit;
@@ -41,10 +47,16 @@ try {
 try {
     $event = cards_parse_webhook_event($rawBody, $signature, $webhookSecret);
 } catch (DomainException $e) {
+    if (function_exists('security_log_event')) {
+        security_log_event('webhook_signature_invalid', 'payments', 'HIGH', 'Invalid Razorpay webhook signature rejected', null, [], true);
+    }
     http_response_code(401);
     echo json_encode(['error' => 'Invalid webhook signature']);
     exit;
 } catch (Throwable $e) {
+    if (function_exists('security_log_event')) {
+        security_log_event('webhook_payload_invalid', 'payments', 'MEDIUM', 'Malformed Razorpay webhook payload rejected', null, [], true);
+    }
     http_response_code(400);
     echo json_encode(['error' => 'Invalid webhook payload']);
     exit;
@@ -69,13 +81,16 @@ try {
         }
 
         if (!preg_match('/^pay_[a-zA-Z0-9]+$/D', $paymentId) || !preg_match('/^order_[a-zA-Z0-9]+$/D', $orderId)) {
+            if (function_exists('security_log_event')) {
+                security_log_event('webhook_invalid_identifiers', 'payments', 'MEDIUM', 'Invalid order/payment identifier in webhook', null, ['event' => $eventName]);
+            }
             http_response_code(400);
             echo json_encode(['error' => 'Invalid payment or order identifier']);
             exit;
         }
 
         $remote = cards_api('payments/' . $paymentId);
-        $settlement = cards_settle($db, $remote, $orderId, $paymentId);
+        $settlement = cards_settle($db, $remote, $orderId, $paymentId, true);
         cards_deliver_receipt($db, $settlement);
 
         http_response_code(200);
@@ -114,12 +129,18 @@ try {
     exit;
 } catch (DomainException $e) {
     error_log('[Cards Webhook] Domain error: ' . $e->getMessage());
+    if (function_exists('security_log_event')) {
+        security_log_event('webhook_reconciliation_conflict', 'payments', 'HIGH', 'Webhook domain error: ' . $e->getMessage(), null, ['event' => $eventName, 'order_id' => $orderId], true);
+    }
     http_response_code(409);
     echo json_encode(['error' => $e->getMessage()]);
     exit;
 } catch (Throwable $e) {
     error_log('[Cards Webhook] ' . ($e instanceof PDOException ? 'Database error, SQLSTATE ' . $e->getCode()
         : 'Processing failed (' . get_class($e) . ')'));
+    if (function_exists('security_log_event')) {
+        security_log_event('webhook_processing_error', 'payments', 'HIGH', 'Webhook exception (' . get_class($e) . ')', null, ['event' => $eventName], true);
+    }
     http_response_code(500);
     echo json_encode(['error' => 'Webhook processing error']);
     exit;

@@ -14,6 +14,7 @@ require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/plans.php';
 require_once __DIR__ . '/includes/paid_dates.php';
 require_once __DIR__ . '/includes/card_pdf_helper.php';
+require_once PROJECT_ROOT . '/modules/notifications/includes/notifications_lib.php';
 
 header('Cache-Control: private, no-store');
 header('Referrer-Policy: no-referrer');
@@ -47,17 +48,22 @@ function verify_normalize_mobile(string $input): ?string
     return null;
 }
 
-$token      = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
-$lookupRaw  = '';
-$card       = null;
-$errorState = null;
-$searched   = false;
-$db         = null;
+$token       = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
+$lookupRaw   = '';
+$mobileRaw   = '';
+$card        = null;
+$errorState  = null;
+$otpNotice   = null;
+$devOtpHint  = null;
+$searched    = false;
+$db          = null;
+$isStaffVerifier = is_logged_in() && in_array((string) current_user_role(), ['asp', 'admin'], true);
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     require_valid_csrf();
     $searched  = true;
     $lookupRaw = trim((string) ($_POST['lookup'] ?? ''));
+    $mobileRaw = trim((string) ($_POST['mobile'] ?? ''));
 } elseif (isset($_GET['token'])) {
     $searched = true;
 }
@@ -74,8 +80,15 @@ if ($searched) {
             $extraPlanCols .= ', mc.plan_key AS card_plan_key';
         }
 
-        $baseSelect = "SELECT mc.*, m.member_code, m.full_name, m.status AS member_status, m.photograph_path,
-                              mr.amount, mr.status AS registration_status{$extraPlanCols}
+        $baseSelect = "SELECT mc.*, m.member_code, m.full_name, m.mobile AS member_mobile, m.email AS member_email, m.status AS member_status, m.photograph_path,
+                              mr.amount, mr.status AS registration_status{$extraPlanCols},
+                              EXISTS(
+                                  SELECT 1 FROM payments pr
+                                  WHERE pr.registration_id = mc.registration_id
+                                    AND pr.gateway IN ('Razorpay', 'Razorpay-renewal')
+                                    AND pr.verification_status = 'verified'
+                                    AND pr.status = 'refunded'
+                              ) AS has_full_refund
                        FROM member_cards mc
                        INNER JOIN members m ON m.id = mc.member_id
                        LEFT JOIN member_registrations mr ON mr.id = mc.registration_id AND mr.member_id=mc.member_id AND mr.card_type=mc.card_type";
@@ -85,7 +98,7 @@ if ($searched) {
                 http_response_code(400);
                 $errorState = [
                     'title'   => 'Invalid Verification Link',
-                    'message' => 'The QR code or verification token is malformed. Please scan a valid Aapla Sarthi digital card or search by Membership ID.',
+                    'message' => 'The QR code or verification token is malformed. Please scan a valid Aapla Sarthi digital card or verify with Membership ID + OTP.',
                 ];
             } else {
                 $stmt = $db->prepare($baseSelect . ' WHERE BINARY mc.verification_token = :token LIMIT 1');
@@ -100,42 +113,199 @@ if ($searched) {
                     ];
                 } else {
                     $card = $row;
+                    if (function_exists('log_audit')) {
+                        log_audit($db, 'verify_card_qr', 'member_cards', (int) $row['id'], 'QR card verification');
+                    }
+                }
+            }
+        } elseif (isset($_POST['verify_otp'])) {
+            $submittedOtp = preg_replace('/\D+/', '', (string) ($_POST['otp_code'] ?? '')) ?? '';
+            $verifyIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            $ipBucket = $verifyIp !== '' ? ('votp_chk_ip:' . substr(hash('sha256', $verifyIp), 0, 28)) : 'votp_chk_ip:unknown';
+            $rlCheck = function_exists('auth_rate_limit_check')
+                ? auth_rate_limit_check($db, 'verify_otp_chk', [['bucket' => $ipBucket, 'max' => 10, 'progressive' => true]], 900)
+                : ['allowed' => true, 'reason' => ''];
+
+            if (!$rlCheck['allowed']) {
+                http_response_code(429);
+                $errorState = [
+                    'title'   => 'Too Many Verification Attempts',
+                    'message' => (string) $rlCheck['reason'],
+                ];
+            } else {
+                $challenge = $_SESSION['cards_verify_otp'] ?? null;
+                $nowTs = time();
+                $validChallenge = is_array($challenge)
+                    && empty($challenge['used'])
+                    && !empty($challenge['nonce'])
+                    && !empty($challenge['otp_hash'])
+                    && (int) ($challenge['expires_at'] ?? 0) >= $nowTs
+                    && (int) ($challenge['attempts'] ?? 0) < (int) ($challenge['max_attempts'] ?? 5);
+
+                if (!$validChallenge || strlen($submittedOtp) !== 6) {
+                    if (is_array($challenge)) {
+                        $_SESSION['cards_verify_otp']['attempts'] = ((int) ($challenge['attempts'] ?? 0)) + 1;
+                    }
+                    if (function_exists('auth_rate_limit_hit')) {
+                        auth_rate_limit_hit($db, 'verify_otp_chk', [$ipBucket], null);
+                    }
+                    if (function_exists('log_system_event')) {
+                        log_system_event($db, 'verify_otp_failed', 'cards', 'Invalid/expired OTP verification attempt', null);
+                    }
+                    $errorState = [
+                        'title'   => 'Verification Failed',
+                        'message' => 'Invalid or expired verification code. Please request a new OTP.',
+                    ];
+                } else {
+                    $_SESSION['cards_verify_otp']['attempts'] = ((int) $challenge['attempts']) + 1;
+                    $expectedHash = (string) $challenge['otp_hash'];
+                    $actualHash = hash('sha256', $submittedOtp . '|' . (string) $challenge['nonce']);
+
+                    if (!hash_equals($expectedHash, $actualHash)) {
+                        if (function_exists('auth_rate_limit_hit')) {
+                            auth_rate_limit_hit($db, 'verify_otp_chk', [$ipBucket], null);
+                        }
+                        if (function_exists('log_system_event')) {
+                            log_system_event($db, 'verify_otp_failed', 'cards', 'Mismatched OTP code submitted', null);
+                        }
+                        if ((int) $_SESSION['cards_verify_otp']['attempts'] >= (int) ($challenge['max_attempts'] ?? 5)) {
+                            unset($_SESSION['cards_verify_otp']);
+                        }
+                        $errorState = [
+                            'title'   => 'Verification Failed',
+                            'message' => 'Invalid or expired verification code. Please check the code or request a new OTP.',
+                        ];
+                    } else {
+                        // Single-use invalidation: destroy challenge immediately on success.
+                        $matchedCardId = (int) ($challenge['card_id'] ?? 0);
+                        unset($_SESSION['cards_verify_otp'], $_SESSION['cards_verify_dev_otp']);
+                        if (function_exists('auth_rate_limit_reset')) {
+                            auth_rate_limit_reset($db, 'verify_otp_chk', [$ipBucket], null);
+                        }
+
+                        if ($matchedCardId <= 0) {
+                            $errorState = [
+                                'title'   => 'Verification Failed',
+                                'message' => 'Invalid or expired verification code. Please request a new OTP.',
+                            ];
+                        } else {
+                            $stmt = $db->prepare($baseSelect . ' WHERE mc.id = :cid LIMIT 1');
+                            $stmt->execute([':cid' => $matchedCardId]);
+                            $card = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                            if ($card) {
+                                $card['_otp_verified'] = true;
+                                if (function_exists('log_audit')) {
+                                    log_audit($db, 'verify_card_otp', 'member_cards', $matchedCardId, 'OTP membership verification succeeded');
+                                }
+                            } else {
+                                $errorState = [
+                                    'title'   => 'Verification Failed',
+                                    'message' => 'Invalid or expired verification code.',
+                                ];
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            if ($lookupRaw === '') {
-                $errorState = [
-                    'title'   => 'Enter Membership ID or Mobile Number',
-                    'message' => 'Please enter a Unique Membership ID (e.g. H-2026-... or AS-...) or a 10-digit Registered Mobile Number.',
-                ];
-            } else {
-                $normalizedMobile = verify_normalize_mobile($lookupRaw);
-                if ($normalizedMobile !== null) {
-                    $stmt = $db->prepare(
-                        $baseSelect . " WHERE REPLACE(REPLACE(REPLACE(m.mobile, '+91', ''), ' ', ''), '-', '') = :mobile
-                                        ORDER BY (mc.status = 'active') DESC, mc.id DESC
-                                        LIMIT 1"
-                    );
-                    $stmt->execute([':mobile' => $normalizedMobile]);
-                    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-                } else {
-                    $cleanId = strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw);
-                    $stmt = $db->prepare(
-                        $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid
-                                        ORDER BY mc.id DESC
-                                        LIMIT 1'
-                    );
-                    $stmt->execute([':cid' => $cleanId, ':mid' => $cleanId]);
-                    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-                }
-
+            if ($isStaffVerifier && $lookupRaw !== '' && verify_normalize_mobile($lookupRaw) === null) {
+                // Authenticated ASP / Admin verifying by Membership ID (card_number or member_code).
+                $cleanId = strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw);
+                $stmt = $db->prepare(
+                    $baseSelect . ' WHERE UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid
+                                    ORDER BY mc.id DESC
+                                    LIMIT 1'
+                );
+                $stmt->execute([':cid' => $cleanId, ':mid' => $cleanId]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
                 if (!$row) {
                     $errorState = [
                         'title'   => 'No Membership Found',
-                        'message' => 'No Aapla Suvidha membership matched "' . $lookupRaw . '". Check the Membership ID or Mobile Number and try again.',
+                        'message' => 'No Aapla Suvidha membership matched that Membership ID.',
                     ];
                 } else {
                     $card = $row;
+                    if (function_exists('log_audit')) {
+                        log_audit($db, 'verify_card_staff_id', 'member_cards', (int) $row['id'], 'Staff Membership ID verification');
+                    }
+                }
+            } else {
+                // Public/mobile verification ALWAYS requires 2nd factor + OTP (VULN-07: zero mobile-only tier/existence oracle).
+                $normalizedMobile = verify_normalize_mobile($mobileRaw !== '' ? $mobileRaw : $lookupRaw);
+                $cleanMemberOrCardId = $mobileRaw !== ''
+                    ? strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw)
+                    : (verify_normalize_mobile($lookupRaw) === null ? strtoupper(preg_replace('/\s+/', '', $lookupRaw) ?? $lookupRaw) : '');
+
+                if ($normalizedMobile === null || $cleanMemberOrCardId === '') {
+                    $errorState = [
+                        'title'   => 'Additional Verification Required',
+                        'message' => 'Enter both a Membership ID / Card Number and the registered 10-digit mobile number to receive a one-time verification code.',
+                    ];
+                } else {
+                    $verifyIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+                    $ipBucket = $verifyIp !== '' ? ('votp_req_ip:' . substr(hash('sha256', $verifyIp), 0, 28)) : 'votp_req_ip:unknown';
+                    $tgtBucket = 'votp_req_id:' . substr(hash('sha256', $normalizedMobile . '|' . $cleanMemberOrCardId), 0, 28);
+                    $rlReq = function_exists('auth_rate_limit_check')
+                        ? auth_rate_limit_check($db, 'verify_otp_req', [
+                            ['bucket' => $ipBucket, 'max' => 10, 'progressive' => true],
+                            ['bucket' => $tgtBucket, 'max' => 5, 'progressive' => true],
+                        ], 900)
+                        : ['allowed' => true, 'reason' => ''];
+
+                    if (!$rlReq['allowed']) {
+                        http_response_code(429);
+                        $errorState = [
+                            'title'   => 'Too Many Verification Attempts',
+                            'message' => (string) $rlReq['reason'],
+                        ];
+                    } else {
+                        if (function_exists('auth_rate_limit_hit')) {
+                            auth_rate_limit_hit($db, 'verify_otp_req', [$ipBucket, $tgtBucket], null);
+                        }
+
+                        $stmt = $db->prepare(
+                            $baseSelect . " WHERE REPLACE(REPLACE(REPLACE(m.mobile, '+91', ''), ' ', ''), '-', '') = :mobile
+                                              AND (UPPER(mc.card_number) = :cid OR UPPER(m.member_code) = :mid)
+                                            ORDER BY (mc.status = 'active') DESC, mc.id DESC
+                                            LIMIT 1"
+                        );
+                        $stmt->execute([
+                            ':mobile' => $normalizedMobile,
+                            ':cid'    => $cleanMemberOrCardId,
+                            ':mid'    => $cleanMemberOrCardId,
+                        ]);
+                        $matchedRow = $stmt->fetch(PDO::FETCH_ASSOC);
+
+                        $otpCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                        $nonce = bin2hex(random_bytes(16));
+                        $_SESSION['cards_verify_otp'] = [
+                            'card_id'      => $matchedRow ? (int) $matchedRow['id'] : 0,
+                            'otp_hash'     => hash('sha256', $otpCode . '|' . $nonce),
+                            'nonce'        => $nonce,
+                            'expires_at'   => time() + 300,
+                            'attempts'     => 0,
+                            'max_attempts' => 5,
+                            'used'         => false,
+                        ];
+
+                        if ($matchedRow && !empty($matchedRow['member_email']) && filter_var($matchedRow['member_email'], FILTER_VALIDATE_EMAIL)) {
+                            send_logged_email(
+                                $db,
+                                (string) $matchedRow['member_email'],
+                                (string) ($matchedRow['full_name'] ?? 'Member'),
+                                'Aapla Sarthi Membership Verification OTP',
+                                "Your one-time verification code is: {$otpCode}\nThis code expires in 5 minutes and can only be used once.",
+                                'general',
+                                null
+                            );
+                        }
+                        if (!app_config('is_production') && $matchedRow) {
+                            $devOtpHint = $otpCode;
+                        }
+
+                        // Constant generic response regardless of whether membership existed (zero oracle).
+                        $otpNotice = 'If matching membership details are on file, a 6-digit one-time verification code has been sent to the registered contact (valid 5 minutes). Enter the OTP below to view verification status.';
+                    }
                 }
             }
         }
@@ -187,22 +357,26 @@ if ($card !== null) {
 
     $diagnostic = $card['card_type'] === 'diagnostic';
     if ($diagnostic) {
-        $cardTypeLabel = $packageName = '10% Home Diagnosis';
+        $cardTypeLabel = $packageName = '20% Home Diagnosis';
         $categories = ['Home Diagnosis Only'];
     }
     $eligible = $card['registration_status'] === 'successful'
+        && empty($card['has_full_refund'])
         && in_array($card['member_status'], ['approved','active'], true)
         && ($diagnostic ? (float)$card['amount'] === 0.0 : (!empty($card['payment_date']) && $card['amount'] > 0))
         && !empty($card['activation_date']) && !empty($expiryDate);
 
     $photoRaw = ltrim(str_replace('\\', '/', trim((string) ($card['photograph_path'] ?? ''))), '/');
-    $hasPhoto = $eligible && $token !== '' && preg_match('~^assets/uploads/members/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoRaw) && is_file(PROJECT_ROOT . '/' . $photoRaw);
+    $hasPhoto = $eligible && $token !== ''
+        && !str_contains($photoRaw, '..')
+        && preg_match('~^(?:storage/private_docs/members|assets/uploads/members|storage/vendor_member_photos)/[a-zA-Z0-9_.-]+\.(?:jpe?g|webp|png)$~iD', $photoRaw) === 1
+        && is_file(PROJECT_ROOT . '/' . $photoRaw);
     $photoRelClean = $photoRaw;
     $memberInitials = mb_strtoupper(mb_substr(trim((string) ($card['full_name'] ?? 'AS')), 0, 2) ?: 'AS');
 
-    if (in_array($rawStatus, ['blocked', 'suspended', 'cancelled', 'canceled', 'revoked'], true)) {
+    if (!empty($card['has_full_refund']) || in_array($rawStatus, ['blocked', 'suspended', 'cancelled', 'canceled', 'revoked'], true)) {
         $statusKey   = 'suspended';
-        $statusLabel = ucfirst($rawStatus);
+        $statusLabel = !empty($card['has_full_refund']) ? 'Cancelled (Refunded)' : ucfirst($rawStatus);
         $statusDesc  = 'This membership card is suspended/cancelled and must NOT be accepted for discounts.';
     } elseif ($rawStatus === 'expired' || ($expiryDate !== '' && $expiryDate !== '0000-00-00' && $expiryDate < $today)) {
         $statusKey   = 'expired';
@@ -220,9 +394,15 @@ if ($card !== null) {
     } else {
         $statusDesc = 'Membership is awaiting activation.';
     }
-    if ($statusKey !== 'active' || $token === '') {
+    if ($statusKey !== 'active' || ($token === '' && !$isStaffVerifier && empty($card['_otp_verified']))) {
         $hasPhoto = false;
         $card['full_name'] = $memberInitials . '…';
+        $rawCardNo = (string) ($card['card_number'] ?? '');
+        $card['card_number'] = strlen($rawCardNo) > 6
+            ? substr($rawCardNo, 0, 3) . str_repeat('*', strlen($rawCardNo) - 5) . substr($rawCardNo, -2)
+            : ($rawCardNo !== '' ? '****' : 'N/A');
+    } elseif ($token === '' && !$isStaffVerifier) {
+        $hasPhoto = false;
     }
     if ($statusKey !== 'active') {
         $categories = [];
@@ -250,7 +430,7 @@ require_once __DIR__ . '/../../includes/header.php';
             <form method="post" action="verify.php" class="as-verify-search-form" novalidate>
                 <?php echo csrf_input(); ?>
                 <div class="as-field" style="flex:1;margin:0;">
-                    <label class="as-label" for="verifyLookupInput"><?= cards_label('Unique Membership ID or Registered Mobile Number') ?></label>
+                    <label class="as-label" for="verifyLookupInput"><?= cards_label('Unique Membership ID / Card Number') ?></label>
                     <input
                         id="verifyLookupInput"
                         name="lookup"
@@ -258,15 +438,54 @@ require_once __DIR__ . '/../../includes/header.php';
                         class="as-input"
                         maxlength="80"
                         required
-                        placeholder="<?= cards_label('e.g. H-2026-ABCD1234, AS-PUN-2026-00001, or 9876543210') ?>"
+                        placeholder="<?= cards_label('e.g. H-2026-ABCD1234 or AS-PUN-2026-00001') ?>"
                         value="<?php echo e($lookupRaw); ?>"
                     >
                 </div>
-                <button type="submit" class="btn btn-primary as-verify-submit"><?= cards_label('Verify Member') ?></button>
+                <?php if (!$isStaffVerifier): ?>
+                <div class="as-field" style="flex:1;margin:0;">
+                    <label class="as-label" for="verifyMobileInput"><?= cards_label('Registered Mobile Number (10 digits)') ?></label>
+                    <input
+                        id="verifyMobileInput"
+                        name="mobile"
+                        type="tel"
+                        class="as-input"
+                        maxlength="15"
+                        required
+                        placeholder="<?= cards_label('e.g. 9876543210') ?>"
+                        value="<?php echo e($mobileRaw); ?>"
+                    >
+                </div>
+                <?php endif; ?>
+                <button type="submit" class="btn btn-primary as-verify-submit"><?= cards_label($isStaffVerifier ? 'Verify Member' : 'Send Verification OTP') ?></button>
             </form>
 
+            <?php if ($otpNotice !== null || (!empty($_SESSION['cards_verify_otp']) && empty($_SESSION['cards_verify_otp']['used']) && ($_SESSION['cards_verify_otp']['expires_at'] ?? 0) >= time())): ?>
+                <?php if ($otpNotice !== null): ?>
+                    <div class="as-alert as-alert-info" role="status" style="margin-top:14px;">
+                        <span class="as-alert-icon" aria-hidden="true">i</span>
+                        <div class="as-alert-body"><?php echo e($otpNotice); ?></div>
+                    </div>
+                <?php endif; ?>
+                <?php if ($devOtpHint !== null): ?>
+                    <div class="as-alert as-alert-info" role="status" style="margin-top:8px;">
+                        <span class="as-alert-icon" aria-hidden="true">i</span>
+                        <div class="as-alert-body">Development OTP: <strong><?php echo e($devOtpHint); ?></strong></div>
+                    </div>
+                <?php endif; ?>
+                <form method="post" action="verify.php" class="as-verify-search-form" style="margin-top:12px;" novalidate>
+                    <?php echo csrf_input(); ?>
+                    <input type="hidden" name="verify_otp" value="1">
+                    <div class="as-field" style="flex:1;margin:0;">
+                        <label class="as-label" for="verifyOtpInput"><?= cards_label('Enter 6-digit OTP') ?></label>
+                        <input id="verifyOtpInput" name="otp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" class="as-input" required placeholder="6-digit OTP">
+                    </div>
+                    <button type="submit" class="btn btn-primary as-verify-submit"><?= cards_label('Verify OTP') ?></button>
+                </form>
+            <?php endif; ?>
+
             <div class="as-verify-security-banner" role="alert">
-                <strong><?= cards_label('Security Notice:') ?></strong> <?= cards_label('Registered mobile number alone is NOT sufficient proof of identity. Always verify the') ?> <strong><?= cards_label('Unique Membership ID') ?></strong> <?= cards_label('and') ?> <strong><?= cards_label('Member Photograph') ?></strong> <?= cards_label('before approving any discount.') ?>
+                <strong><?= cards_label('Security Notice:') ?></strong> <?= cards_label('Registered mobile number alone is NOT sufficient proof of identity. Always verify the') ?> <strong><?= cards_label('Unique Membership ID') ?></strong> <?= cards_label('with OTP or QR scan and') ?> <strong><?= cards_label('Member Photograph') ?></strong> <?= cards_label('before approving any discount.') ?>
             </div>
         </div>
 
@@ -307,7 +526,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <div class="as-verify-profile">
                     <div class="as-verify-photo-col">
                         <?php if ($hasPhoto): ?>
-                            <img class="as-verify-photo" src="<?php echo e($basePath . $photoRelClean); ?>" alt="<?php echo e((string) ($card['full_name'] ?? 'Member')); ?>">
+                            <img class="as-verify-photo" src="photo.php?token=<?php echo rawurlencode($token); ?>" alt="<?php echo e((string) ($card['full_name'] ?? 'Member')); ?>">
                         <?php else: ?>
                             <div class="as-verify-photo as-verify-photo-fallback" aria-hidden="true">
                                 <?php echo e($memberInitials); ?>

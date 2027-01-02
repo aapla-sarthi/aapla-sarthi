@@ -18,12 +18,48 @@ function discount_entry_form(PDO $pdo, DiscountFormTokens $tokens, int $offset =
     }
     $pending = list_pending_discount_purchases($pdo, $actor, 26, $offset);
     $ready = $tokens->hasUniqueLogin() && approved_discount_dependencies()->ready();
+    $aspProfile = null;
+    $offers = [];
+    if (!defined('DISCOUNT_SPRINT_TESTS') && !defined('DISCOUNT_CLI_TESTS')
+        && \PDO::getAvailableDrivers() !== [] && $actor->entryMode === 'ASP') {
+        $spStmt = $pdo->prepare(
+            "SELECT sp.asp_code, sp.business_name, bc.name AS category_name, bsc.name AS subcategory_name
+             FROM service_providers sp
+             LEFT JOIN business_categories bc ON bc.id = sp.category_id
+             LEFT JOIN business_categories bsc ON bsc.id = sp.subcategory_id
+             WHERE sp.id = CAST(:id AS UNSIGNED)
+             LIMIT 1"
+        );
+        $spStmt->execute(['id' => $actor->profileId]);
+        $aspProfile = $spStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        $offerStmt = $pdo->prepare(
+            "SELECT o.id, o.offer_code, o.name, o.discount_percent, o.valid_from, o.valid_until
+             FROM discount_offers o
+             WHERE o.status = 'active'
+               AND o.is_active = 1
+               AND (o.valid_from IS NULL OR DATE(o.valid_from) <= CURRENT_DATE)
+               AND (o.valid_until IS NULL OR DATE(o.valid_until) >= CURRENT_DATE)
+               AND (
+                   o.asp_id = CAST(:asp_direct AS UNSIGNED)
+                   OR EXISTS (
+                       SELECT 1 FROM discount_offer_asp_services oas
+                       WHERE oas.offer_id = o.id AND oas.asp_id = CAST(:asp_svc AS UNSIGNED)
+                   )
+               )
+             ORDER BY o.id ASC"
+        );
+        $offerStmt->execute(['asp_direct' => $actor->profileId, 'asp_svc' => $actor->profileId]);
+        $offers = $offerStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
     return [
         'role' => $actor->entryMode, 'pending' => array_slice($pending, 0, 25),
         'has_more' => count($pending) > 25, 'offset' => $offset, 'ready' => $ready,
         'csrf_token' => \generate_csrf_token(),
         // A GET, refresh or pagination never allocates a form grant.
         'form_token' => null,
+        'asp_profile' => $aspProfile,
+        'offers' => $offers,
     ];
 }
 

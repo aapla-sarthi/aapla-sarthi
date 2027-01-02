@@ -23,22 +23,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
         $error = 'Enter your email address and password.';
     } else {
-        $rateKey = hash('sha256', $email . '|' . client_ip());
-        $attempt = $_SESSION['asp_login_attempts'][$rateKey] ?? ['count' => 0, 'locked_until' => 0];
-        if ((int) ($attempt['locked_until'] ?? 0) > time()) {
+        $ip = client_ip();
+        $emailKey = 'asp_adm:' . substr(hash('sha256', $email), 0, 32);
+        $lockStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE module = 'auth_rate_limit'
+               AND action = 'asp_admin_login_failed'
+               AND created_at > (NOW() - INTERVAL " . ASP_LOCK_MINUTES . " MINUTE)
+               AND record_id = ?
+               AND id > COALESCE((
+                   SELECT MAX(id) FROM audit_logs
+                   WHERE module = 'auth_rate_limit'
+                     AND action = 'asp_admin_login_reset'
+                     AND record_id = ?
+               ), 0)"
+        );
+        $lockStmt->execute([$emailKey, $emailKey]);
+        if ((int) $lockStmt->fetchColumn() >= ASP_MAX_FAILED_LOGINS) {
             $error = 'Account is temporarily locked due to failed attempts. Please try again later.';
         } else {
             $authResult = attempt_login($email, $password, 'admin');
             if (!$authResult['success']) {
-                $attempt['count'] = (int) ($attempt['count'] ?? 0) + 1;
-                if ($attempt['count'] >= ASP_MAX_FAILED_LOGINS) {
-                    $attempt['count'] = 0;
-                    $attempt['locked_until'] = time() + ASP_LOCK_MINUTES * 60;
-                }
-                $_SESSION['asp_login_attempts'][$rateKey] = $attempt;
+                log_audit($pdo, 'asp_admin_login_failed', 'auth_rate_limit', $emailKey, 'ASP admin failed login');
                 $error = (string) ($authResult['message'] ?? 'Invalid admin credentials or inactive account.');
             } else {
-                unset($_SESSION['asp_login_attempts'][$rateKey]);
+                log_audit($pdo, 'asp_admin_login_reset', 'auth_rate_limit', $emailKey, 'ASP admin login success');
                 $_SESSION['admin_last_seen'] = time();
                 asp_audit($pdo, 'asp_admin_login', 'users', (int) (current_user_id() ?? 0), 'Signed into ASP admin');
                 redirect('applications.php');

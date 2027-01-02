@@ -16,7 +16,7 @@ CREATE TABLE user_roles(user_id INTEGER,role_id INTEGER,UNIQUE(user_id,role_id))
 CREATE TABLE members(id INTEGER PRIMARY KEY,user_id INTEGER UNIQUE,member_code TEXT,full_name TEXT,status TEXT);
 CREATE TABLE service_providers(id INTEGER PRIMARY KEY,user_id INTEGER UNIQUE,asp_code TEXT,business_name TEXT,approval_status TEXT,activation_status TEXT);
 CREATE TABLE discount_purchases(purchase_id INTEGER PRIMARY KEY,purchase_reference TEXT UNIQUE,member_id INTEGER,asp_id INTEGER,created_at TEXT);
-CREATE TABLE discount_transactions(id INTEGER PRIMARY KEY,purchase_id INTEGER,reference_id TEXT UNIQUE,form_token TEXT,invoice_number TEXT,entry_mode TEXT,member_id INTEGER,asp_id INTEGER,bill_amount NUMERIC,discount_amount NUMERIC,payable_amount NUMERIC,discount_percent NUMERIC,status TEXT,created_at TEXT,UNIQUE(purchase_id,entry_mode));
+CREATE TABLE discount_transactions(id INTEGER PRIMARY KEY,purchase_id INTEGER,reference_id TEXT UNIQUE,form_token TEXT,invoice_number TEXT,entry_mode TEXT,entered_by INTEGER,member_id INTEGER,asp_id INTEGER,bill_amount NUMERIC,discount_amount NUMERIC,payable_amount NUMERIC,discount_percent NUMERIC,status TEXT,verified_by INTEGER,verified_at TEXT,created_at TEXT,UNIQUE(purchase_id,entry_mode));
 INSERT INTO users VALUES(1,'active'),(2,'active'),(3,'active'),(4,'active'),(5,'blocked');
 INSERT INTO roles VALUES(1,'member',1),(2,'asp',1);
 INSERT INTO user_roles VALUES(1,1),(2,1),(3,2),(4,2),(5,1);
@@ -24,8 +24,11 @@ INSERT INTO members VALUES(11,1,'MEM11','PRIVATE MEMBER 11','active'),(12,2,'MEM
 INSERT INTO service_providers VALUES(21,3,'ASP21','Clinic A','approved','active'),(22,4,'ASP22','Store B','approved','active');
 INSERT INTO discount_purchases VALUES(1,'PUR-001',11,21,'2026-12-14 08:00:00'),(2,'PUR-002',11,21,'2026-12-13 08:00:00'),(3,'PUR-003',11,22,'2026-12-12 08:00:00'),(4,'PUR-004',12,21,'2026-12-11 08:00:00'),(5,'PUR-005',11,21,'2026-11-30 08:00:00'),(6,'PUR-006',11,21,'2026-12-10 08:00:00'),(7,'PUR-%_007',11,21,'2026-12-09 08:00:00'),(8,'PUR-008',15,21,'2026-12-14 08:00:00');
 ''')
+USER_BY_PARTY = {'member': {11: 1, 12: 2, 15: 5}, 'ASP': {21: 3, 22: 4}}
 def add(pid,mode,party,bill,disc,status='verified',percent=20):
-    c.execute('INSERT INTO discount_transactions VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)',(pid,f'SUB-{pid}-{mode}','secret-token',None,mode,party if mode=='member' else None,party if mode=='ASP' else None,bill,disc,bill-disc,percent,status,'2026-12-14 10:00:00'))
+    vby = 99 if status == 'verified' else None
+    vat = '2026-12-14 11:00:00' if status == 'verified' else None
+    c.execute('INSERT INTO discount_transactions VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(pid,f'SUB-{pid}-{mode}','secret-token',None,mode,USER_BY_PARTY[mode][party],party if mode=='member' else None,party if mode=='ASP' else None,bill,disc,bill-disc,percent,status,vby,vat,'2026-12-14 10:00:00'))
 for pid,mid,aid,b,d in [(1,11,21,1000,200),(4,12,21,500,100),(5,11,21,2000,400),(8,15,21,200,40)]:
     add(pid,'member',mid,b,d);add(pid,'ASP',aid,b,d)
 add(2,'member',11,400,80,'pending'); add(3,'ASP',22,900,180,'pending'); add(6,'member',11,1000,200);add(6,'ASP',21,1000,250,percent=25);add(7,'member',11,100,20,'rejected'); add(7,'ASP',21,100,20)

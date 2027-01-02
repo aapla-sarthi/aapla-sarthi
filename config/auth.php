@@ -136,6 +136,31 @@ if (!function_exists('touch_login_instance')) {
     }
 }
 
+if (!function_exists('sync_login_instance_session_hash')) {
+    function sync_login_instance_session_hash(?PDO $existingPdo = null): bool
+    {
+        $user = $_SESSION['auth_user'] ?? null;
+        $instanceId = is_array($user) ? (string) ($user['login_instance_id'] ?? '') : '';
+        $sid = session_id();
+        if ($instanceId === '' || $sid === '') {
+            return false;
+        }
+
+        try {
+            $pdo = $existingPdo ?? get_db_connection();
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET session_id_hash = ?
+                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+            );
+            return $stmt->execute([hash('sha256', $sid), $instanceId]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login instance hash sync skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
 if (!function_exists('revoke_login_instance')) {
     function revoke_login_instance(?string $instanceId): bool
     {
@@ -158,21 +183,73 @@ if (!function_exists('revoke_login_instance')) {
     }
 }
 
+if (!function_exists('revoke_all_user_login_instances')) {
+    function revoke_all_user_login_instances(
+        int $userId,
+        ?string $preserveInstanceId = null,
+        ?PDO $existingPdo = null
+    ): bool {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        try {
+            $pdo = $existingPdo ?? get_db_connection();
+            $preserve = trim((string) $preserveInstanceId);
+            if ($preserve !== '') {
+                $stmt = $pdo->prepare(
+                    'UPDATE login_instances
+                     SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                     WHERE user_id = ? AND login_instance_id <> ? AND revoked_at IS NULL'
+                );
+                return $stmt->execute([$userId, $preserve]);
+            }
+
+            $stmt = $pdo->prepare(
+                'UPDATE login_instances
+                 SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+                 WHERE user_id = ? AND revoked_at IS NULL'
+            );
+            return $stmt->execute([$userId]);
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] bulk login instance revocation skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
 if (!function_exists('is_login_instance_active')) {
     function is_login_instance_active(string $instanceId): bool
     {
         try {
             $pdo = get_db_connection();
             $stmt = $pdo->prepare(
-                'SELECT COUNT(*)
+                'SELECT session_id_hash
                  FROM login_instances
-                 WHERE login_instance_id = ? AND revoked_at IS NULL'
+                 WHERE login_instance_id = ? AND revoked_at IS NULL
+                 LIMIT 1'
             );
             $stmt->execute([$instanceId]);
-            return (int) $stmt->fetchColumn() === 1;
-        } catch (Throwable $e) {
-            // Before migration: do not invalidate existing PHP sessions.
+            $storedHash = $stmt->fetchColumn();
+            if ($storedHash === false) {
+                return false;
+            }
+            $storedHash = (string) $storedHash;
+            $sid = session_id();
+            if ($storedHash !== '' && $sid !== '' && !hash_equals($storedHash, hash('sha256', $sid))) {
+                return false;
+            }
             return true;
+        } catch (PDOException $e) {
+            // Allow pre-migration schemas only if login_instances table does not exist yet (42S02).
+            if ((string) $e->getCode() === '42S02') {
+                return true;
+            }
+            error_log('[Aapla Sarthi Auth] login_instances check failed closed: ' . $e->getMessage());
+            return false;
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi Auth] login_instances check failed closed: ' . $e->getMessage());
+            return false;
         }
     }
 }
@@ -209,6 +286,89 @@ if (!function_exists('establish_authenticated_session')) {
     }
 }
 
+if (!function_exists('enforce_active_session_eligibility')) {
+    /**
+     * Authoritative live DB check verifying user, active role, and role profile status.
+     *
+     * @return array{allowed: bool, code: string, message: string}
+     */
+    function enforce_active_session_eligibility(PDO $pdo, int $userId, string $role): array
+    {
+        $chk = $pdo->prepare(
+            "SELECT u.status
+             FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             INNER JOIN roles r ON r.id = ur.role_id
+             WHERE u.id = ?
+               AND r.name = ?
+               AND r.is_active = 1
+             LIMIT 1"
+        );
+        $chk->execute([$userId, $role]);
+        $userStatus = $chk->fetchColumn();
+        if ($userStatus === false) {
+            return [
+                'allowed' => false,
+                'code'    => 'ROLE_INACTIVE',
+                'message' => 'Your session is no longer valid. Please log in again.',
+            ];
+        }
+
+        $userStatusNorm = strtolower(trim((string) $userStatus));
+        if ($userStatusNorm !== 'active') {
+            $msg = in_array($userStatusNorm, ['blocked', 'inactive'], true)
+                ? 'Your account has been suspended. Please contact the administration team.'
+                : 'Your account is not eligible to access this portal. Please contact support.';
+            return [
+                'allowed' => false,
+                'code'    => 'USER_' . strtoupper($userStatusNorm),
+                'message' => $msg,
+            ];
+        }
+
+        $profile = resolve_role_profile_for_login($pdo, $userId, $role, '');
+        if (!$profile['found']) {
+            return [
+                'allowed' => false,
+                'code'    => 'MISSING_PROFILE',
+                'message' => 'Your account profile is incomplete or unavailable. Please contact support.',
+            ];
+        }
+
+        $eligibility = check_account_eligibility(array_merge(
+            $profile['eligibility_data'],
+            ['status' => $userStatusNorm]
+        ));
+        if (!$eligibility['allowed']) {
+            $ap = strtolower(trim((string) ($profile['eligibility_data']['approval_status'] ?? '')));
+            $ac = strtolower(trim((string) ($profile['eligibility_data']['activation_status'] ?? '')));
+            $isSuspended = in_array('blocked', [$ap, $ac], true) || in_array('inactive', [$ap, $ac], true);
+            return [
+                'allowed' => false,
+                'code'    => 'PROFILE_INELIGIBLE',
+                'message' => $isSuspended
+                    ? 'Your account has been suspended. Please contact the administration team.'
+                    : (string) $eligibility['reason'],
+            ];
+        }
+
+        return ['allowed' => true, 'code' => 'OK', 'message' => 'Eligible'];
+    }
+}
+
+if (!function_exists('take_auth_revoked_notice')) {
+    /**
+     * Pop any safe notice recorded when an active session was invalidated.
+     */
+    function take_auth_revoked_notice(): ?string
+    {
+        start_secure_session();
+        $notice = $_SESSION['_auth_revoked_notice'] ?? null;
+        unset($_SESSION['_auth_revoked_notice']);
+        return is_string($notice) && $notice !== '' ? $notice : null;
+    }
+}
+
 if (!function_exists('is_logged_in')) {
     /**
      * Determine whether an authenticated user session currently exists.
@@ -222,13 +382,74 @@ if (!function_exists('is_logged_in')) {
             return false;
         }
 
-        if (!is_valid_role((string) $user['role'])) {
+        $userId = is_numeric((string) $user['id']) ? (int) $user['id'] : 0;
+        $role = strtolower(trim((string) $user['role']));
+        if ($userId <= 0 || !is_valid_role($role)) {
             return false;
         }
 
         $instanceId = (string) ($user['login_instance_id'] ?? '');
         if ($instanceId !== '' && !is_login_instance_active($instanceId)) {
+            $revNotice = 'Your account has been suspended or signed out. Please log in again.';
+            try {
+                $pdoForNotice = get_db_connection();
+                $elig = enforce_active_session_eligibility($pdoForNotice, $userId, $role);
+                if (!$elig['allowed']) {
+                    $revNotice = $elig['message'];
+                }
+                log_system_event($pdoForNotice, 'session_revoked_access_denied', 'auth', 'Active session rejected after revocation (' . $role . ')', $userId);
+            } catch (Throwable $e) {
+                error_log('[Aapla Sarthi Auth] revocation check notice fallback: ' . $e->getMessage());
+            }
             unset($_SESSION['auth_user']);
+            if (PHP_SAPI !== 'cli' && !headers_sent()) {
+                regenerate_session_safely();
+            }
+            $_SESSION['_auth_revoked_notice'] = $revNotice;
+            return false;
+        }
+
+        static $verifiedCache = [];
+        $cacheKey = $userId . '|' . $role . '|' . $instanceId . '|' . session_id();
+        $denialMessage = null;
+        if (PHP_SAPI === 'cli' || !isset($verifiedCache[$cacheKey])) {
+            try {
+                $pdo = get_db_connection();
+                $elig = enforce_active_session_eligibility($pdo, $userId, $role);
+                $isActiveInDb = $elig['allowed'];
+                if (!$isActiveInDb) {
+                    $denialMessage = $elig['message'];
+                    if ($instanceId !== '') {
+                        revoke_login_instance($instanceId);
+                    }
+                    log_system_event(
+                        $pdo,
+                        'session_ineligible_terminated',
+                        'auth',
+                        'Terminated active session due to eligibility code ' . $elig['code'] . ' (' . $role . ')',
+                        $userId
+                    );
+                }
+            } catch (Throwable $e) {
+                error_log('[Aapla Sarthi Auth] live user/role/profile status check failed closed: ' . $e->getMessage());
+                $isActiveInDb = false;
+                $denialMessage = 'Your session could not be verified. Please log in again.';
+            }
+            if (PHP_SAPI !== 'cli') {
+                $verifiedCache[$cacheKey] = $isActiveInDb;
+            }
+        } else {
+            $isActiveInDb = $verifiedCache[$cacheKey];
+        }
+
+        if (!$isActiveInDb) {
+            unset($_SESSION['auth_user']);
+            if (PHP_SAPI !== 'cli' && !headers_sent()) {
+                regenerate_session_safely();
+            }
+            if ($denialMessage !== null && $denialMessage !== '') {
+                $_SESSION['_auth_revoked_notice'] = $denialMessage;
+            }
             return false;
         }
 
@@ -314,6 +535,38 @@ if (!function_exists('deny_unauthorized_access')) {
      */
     function deny_unauthorized_access(int $statusCode, string $message, ?string $redirectPath = null): void
     {
+        if (!headers_sent()) {
+            header('Cache-Control: no-store, private');
+            header('Pragma: no-cache');
+        }
+
+        if (function_exists('security_log_event')) {
+            $sessUser = $_SESSION['auth_user'] ?? null;
+            $sessUid = is_array($sessUser) && is_numeric((string) ($sessUser['id'] ?? '')) ? (int) $sessUser['id'] : null;
+            $sessRole = is_array($sessUser) ? strtolower(trim((string) ($sessUser['role'] ?? 'guest'))) : 'guest';
+            $eventType = $statusCode === 403 ? 'authorization_access_denied' : 'authentication_required_denied';
+            security_log_event(
+                $eventType,
+                'auth',
+                $statusCode === 403 ? 'HIGH' : 'MEDIUM',
+                'HTTP ' . $statusCode . ' denial for role=' . ($sessRole !== '' ? $sessRole : 'guest'),
+                $sessUid,
+                ['status_code' => $statusCode],
+                $statusCode === 403
+            );
+        }
+
+        $acceptsJson = str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')
+            || strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+        if ($acceptsJson) {
+            if (!headers_sent()) {
+                http_response_code($statusCode);
+                header('Content-Type: application/json; charset=UTF-8');
+            }
+            echo json_encode(['error' => $message], JSON_THROW_ON_ERROR);
+            exit;
+        }
+
         if ($redirectPath !== null && $redirectPath !== '' && !headers_sent()) {
             header('Location: ' . $redirectPath, true, 302);
             exit;
@@ -321,18 +574,6 @@ if (!function_exists('deny_unauthorized_access')) {
 
         if (!headers_sent()) {
             http_response_code($statusCode);
-        }
-
-        $acceptsJson = str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
-        if ($acceptsJson) {
-            if (!headers_sent()) {
-                header('Content-Type: application/json; charset=UTF-8');
-            }
-            echo json_encode(['error' => $message], JSON_THROW_ON_ERROR);
-            exit;
-        }
-
-        if (!headers_sent()) {
             header('Content-Type: text/plain; charset=UTF-8');
         }
         echo $message;
@@ -346,14 +587,22 @@ if (!function_exists('require_login')) {
      */
     function require_login(?string $loginRedirectPath = null): void
     {
+        if (!headers_sent()) {
+            header('Cache-Control: no-store, private');
+            header('Pragma: no-cache');
+        }
+
         if (is_logged_in()) {
             return;
         }
 
         $configuredLogin = (string) env_value('AUTH_LOGIN_PATH', '');
         $target = $loginRedirectPath ?? ($configuredLogin !== '' ? app_url($configuredLogin) : null);
+        $notice = is_string($_SESSION['_auth_revoked_notice'] ?? null) && $_SESSION['_auth_revoked_notice'] !== ''
+            ? (string) $_SESSION['_auth_revoked_notice']
+            : 'Authentication required. Please log in to continue.';
 
-        deny_unauthorized_access(401, 'Authentication required. Please log in to continue.', $target);
+        deny_unauthorized_access(401, $notice, $target);
     }
 }
 
@@ -543,6 +792,184 @@ if (!function_exists('resolve_role_profile_for_login')) {
     }
 }
 
+if (!function_exists('auth_client_ip')) {
+    function auth_client_ip(): string
+    {
+        if (function_exists('trusted_client_ip')) {
+            return trusted_client_ip();
+        }
+        return substr(trim((string) ($_SERVER['REMOTE_ADDR'] ?? '')), 0, 45);
+    }
+}
+
+if (!function_exists('auth_client_ip_subnet')) {
+    function auth_client_ip_subnet(string $ip): string
+    {
+        if ($ip === '' || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return '';
+        }
+        if (str_contains($ip, ':')) {
+            $packed = @inet_pton($ip);
+            if ($packed === false || strlen($packed) !== 16) {
+                return '';
+            }
+            $prefix = substr($packed, 0, 8) . str_repeat("\0", 8);
+            $net = @inet_ntop($prefix);
+            return is_string($net) ? $net . '/64' : '';
+        }
+        $parts = explode('.', $ip);
+        if (count($parts) === 4) {
+            return $parts[0] . '.' . $parts[1] . '.' . $parts[2] . '.0/24';
+        }
+        return '';
+    }
+}
+
+if (!function_exists('auth_rate_limit_check')) {
+    /**
+     * Multi-dimensional persistent progressive rate limiter backed by audit_logs.
+     *
+     * @param array<int, array{bucket: string, max: int, progressive?: bool}> $dimensions
+     * @return array{allowed: bool, retry_after: int, reason: string}
+     */
+    function auth_rate_limit_check(PDO $pdo, string $scope, array $dimensions, int $windowSeconds = 900): array
+    {
+        $cleanScope = preg_replace('/[^a-z0-9_]/', '', strtolower($scope));
+        if ($cleanScope === '') {
+            return ['allowed' => true, 'retry_after' => 0, 'reason' => ''];
+        }
+        $window = max(60, $windowSeconds);
+        $hitAction = 'rl_hit_' . $cleanScope;
+        $resetAction = 'rl_reset_' . $cleanScope;
+        $maxRetry = 0;
+
+        try {
+            foreach ($dimensions as $dim) {
+                $bucket = mb_substr((string) ($dim['bucket'] ?? ''), 0, 100);
+                $max = max(1, (int) ($dim['max'] ?? 5));
+                if ($bucket === '') {
+                    continue;
+                }
+
+                $resetStmt = $pdo->prepare(
+                    "SELECT COALESCE(MAX(id), 0) FROM audit_logs
+                     WHERE module = 'auth_rate_limit' AND action = ? AND record_id = ?
+                       AND created_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)"
+                );
+                $resetStmt->execute([$resetAction, $bucket, $window]);
+                $lastResetId = (int) $resetStmt->fetchColumn();
+
+                $cntStmt = $pdo->prepare(
+                    "SELECT COUNT(*) AS cnt, MAX(created_at) AS last_at
+                     FROM audit_logs
+                     WHERE module = 'auth_rate_limit' AND action = ? AND record_id = ?
+                       AND id > ?
+                       AND created_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)"
+                );
+                $cntStmt->execute([$hitAction, $bucket, $lastResetId, $window]);
+                $row = $cntStmt->fetch(PDO::FETCH_ASSOC);
+                $cnt = (int) ($row['cnt'] ?? 0);
+                if ($cnt >= $max && !empty($row['last_at'])) {
+                    $progressive = $dim['progressive'] ?? true;
+                    $cooldown = $progressive
+                        ? min($window, 15 * (1 << min(6, $cnt - $max)))
+                        : $window;
+                    $lastTs = strtotime((string) $row['last_at']);
+                    $remaining = $lastTs !== false ? ($lastTs + $cooldown - time()) : $cooldown;
+                    if ($remaining > $maxRetry) {
+                        $maxRetry = $remaining;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi RateLimit] Check skipped: ' . $e->getMessage());
+            return ['allowed' => true, 'retry_after' => 0, 'reason' => ''];
+        }
+
+        if ($maxRetry > 0) {
+            return [
+                'allowed'     => false,
+                'retry_after' => $maxRetry,
+                'reason'      => 'Too many attempts. Please wait ' . ($maxRetry >= 60 ? max(1, (int) ceil($maxRetry / 60)) . ' minute(s)' : $maxRetry . ' second(s)') . ' before trying again.',
+            ];
+        }
+
+        return ['allowed' => true, 'retry_after' => 0, 'reason' => ''];
+    }
+}
+
+if (!function_exists('auth_rate_limit_hit')) {
+    /**
+     * Record a failed/throttled attempt across every dimension bucket and prune old rows.
+     *
+     * @param array<int, string> $buckets
+     */
+    function auth_rate_limit_hit(PDO $pdo, string $scope, array $buckets, ?int $userId = null): void
+    {
+        $cleanScope = preg_replace('/[^a-z0-9_]/', '', strtolower($scope));
+        if ($cleanScope === '') {
+            return;
+        }
+        $hitAction = mb_substr('rl_hit_' . $cleanScope, 0, 100);
+        $ip = auth_client_ip();
+
+        try {
+            $stmt = $pdo->prepare(
+                "INSERT INTO audit_logs (user_id, action, module, record_id, ip_address, request_method)
+                 VALUES (?, ?, 'auth_rate_limit', ?, ?, ?)"
+            );
+            $method = substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'POST'), 0, 10);
+            foreach (array_unique($buckets) as $bucket) {
+                $b = mb_substr(trim((string) $bucket), 0, 100);
+                if ($b === '') {
+                    continue;
+                }
+                $stmt->execute([$userId, $hitAction, $b, $ip !== '' ? $ip : null, $method !== '' ? $method : null]);
+            }
+
+            if (random_int(1, 100) === 1) {
+                $pdo->exec("DELETE FROM audit_logs WHERE module = 'auth_rate_limit' AND created_at < DATE_SUB(NOW(), INTERVAL 14 DAY) LIMIT 500");
+            }
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi RateLimit] Hit log skipped: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('auth_rate_limit_reset')) {
+    /**
+     * Reset specific buckets on successful authentication (keeps broader IP/subnet counters intact against enumeration).
+     *
+     * @param array<int, string> $buckets
+     */
+    function auth_rate_limit_reset(PDO $pdo, string $scope, array $buckets, ?int $userId = null): void
+    {
+        $cleanScope = preg_replace('/[^a-z0-9_]/', '', strtolower($scope));
+        if ($cleanScope === '') {
+            return;
+        }
+        $resetAction = mb_substr('rl_reset_' . $cleanScope, 0, 100);
+        $ip = auth_client_ip();
+
+        try {
+            $stmt = $pdo->prepare(
+                "INSERT INTO audit_logs (user_id, action, module, record_id, ip_address, request_method)
+                 VALUES (?, ?, 'auth_rate_limit', ?, ?, ?)"
+            );
+            $method = substr((string) ($_SERVER['REQUEST_METHOD'] ?? 'POST'), 0, 10);
+            foreach (array_unique($buckets) as $bucket) {
+                $b = mb_substr(trim((string) $bucket), 0, 100);
+                if ($b === '') {
+                    continue;
+                }
+                $stmt->execute([$userId, $resetAction, $b, $ip !== '' ? $ip : null, $method !== '' ? $method : null]);
+            }
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi RateLimit] Reset skipped: ' . $e->getMessage());
+        }
+    }
+}
+
 if (!function_exists('attempt_login')) {
     /**
      * Authenticate a user against database/schema.sql (by email, mobile, or role code).
@@ -573,6 +1000,34 @@ if (!function_exists('attempt_login')) {
 
         try {
             $pdo = get_db_connection();
+            $clientIp = auth_client_ip();
+            $subnet = auth_client_ip_subnet($clientIp);
+            $identHash = substr(hash('sha256', strtolower($cleanId)), 0, 32);
+            $identKey = 'ident:' . $identHash;
+            $pairBucket = 'pair:' . substr(hash('sha256', strtolower($cleanId) . '|' . $clientIp), 0, 32);
+            $ipBucket = $clientIp !== '' ? ('ip:' . substr(hash('sha256', $clientIp), 0, 32)) : '';
+            $subnetBucket = $subnet !== '' ? ('sub:' . substr(hash('sha256', $subnet), 0, 32)) : '';
+
+            // 0. Multi-dimensional persistent progressive rate limiting (POT-01 / VULN-02).
+            $dims = [
+                ['bucket' => $pairBucket, 'max' => 5, 'progressive' => true],
+                ['bucket' => $identKey, 'max' => 15, 'progressive' => true],
+            ];
+            if ($ipBucket !== '') {
+                $dims[] = ['bucket' => $ipBucket, 'max' => 20, 'progressive' => true];
+            }
+            if ($subnetBucket !== '') {
+                $dims[] = ['bucket' => $subnetBucket, 'max' => 45, 'progressive' => false];
+            }
+            $rlCheck = auth_rate_limit_check($pdo, 'login', $dims, 900);
+            if (!$rlCheck['allowed']) {
+                log_system_event($pdo, 'auth_rate_limited', 'auth', 'Login throttled (' . ($expectedRole ?? 'any') . ') retry_after=' . $rlCheck['retry_after'], null);
+                return [
+                    'success' => false,
+                    'code' => 'RATE_LIMITED',
+                    'message' => $rlCheck['reason'],
+                ];
+            }
 
             // 1. Lookup by users.email or users.mobile (distinct placeholders for ATTR_EMULATE_PREPARES=false)
             $userStmt = $pdo->prepare(
@@ -617,9 +1072,11 @@ if (!function_exists('attempt_login')) {
                 }
             }
 
+            $hitBuckets = array_filter([$pairBucket, $identKey, $ipBucket, $subnetBucket]);
             if (!$user) {
                 // Constant-time dummy check to mitigate user enumeration
                 password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
+                auth_rate_limit_hit($pdo, 'login', $hitBuckets, null);
                 return [
                     'success' => false,
                     'code' => 'INVALID_CREDENTIALS',
@@ -628,10 +1085,23 @@ if (!function_exists('attempt_login')) {
             }
 
             $userId = (int) $user['id'];
+            $uidBucket = 'uid:' . $userId;
+            $uidCheck = auth_rate_limit_check($pdo, 'login', [
+                ['bucket' => $uidBucket, 'max' => 15, 'progressive' => true],
+            ], 900);
+            if (!$uidCheck['allowed']) {
+                log_system_event($pdo, 'auth_user_rate_limited', 'auth', 'Per-user threshold reached on login attempt', $userId);
+                return [
+                    'success' => false,
+                    'code' => 'RATE_LIMITED',
+                    'message' => $uidCheck['reason'],
+                ];
+            }
 
             // 3. Verify password hash
             if (!verify_user_password($password, (string) $user['password_hash'])) {
                 log_audit($pdo, 'user_login_failed', 'users', $userId, 'Invalid password attempt.');
+                auth_rate_limit_hit($pdo, 'login', array_merge($hitBuckets, [$uidBucket]), $userId);
                 return [
                     'success' => false,
                     'code' => 'INVALID_CREDENTIALS',
@@ -688,6 +1158,7 @@ if (!function_exists('attempt_login')) {
             $profile = resolve_role_profile_for_login($pdo, $userId, $resolvedRole, $fallbackLabel);
 
             if (!$profile['found']) {
+                log_system_event($pdo, 'auth_missing_profile', 'auth', 'Authenticated user lacks profile for role ' . $resolvedRole, $userId);
                 return [
                     'success' => false,
                     'code' => 'PROFILE_MISSING',
@@ -718,6 +1189,7 @@ if (!function_exists('attempt_login')) {
             ]);
 
             log_audit($pdo, 'user_login_success', 'users', $userId, 'Authenticated as ' . $resolvedRole);
+            auth_rate_limit_reset($pdo, 'login', [$pairBucket, $identKey, $uidBucket], $userId);
 
             return [
                 'success' => true,
@@ -765,7 +1237,7 @@ if (!function_exists('log_audit')) {
                 ? json_encode(['details' => $details], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
                 : null;
 
-            $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            $ipAddress = auth_client_ip();
             $userAgent = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
             $requestMethod = substr((string) ($_SERVER['REQUEST_METHOD'] ?? ''), 0, 10);
 
@@ -799,6 +1271,154 @@ if (!function_exists('log_audit')) {
     }
 }
 
+if (!function_exists('security_correlation_id')) {
+    /**
+     * Per-request correlation ID for linking audit logs, system events, and security alerts.
+     */
+    function security_correlation_id(): string
+    {
+        static $cid = null;
+        if ($cid === null) {
+            try {
+                $cid = bin2hex(random_bytes(8));
+            } catch (Throwable $e) {
+                $cid = substr(hash('sha256', uniqid('', true)), 0, 16);
+            }
+        }
+        return $cid;
+    }
+}
+
+if (!function_exists('security_maybe_send_alert')) {
+    /**
+     * Dispatch threshold-gated non-sensitive security alert emails via configured SMTP.
+     */
+    function security_maybe_send_alert(
+        PDO $pdo,
+        string $eventType,
+        string $module,
+        string $severity,
+        string $cid
+    ): void {
+        $to = trim((string) env_value('SECURITY_ALERT_EMAIL', (string) env_value('MAIL_ADMIN_ADDRESS', '')));
+        if ($to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
+            return;
+        }
+        $threshold = max(1, (int) env_value('SECURITY_ALERT_THRESHOLD', 5));
+        try {
+            $recentAlerts = $pdo->prepare(
+                "SELECT COUNT(*) FROM system_logs
+                 WHERE module = 'security_alert' AND action = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
+            );
+            $recentAlerts->execute([mb_substr('alert_' . $eventType, 0, 100)]);
+            if ((int) $recentAlerts->fetchColumn() > 0) {
+                return;
+            }
+
+            $hitCnt = $pdo->prepare(
+                "SELECT COUNT(*) FROM system_logs
+                 WHERE action = ? AND module = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
+            );
+            $hitCnt->execute([mb_substr($eventType, 0, 100), mb_substr($module, 0, 100)]);
+            if ((int) $hitCnt->fetchColumn() < $threshold) {
+                return;
+            }
+
+            $pdo->prepare(
+                "INSERT INTO system_logs (user_id, action, description, module, ip_address)
+                 VALUES (NULL, ?, ?, 'security_alert', ?)"
+            )->execute([
+                mb_substr('alert_' . $eventType, 0, 100),
+                "cid={$cid} severity={$severity} threshold={$threshold} reached in 15m",
+                auth_client_ip() ?: null,
+            ]);
+
+            if (!function_exists('send_logged_email')) {
+                $notifLib = dirname(__DIR__) . '/modules/notifications/includes/notifications_lib.php';
+                if (is_file($notifLib)) {
+                    require_once $notifLib;
+                }
+            }
+
+            if (function_exists('send_logged_email')) {
+                send_logged_email(
+                    $pdo,
+                    $to,
+                    'Security Team',
+                    "[Aapla Sarthi Security Alert][{$severity}] {$eventType}",
+                    "Security monitoring threshold reached.\nEvent: {$eventType}\nModule: {$module}\nSeverity: {$severity}\nCorrelation ID: {$cid}\nTimestamp: " . gmdate('c') . "\nInspect Admin -> System Logs for redacted details.",
+                    'security_alert',
+                    null
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('[Aapla Sarthi SecurityAlert] Alert dispatch skipped: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('security_log_event')) {
+    /**
+     * Central structured security-event logger routing into system_logs (MON-01..MON-05).
+     * Never throws, never logs passwords/tokens/CSRF secrets/payment secrets.
+     *
+     * @param array<string, scalar|null> $meta
+     */
+    function security_log_event(
+        string $eventType,
+        string $module,
+        string $severity,
+        string $outcomeDesc,
+        ?int $userId = null,
+        array $meta = [],
+        bool $allowAlert = false
+    ): bool {
+        $cid = security_correlation_id();
+        $method = substr((string) ($_SERVER['REQUEST_METHOD'] ?? PHP_SAPI), 0, 10);
+        $rawUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        $route = $rawUri !== '' ? substr((string) strtok($rawUri, '?'), 0, 180) : PHP_SAPI;
+        $ip = auth_client_ip();
+
+        $sessUser = $_SESSION['auth_user'] ?? null;
+        if ($userId === null && is_array($sessUser) && is_numeric((string) ($sessUser['id'] ?? ''))) {
+            $userId = (int) $sessUser['id'];
+        }
+        $role = is_array($sessUser) ? strtolower(trim((string) ($sessUser['role'] ?? 'guest'))) : 'guest';
+
+        $safeMetaParts = [];
+        foreach ($meta as $k => $v) {
+            $key = preg_replace('/[^a-zA-Z0-9_.-]/', '', (string) $k);
+            if ($key === '' || preg_match('/password|secret|token|otp|signature|cookie|authorization/i', $key) === 1) {
+                continue;
+            }
+            $safeMetaParts[] = $key . '=' . mb_substr(str_replace(["\r", "\n"], ' ', (string) ($v ?? '')), 0, 120);
+        }
+
+        $desc = sprintf(
+            '[sev=%s][cid=%s][route=%s %s][role=%s] %s%s',
+            strtoupper(preg_replace('/[^a-zA-Z0-9_]/', '', $severity) ?: 'INFO'),
+            $cid,
+            $method,
+            $route,
+            $role !== '' ? $role : 'guest',
+            str_replace(["\r", "\n"], ' ', $outcomeDesc),
+            $safeMetaParts !== [] ? (' | ' . implode('; ', $safeMetaParts)) : ''
+        );
+
+        try {
+            $pdo = get_db_connection();
+            $ok = log_system_event($pdo, $eventType, $module, $desc, $userId);
+            if ($ok && $allowAlert) {
+                security_maybe_send_alert($pdo, $eventType, $module, strtoupper($severity), $cid);
+            }
+            return $ok;
+        } catch (Throwable $e) {
+            error_log("[Aapla Sarthi SecurityLog][{$module}][{$eventType}][ip={$ip}] {$desc}");
+            return false;
+        }
+    }
+}
+
 if (!function_exists('log_system_event')) {
     /**
      * Persist an application or error event into system_logs (database/schema.sql).
@@ -823,7 +1443,7 @@ if (!function_exists('log_system_event')) {
                 $raw = current_user_id();
                 $actor = ($raw !== null && is_numeric((string) $raw) && (int) $raw > 0) ? (int) $raw : null;
             }
-            $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            $ipAddress = auth_client_ip();
 
             $stmt = $pdo->prepare(
                 'INSERT INTO system_logs (user_id, action, description, module, ip_address)
@@ -887,6 +1507,9 @@ if (!function_exists('verify_password_reset_token')) {
     {
         $clean = trim($rawToken);
         if (!preg_match('/^[a-f0-9]{64}$/i', $clean)) {
+            if (function_exists('security_log_event')) {
+                security_log_event('invalid_reset_token_format', 'auth', 'MEDIUM', 'Malformed password reset token rejected', null);
+            }
             return null;
         }
 
@@ -901,7 +1524,11 @@ if (!function_exists('verify_password_reset_token')) {
              LIMIT 1'
         );
         $stmt->execute([':hash' => $tokenHash]);
-        return $stmt->fetch() ?: null;
+        $found = $stmt->fetch() ?: null;
+        if ($found === null && function_exists('security_log_event')) {
+            security_log_event('invalid_or_expired_reset_token', 'auth', 'MEDIUM', 'Invalid or expired password reset token checked', null);
+        }
+        return $found;
     }
 }
 
@@ -938,6 +1565,15 @@ if (!function_exists('consume_password_reset_token')) {
 
             if (!$row || $row['used_at'] !== null || strtotime((string) $row['expires_at']) <= time()) {
                 $pdo->rollBack();
+                if (function_exists('security_log_event')) {
+                    security_log_event(
+                        'expired_or_reused_reset_token',
+                        'auth',
+                        'MEDIUM',
+                        'Expired, used, or unknown password reset token rejected on consume',
+                        $row ? (int) $row['user_id'] : null
+                    );
+                }
                 return ['success' => false, 'error' => 'This password reset link has expired or has already been used.'];
             }
 
@@ -960,6 +1596,8 @@ if (!function_exists('consume_password_reset_token')) {
 
             $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL')
                 ->execute([':uid' => $userId]);
+
+            revoke_all_user_login_instances($userId, null, $pdo);
 
             $auditAction = $purpose === 'activation' ? 'account_activated' : 'password_reset_completed';
             $auditDetail = $purpose === 'activation' ? 'Password set via activation token' : 'Password updated via reset token';

@@ -17,6 +17,8 @@ $flashes           = cards_take_flashes();
 $old               = cards_take_old_input();
 $diagnosticSuccess = $_SESSION['cards_diagnostic_success'] ?? null;
 unset($_SESSION['cards_diagnostic_success']);
+$cashPendingSuccess = $_SESSION['cards_cash_pending'] ?? null;
+unset($_SESSION['cards_cash_pending']);
 
 $refFromQuery = strtoupper(trim((string) ($_GET['ref'] ?? '')));
 if ($refFromQuery !== '') {
@@ -29,6 +31,9 @@ if ($vendorCodeValue === '' && $prefilledVendorCode !== '') {
 }
 $regModeOld      = strtolower(trim((string) ($old['registration_mode'] ?? '')));
 $isVendorRegMode = ($vendorCodeValue !== '') || ($regModeOld === 'vendor');
+$payOptFromQuery = strtolower(trim((string) ($_GET['pay'] ?? '')));
+
+$isCashPaymentSelected = $isVendorRegMode && ($old['payment_method'] ?? '') === 'cash_vendor';
 
 $pdo = null;
 try {
@@ -59,17 +64,17 @@ if ($isDiagnosticSelected) {
     $planParam   = 'diagnostic';
     $activePlan  = [
         'key'           => 'diagnostic',
-        'name'          => '10% Discount Card In Home Diagnosis',
-        'full_name'     => 'Aapla Suvidha 10% Discount Card In Home Diagnosis',
+        'name'          => '20% Discount Card In Home Diagnosis',
+        'full_name'     => 'Aapla Suvidha 20% Discount Card In Home Diagnosis',
         'price'         => 0.00,
         'card_type'     => 'diagnostic',
-        'series'        => 'Home Diagnosis (10% Discount)',
+        'series'        => 'Home Diagnosis (20% Discount)',
         'validity_days' => 180,
-        'categories'    => ['10% Discount on Home Diagnosis Only'],
+        'categories'    => ['20% Discount on Home Diagnosis Only'],
     ];
     $cardParam   = 'diagnostic';
     $activePrice = '0';
-    $activeCats  = cards_text('10% Discount on Home Diagnosis Only');
+    $activeCats  = cards_text('20% Discount on Home Diagnosis Only');
 } else {
     $planParam    = cards_resolve_plan_key($rawSelection, $pdo);
     $activePlan   = $plans[$planParam];
@@ -104,14 +109,7 @@ if ($isLoggedInMember && $pdo instanceof PDO) {
     }
 }
 
-$districts = [
-    'Ahmednagar', 'Akola', 'Amravati', 'Aurangabad [Chh. Sambhajinagar]', 'Beed',
-    'Bhandara', 'Buldhana', 'Chandrapur', 'Dhule', 'Gadchiroli', 'Gondia', 'Hingoli',
-    'Jalgaon', 'Jalna', 'Kolhapur', 'Latur', 'Mumbai City', 'Mumbai Suburban',
-    'Nagpur', 'Nanded', 'Nandurbar', 'Nashik', 'Osmanabad [Dharashiv]', 'Palghar',
-    'Parbhani', 'Pune', 'Raigad', 'Ratnagiri', 'Sangli', 'Satara', 'Sindhudurg',
-    'Solapur', 'Thane', 'Wardha', 'Washim', 'Yavatmal',
-];
+$districts = cards_maharashtra_districts();
 
 $basePath  = '../../';
 $pageTitle = cards_text((string) $activePlan['full_name']) . ' ' . cards_text('Registration');
@@ -158,7 +156,7 @@ require_once __DIR__ . '/../../includes/header.php';
             <div class="as-receipt-card" role="status">
                 <div class="as-receipt-top">
                     <div>
-                        <span class="as-badge as-badge-diagnostic"><?= cards_label('10% Discount Card In Home Diagnosis • ₹0 Card Fee (No Payment Required)') ?></span>
+                        <span class="as-badge as-badge-diagnostic"><?= cards_label('20% Discount Card In Home Diagnosis • ₹0 Card Fee (No Payment Required)') ?></span>
                         <h2 style="margin:6px 0 0;color:#065F46;font-size:1.3rem;"><?= cards_label('Registration Completed Successfully') ?></h2>
                     </div>
                     <span class="as-survey-code"><?php echo e((string) $diagnosticSuccess['card_number']); ?></span>
@@ -167,6 +165,9 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?= cards_label('Applicant:') ?> <strong><?php echo e((string) ($diagnosticSuccess['full_name'] ?? '')); ?></strong>
                     <?php if (!empty($diagnosticSuccess['member_code'])): ?>
                         <?= cards_label('· Member ID:') ?> <strong><?php echo e((string) $diagnosticSuccess['member_code']); ?></strong>
+                    <?php endif; ?>
+                    <?php if (!empty($diagnosticSuccess['registration_reference'])): ?>
+                        <?= cards_label('· Registration Ref:') ?> <strong><?php echo e((string) $diagnosticSuccess['registration_reference']); ?></strong>
                     <?php endif; ?>
                 </p>
                 <p style="margin:0 0 14px;font-size:13.5px;">
@@ -181,6 +182,43 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
+        <?php if (is_array($cashPendingSuccess) && !empty($cashPendingSuccess['card_number'])): ?>
+            <div class="as-receipt-card" role="status">
+                <div class="as-receipt-top">
+                    <div>
+                        <span class="as-badge as-badge-blue"><?= cards_label('Pay Cash to Authorised Vendor • Pending Cash Confirmation') ?></span>
+                        <h2 style="margin:6px 0 0;color:#173A8A;font-size:1.3rem;"><?= cards_label('Registration Saved — Pay Cash to Vendor') ?></h2>
+                    </div>
+                    <span class="as-survey-code"><?php echo e((string) $cashPendingSuccess['card_number']); ?></span>
+                </div>
+                <p style="margin:0 0 10px;font-size:14.5px;">
+                    <?= cards_label('Applicant:') ?> <strong><?php echo e((string) ($cashPendingSuccess['full_name'] ?? '')); ?></strong>
+                    <?php if (!empty($cashPendingSuccess['member_code'])): ?>
+                        <?= cards_label('· Member ID:') ?> <strong><?php echo e((string) $cashPendingSuccess['member_code']); ?></strong>
+                    <?php endif; ?>
+                </p>
+                <p style="margin:0 0 14px;font-size:13.5px;">
+                    <strong><?= cards_label('Payable Cash:') ?></strong> ₹<?php echo e((string) ($cashPendingSuccess['amount'] ?? '0')); ?> &bull;
+                    <strong><?= cards_label('Vendor Code:') ?></strong> <code><?php echo e((string) ($cashPendingSuccess['vendor_code'] ?? '')); ?></code> &bull;
+                    <strong><?= cards_label('Ref:') ?></strong> <code><?php echo e((string) ($cashPendingSuccess['order_ref'] ?? '')); ?></code><br>
+                    <?= cards_label('Please hand over the cash in person to your Authorised Vendor. Your membership remains pending until cash receipt is verified.') ?>
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <a href="login.php" class="btn btn-primary"><?= cards_label('Member Login') ?></a>
+                    <a href="index.php" class="btn btn-outline"><?= cards_label('Back to Cards') ?></a>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if (!$isLoggedInMember): ?>
+            <div class="as-alert as-alert-info" style="display:block" id="continue">
+                <strong>Continue an existing registration</strong>
+                <p>If you have already started registration, sign in to check your payment status and continue.</p>
+                <a class="btn btn-primary" href="login.php">Sign In and Continue</a>
+                <a class="btn btn-outline" href="../../forgot_password.php">Recover Account</a>
+                <a href="register.php#application">Back to Registration</a>
+            </div>
+        <?php endif; ?>
         <?php if ($isLoggedInMember): ?>
             <div class="as-alert as-alert-info" role="status">
                 <span class="as-alert-icon" aria-hidden="true">i</span>
@@ -191,8 +229,9 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         <?php endif; ?>
 
+        <?php if (!$cashPendingSuccess && (!isset($_GET['continue']) || $isLoggedInMember)): ?>
         <div class="as-panel as-panel-accent">
-            <form method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
+            <form id="application" method="post" action="process_registration.php" enctype="multipart/form-data" novalidate>
                 <?php echo csrf_input(); ?>
                 <input type="hidden" name="card_type" id="selectedCardTypeInput" value="<?php echo e($cardParam); ?>">
 
@@ -205,7 +244,12 @@ require_once __DIR__ . '/../../includes/header.php';
                             $isGoldPlan = ($plan['card_type'] ?? 'health') === 'gold';
                             $pPrice     = number_format((float) $plan['price'], 0);
                             $pCats      = implode(', ', array_map('cards_text', $plan['categories']));
-                            $pSeries    = cards_text((string) $plan['series']) . cards_text($isGoldPlan ? ' (Healthcare + General)' : ' (Healthcare)');
+                            $pSeriesSuffix = match ($pKey) {
+                                'resort_gold' => ' (Resort Service)',
+                                'beauty_gold' => ' (Beauty Parlour)',
+                                default       => ($isGoldPlan ? ' (Healthcare + General)' : ' (Healthcare)'),
+                            };
+                            $pSeries    = cards_text((string) $plan['series']) . cards_text($pSeriesSuffix);
                             ?>
                             <label class="as-tier-option <?php echo $isGoldPlan ? 'is-gold' : ''; ?> <?php echo $isSelected ? 'is-selected' : ''; ?>"
                                    data-tier="<?php echo e($pKey); ?>"
@@ -236,20 +280,20 @@ require_once __DIR__ . '/../../includes/header.php';
                         <label class="as-tier-option is-diagnostic <?php echo $isDiagnosticSelected ? 'is-selected' : ''; ?>"
                                data-tier="diagnostic"
                                data-plan-key="diagnostic"
-                               data-plan-name="<?= cards_label('Aapla Suvidha 10% Discount Card In Home Diagnosis') ?>"
+                               data-plan-name="<?= cards_label('Aapla Suvidha 20% Discount Card In Home Diagnosis') ?>"
                                data-plan-price="0"
-                               data-plan-series="<?= cards_label('Home Diagnosis (10% Discount)') ?>"
-                               data-plan-categories="<?= cards_label('10% Discount on Home Diagnosis Only') ?>"
+                               data-plan-series="<?= cards_label('Home Diagnosis (20% Discount)') ?>"
+                               data-plan-categories="<?= cards_label('20% Discount on Home Diagnosis Only') ?>"
                                data-card-type="diagnostic">
                             <div class="as-tier-option-top">
                                 <span class="as-tier-option-name">
                                     <input type="radio" name="plan_key" value="diagnostic" <?php echo $isDiagnosticSelected ? 'checked' : ''; ?>>
-                                    <?= cards_label('10% Discount Card In Home Diagnosis') ?>
+                                    <?= cards_label('20% Discount Card In Home Diagnosis') ?>
                                 </span>
                                 <strong class="as-tier-option-price">&#8377;0</strong>
                             </div>
                             <p class="as-tier-option-cats">
-                                <?= cards_label('10% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months validity') ?>
+                                <?= cards_label('20% Discount on Home Diagnosis Only • Card Fee: ₹0 (Free) • 30-day wait • 6 months (180 days) validity') ?>
                             </p>
                         </label>
                     </div>
@@ -269,7 +313,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <div class="as-fee-summary-meta">
                                 <span><?= cards_label('Series:') ?> <strong id="feeSeries"><?php echo e($isDiagnosticSelected ? cards_text((string) $activePlan['series']) : cards_text((string) $activePlan['series']) . cards_text($cardParam === 'gold' ? ' (Healthcare + General)' : ' (Healthcare)')); ?></strong></span>
                                 <span><?= cards_label('Waiting Period:') ?> <strong id="feeWaitRule"><?php echo cards_label($isDiagnosticSelected ? '30 Days' : '30 days after payment'); ?></strong></span>
-                                <span><?= cards_label('Validity:') ?> <strong id="feeValidityRule"><?php echo cards_label($isDiagnosticSelected ? '6 Months' : '365 Days (Unlimited Usage)'); ?></strong></span>
+                                <span><?= cards_label('Validity:') ?> <strong id="feeValidityRule"><?php echo cards_label($isDiagnosticSelected ? '6 Months (180 Days)' : '365 Days (Unlimited Usage)'); ?></strong></span>
                             </div>
                         </div>
                         <div class="as-fee-summary-right">
@@ -356,6 +400,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                    value="<?php echo e($vendorCodeValue); ?>">
                             <p class="as-hint" style="margin:6px 0 0;"><?= cards_label('Enter the Authorised Vendor Code to link your registration to the referring vendor.') ?></p>
                         </div>
+
                     </div>
                 </div>
 
@@ -442,9 +487,48 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                 <?php endif; ?>
 
+                <?php $paymentMethodOld = (string) ($old['payment_method'] ?? ''); ?>
+                <div class="as-form-section <?php echo $isDiagnosticSelected ? 'as-hidden' : ''; ?>" id="paymentMethodSection">
+                    <input type="hidden" name="payment_option" value="">
+                    <?php if ($payOptFromQuery === 'cash'): ?>
+                        <p class="as-hint">Confirm Cash Payment To Vendor below to pay in person.</p>
+                    <?php endif; ?>
+                    <h2 class="as-section-heading">
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Select Payment Method') ?> <span class="as-req">*</span>
+                    </h2>
+                    <div class="as-tier-selector" role="radiogroup" aria-label="<?= cards_label('Payment Method') ?>">
+                        <label class="as-tier-option <?php echo $paymentMethodOld === 'online' ? 'is-selected' : ''; ?>">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="payment_method" value="online" <?php echo $paymentMethodOld === 'online' ? 'checked' : ''; ?>>
+                                    <?= cards_label('Online Payment') ?>
+                                </span>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('Pay securely via Razorpay (UPI, Card, NetBanking). Your card activates only after server-side payment verification.') ?>
+                            </p>
+                        </label>
+
+                        <label class="as-tier-option <?php echo $paymentMethodOld === 'cash_vendor' ? 'is-selected' : ''; ?>">
+                            <div class="as-tier-option-top">
+                                <span class="as-tier-option-name">
+                                    <input type="radio" name="payment_method" value="cash_vendor" <?php echo $paymentMethodOld === 'cash_vendor' ? 'checked' : ''; ?>>
+                                    <?= cards_label('Cash Payment To Vendor') ?>
+                                </span>
+                            </div>
+                            <p class="as-tier-option-cats">
+                                <?= cards_label('Select vendor registration and enter your authorised vendor code to pay cash. Registration stays in Pending Verification until cash receipt is verified.') ?>
+                            </p>
+                        </label>
+                    </div>
+                    <p id="paymentMethodError" class="as-hint as-hidden" style="color:#B91C1C;font-weight:700;margin-top:6px;">
+                        <?= cards_label('Please select either Online Payment or Cash Payment To Vendor before continuing.') ?>
+                    </p>
+                </div>
+
                 <div class="as-form-section">
                     <h2 class="as-section-heading">
-                        <span class="as-step-num"><?php echo $isLoggedInMember ? '4' : '5'; ?></span> <?= cards_label('Terms & Conditions') ?>
+                        <span class="as-step-num"><?php echo $isLoggedInMember ? '5' : '6'; ?></span> <?= cards_label('Terms & Conditions') ?>
                     </h2>
                     <div class="as-terms-box">
                         <p style="margin:0 0 8px;">
@@ -453,8 +537,8 @@ require_once __DIR__ . '/../../includes/header.php';
                             <strong><?= cards_label('only to the named cardholder') ?></strong> <?= cards_label('(non-transferable, valid ID proof may be required), and the card activates') ?>
                             <strong><?= cards_label('after a 30-day pending period') ?></strong> <?= cards_label('following verified payment.') ?>
                         </p>
-                        <p style="margin:0;">
-                            <?= cards_label('Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.') ?>
+                        <p id="termsValidityNote" style="margin:0;">
+                            <?= cards_label($isDiagnosticSelected ? 'Card registration is free (₹0) and provides 20% discount on home diagnosis for 6 months (180 days) from activation with no wallet balance or recharge.' : 'Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.') ?>
                         </p>
                     </div>
 
@@ -465,13 +549,22 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="as-form-actions">
                         <button type="submit" id="registerSubmitBtn" class="btn btn-primary" style="flex:1;min-width:240px;">
-                            <?php echo $isDiagnosticSelected ? cards_label('Register 10% Discount Card In Home Diagnosis (₹0)') : (cards_label('Proceed to Payment (₹') . e($activePrice) . ')'); ?>
+                            <?php
+                            if ($isDiagnosticSelected) {
+                                echo cards_label('Register 20% Discount Card In Home Diagnosis (₹0)');
+                            } elseif ($isCashPaymentSelected) {
+                                echo cards_label('Register & Pay Cash to Vendor (₹') . e($activePrice) . ')';
+                            } else {
+                                echo cards_label('Review & Confirm Registration (₹') . e($activePrice) . ')';
+                            }
+                            ?>
                         </button>
                         <a href="index.php" class="btn btn-outline"><?= cards_label('Back to Plans') ?></a>
                     </div>
                 </div>
             </form>
         </div>
+        <?php endif; ?>
     </div>
 </section>
 
@@ -486,12 +579,23 @@ document.addEventListener('DOMContentLoaded', function () {
     var validityRule = document.getElementById('feeValidityRule');
     var feeTotalLabel = document.getElementById('feeTotalLabel');
     var feeTotal = document.getElementById('feeTotal');
+    var termsValidityNote = document.getElementById('termsValidityNote');
     var submitBtn = document.getElementById('registerSubmitBtn');
     var radios = document.querySelectorAll('input[name="plan_key"]');
+
+    var paymentSection = document.getElementById('paymentMethodSection');
+    var paymentError = document.getElementById('paymentMethodError');
+    var regForm = document.querySelector('form[action="process_registration.php"]');
 
     function syncDiagnosticSummary() {
         var checked = document.querySelector('input[name="plan_key"]:checked');
         var isDiag = Boolean(checked && checked.value === 'diagnostic');
+        if (paymentSection) {
+            paymentSection.classList.toggle('as-hidden', isDiag);
+        }
+        if (paymentError && isDiag) {
+            paymentError.classList.add('as-hidden');
+        }
         if (feeBox) {
             feeBox.classList.toggle('is-diagnostic', isDiag);
         }
@@ -502,13 +606,16 @@ document.addEventListener('DOMContentLoaded', function () {
             benefitLabel.textContent = isDiag ? <?= json_encode(cards_text('Benefit:'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Eligible Categories:'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (feeCategories && isDiag) {
-            feeCategories.textContent = <?= json_encode(cards_text('10% Discount on Home Diagnosis Only'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+            feeCategories.textContent = <?= json_encode(cards_text('20% Discount on Home Diagnosis Only'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (waitRule) {
             waitRule.textContent = isDiag ? <?= json_encode(cards_text('30 Days'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('30 days after payment'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (validityRule) {
-            validityRule.textContent = isDiag ? <?= json_encode(cards_text('6 Months'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('365 Days (Unlimited Usage)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+            validityRule.textContent = isDiag ? <?= json_encode(cards_text('6 Months (180 Days)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('365 Days (Unlimited Usage)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        }
+        if (termsValidityNote) {
+            termsValidityNote.textContent = isDiag ? <?= json_encode(cards_text('Card registration is free (₹0) and provides 20% discount on home diagnosis for 6 months (180 days) from activation with no wallet balance or recharge.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Membership fees are non-refundable and provide unlimited discount opportunities for 365 days from activation with no wallet balance or recharge.'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (feeTotalLabel) {
             feeTotalLabel.textContent = isDiag ? <?= json_encode(cards_text('Card Registration Fee (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(cards_text('Final Payable Amount'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
@@ -517,7 +624,7 @@ document.addEventListener('DOMContentLoaded', function () {
             feeTotal.textContent = <?= json_encode(cards_text('₹0 (Free)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
         if (submitBtn && isDiag) {
-            submitBtn.textContent = <?= json_encode(cards_text('Register 10% Discount Card In Home Diagnosis (₹0)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+            submitBtn.textContent = <?= json_encode(cards_text('Register 20% Discount Card In Home Diagnosis (₹0)'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         }
     }
 
@@ -529,6 +636,30 @@ document.addEventListener('DOMContentLoaded', function () {
     var modeRadios = document.querySelectorAll('input[name="registration_mode"]');
     var vendorWrap = document.getElementById('vendorCodeWrap');
     var vendorInput = document.getElementById('vendor_code');
+    var payOptionRadios = document.querySelectorAll('input[name="payment_method"]');
+
+    function syncPaymentOptionUi() {
+        var checkedPlan = document.querySelector('input[name="plan_key"]:checked');
+        var isDiag = Boolean(checkedPlan && checkedPlan.value === 'diagnostic');
+        var selectedMode = document.querySelector('input[name="registration_mode"]:checked');
+        var cash = document.querySelector('input[name="payment_method"][value="cash_vendor"]');
+        if (!cash || !regForm) return;
+        cash.disabled = isDiag || !selectedMode || selectedMode.value !== 'vendor';
+        if (cash.disabled) {
+            cash.checked = false;
+            cash.closest('.as-tier-option').classList.remove('is-selected');
+        }
+        var selected = document.querySelector('input[name="payment_method"]:checked');
+        var isCash = cash.checked;
+        regForm.elements.payment_option.value = !selected || isDiag ? '' : (isCash ? 'cash' : 'online');
+        if (submitBtn && !isDiag) {
+            var activeLabel = checkedPlan && checkedPlan.closest('[data-plan-price]');
+            var price = activeLabel ? (activeLabel.getAttribute('data-plan-price') || '50') : '50';
+            submitBtn.textContent = isCash
+                ? <?= json_encode(cards_text('Register & Pay Cash to Vendor (₹'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> + price + ')'
+                : <?= json_encode(cards_text('Review & Confirm Registration (₹'), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?> + price + ')';
+        }
+    }
 
     function syncVendorMode(clearIfSelf) {
         var selectedMode = document.querySelector('input[name="registration_mode"]:checked');
@@ -549,14 +680,51 @@ document.addEventListener('DOMContentLoaded', function () {
         if (vendorWrap) {
             vendorWrap.classList.toggle('as-hidden', !isVendorMode);
         }
+        syncPaymentOptionUi();
     }
 
+    radios.forEach(function (r) {
+        r.addEventListener('change', function () {
+            setTimeout(syncPaymentOptionUi, 0);
+        });
+    });
+    payOptionRadios.forEach(function (r) {
+        r.addEventListener('change', syncPaymentOptionUi);
+    });
     modeRadios.forEach(function (r) {
         r.addEventListener('change', function () {
             syncVendorMode(true);
         });
     });
+    if (vendorInput) vendorInput.addEventListener('input', function () { syncVendorMode(false); });
     syncVendorMode(false);
+
+    if (regForm) {
+        regForm.addEventListener('submit', function (ev) {
+            var checkedPlan = document.querySelector('input[name="plan_key"]:checked');
+            var isDiag = Boolean(checkedPlan && checkedPlan.value === 'diagnostic');
+            if (!isDiag) {
+                var selectedMethod = document.querySelector('input[name="payment_method"]:checked');
+                if (!selectedMethod) {
+                    ev.preventDefault();
+                    if (paymentError) {
+                        paymentError.classList.remove('as-hidden');
+                    }
+                    if (paymentSection) {
+                        paymentSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                }
+            }
+        });
+    }
+
+    document.querySelectorAll('input[name="payment_method"]').forEach(function (pm) {
+        pm.addEventListener('change', function () {
+            if (paymentError) {
+                paymentError.classList.add('as-hidden');
+            }
+        });
+    });
 });
 </script>
 <?php

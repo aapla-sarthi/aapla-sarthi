@@ -37,10 +37,26 @@ foreach (['DB_HOST'=>'127.0.0.1', 'DB_NAME'=>$testName, 'DB_PORT'=>getenv('TEST_
 }
 require_once __DIR__.'/../includes/bootstrap.php';
 require_once __DIR__.'/../includes/card_hooks.php';
+require_once __DIR__.'/seed_commissions.php';
 $db = cards_payment_db();
 if (cards_query($db, 'SELECT DATABASE()')->fetchColumn() !== $testName ||
     cards_query($db, 'SELECT COUNT(*) FROM users')->fetchColumn()) {
     throw new RuntimeException('Use an empty cards_test database.');
+}
+$beforeRules = (int)$db->query("SELECT COUNT(*) FROM commission_rules WHERE transaction_type='member_registration'")->fetchColumn();
+$seed = cards_seed_test_commissions($db, $testName);
+check($seed['inserted'] === 2-$beforeRules && $seed['updated'] === 0, 'initialise missing membership rules only');
+check(cards_seed_test_commissions($db, $testName) === ['inserted'=>0,'updated'=>0,'unchanged'=>2], 'repeat seed does not write');
+foreach (['vendor'=>'20.00','distributor'=>'10.00'] as $role=>$rate) {
+    check(cards_query($db,"SELECT commission_percent FROM commission_rules WHERE recipient_type=?
+        AND transaction_type='member_registration' AND is_active=1 AND effective_from='2025-01-01'
+        AND effective_to IS NULL",[$role])->fetchColumn()===$rate, "$role baseline in percentage points");
+}
+try {
+    cards_seed_test_commissions($db,'aapla_sarthi');
+    throw new LogicException('Unsafe target accepted');
+} catch (RuntimeException $e) {
+    check(!$db->inTransaction(), 'non-test target rejected before writes');
 }
 check(getCardPdfDownloadUrl(1)==='download_card.php?card_id=1' &&
     getPaymentRedirectUrl(1,2)==='payment.php?registration_id=1&card_id=2' &&
@@ -112,14 +128,15 @@ foreach ([1=>5000,2=>29900] as $id=>$amount) {
     cards_settle($db,$data,$order,$tx);
     check($get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
         WHERE p.registration_id=? AND p.gateway_transaction_id=? AND l.source_type='payment'
-        AND l.status='pending' AND ((l.recipient_type='vendor' AND l.vendor_id=?)
-        OR (l.recipient_type='distributor' AND l.distributor_id=?))", [$id,$tx,$id,$id])===2,
-        "registration $id credits its own recipients on the settled payment");
+        AND l.status='pending' AND l.recipient_type='vendor' AND l.vendor_id=?", [$id,$tx,$id])===1
+        && $get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+        WHERE p.registration_id=? AND l.recipient_type='distributor'", [$id])===0,
+        "registration $id credits Vendor only on Vendor+Distributor registration (FUNC-02 Option B)");
     $credits = cards_query($db, "SELECT recipient_type,pending_amount FROM commission_ledger l
         JOIN payments p ON p.id=l.source_payment_id WHERE p.registration_id=? AND l.payment_status='pending'
         ORDER BY recipient_type", [$id])->fetchAll(PDO::FETCH_KEY_PAIR);
-    check(count($credits)===2 && $credits['vendor']===($id===1?'10.00':'59.80')
-        && $credits['distributor']===($id===1?'5.00':'29.90'), "correct outstanding credits for registration $id");
+    check(count($credits)===1 && $credits['vendor']===($id===1?'10.00':'59.80')
+        && !isset($credits['distributor']), "correct Vendor-only outstanding credit for registration $id");
     check($get("SELECT COUNT(*) FROM payments WHERE registration_id=? AND verification_status='verified'", [$id])===1,
         'signed checkout and repeated capture reconcile');
     check((bool)$get("SELECT status='active' AND registration_date=payment_date AND activation_date=DATE(payment_date)
@@ -127,7 +144,7 @@ foreach ([1=>5000,2=>29900] as $id=>$amount) {
     check((bool)$get("SELECT status='successful' FROM member_registrations WHERE id=?", [$id]), 'registration paid');
 }
 check($get("SELECT GROUP_CONCAT(commission_amount ORDER BY commission_amount) FROM commission_ledger")
-    === '5.00,10.00,29.90,59.80','exact commission amounts with no duplicates');
+    === '10.00,59.80','exact Vendor-only commission amounts with no duplicates');
 cards_refresh_status($db,1);
 check($get("SELECT COUNT(*) FROM member_cards WHERE status='active'") === 2,'immediate activation');
 cards_query($db, "UPDATE member_cards SET activation_date=NOW()-INTERVAL 1 DAY");
@@ -151,7 +168,7 @@ foreach ([1=>30,2=>-5] as $id=>$days) {
     check((bool)$get("SELECT status='active' AND expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR-INTERVAL 1 DAY
         FROM member_cards WHERE id=?", [$offset,$id]),"renewal from offset $days");
 }
-check($get("SELECT COUNT(*) FROM commission_ledger") === 4, 'no renewal commission');
+check($get("SELECT COUNT(*) FROM commission_ledger") === 2, 'no renewal commission');
 check($get("SELECT COUNT(*) FROM card_renewals WHERE renewal_status='successful'") === 2,'exactly two renewals');
 check($get("SELECT COUNT(*) FROM payments WHERE verification_status='verified'") === 4,'four verified payments');
 cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(2,'test','active')");
@@ -173,7 +190,7 @@ try {
 }
 $remote['id'] = 'pay_3';
 cards_settle($db,$remote,$order,'pay_3');
-check($get('SELECT COUNT(*) FROM commission_ledger')===4,'no commission for self registration without referrals');
+check($get('SELECT COUNT(*) FROM commission_ledger')===2,'no commission for self registration without referrals');
 
 foreach ([4 => 'vendor', 5 => 'distributor'] as $id => $role) {
     cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(?,'test','active')", [$id]);
@@ -261,16 +278,24 @@ foreach ([
     12 => [15000, '30.00', '15.00'],
     13 => [20000, '40.00', '20.00'],
     14 => [29900, '59.80', '29.90'],
+    18 => [29900, '59.80', '29.90'],
+    19 => [29900, '59.80', '29.90'],
     15 => [12000, '24.00', '12.00'],
+    17 => [20000, '40.00', '20.00'],
     16 => [5000, '6.18', '0.00'],
 ] as $id => [$paise, $vendorCredit, $distributorCredit]) {
-    $type = $id === 14 ? 'gold' : 'health';
-    if ($id === 15) {
-        // Only test the legacy price when explicitly configured, never bypass price validation.
+    $colour = [14=>'navy',18=>'emerald',19=>'plum'][$id] ?? null;
+    $type = $colour !== null || $id===17 ? 'gold' : 'health';
+    // New shared seeds override website_settings via card_plans. Change only disposable fixtures.
+    if (in_array($id,[15,17],true)) {
+        $key = $id===15 ? 'basic_health' : 'gold';
+        cards_query($db, "UPDATE card_plans SET price=? WHERE plan_key=?", [intdiv($paise,100),$key]);
         cards_query($db, "INSERT INTO website_settings(setting_key,setting_value)
-            VALUES('plan_price_basic_health','120.00') ON DUPLICATE KEY UPDATE setting_value='120.00'");
+            VALUES(?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)", ['plan_price_'.$key,intdiv($paise,100)]);
     }
     if ($id === 16) {
+        cards_query($db,"UPDATE card_plans SET price=IF(plan_key='gold',299,50) WHERE plan_key IN ('gold','basic_health')");
+        cards_query($db,"UPDATE website_settings SET setting_value='299.00' WHERE setting_key='plan_price_gold'");
         cards_query($db, "UPDATE website_settings SET setting_value='50.00' WHERE setting_key='plan_price_basic_health'");
         cards_query($db, "INSERT INTO commission_rules
             (recipient_type,transaction_type,commission_percent,is_active,effective_from) VALUES
@@ -291,6 +316,10 @@ foreach ([
     $tx = 'pay_fixture'.$id;
     $capture = ['id'=>$tx,'order_id'=>$order,'amount'=>$paise,'method'=>'upi','currency'=>'INR',
         'captured'=>true,'status'=>'captured','amount_refunded'=>0];
+    if ($colour !== null) {
+        $capture['style'] = $colour;
+        check($purchase['plan_key']==='gold', "$colour uses the same Gold plan");
+    }
     rejected(fn()=>cards_settle($db,['amount'=>$paise+1]+$capture,$order,$tx), 'one paisa mismatch rejected');
     check($get('SELECT status FROM payments WHERE gateway_order_id=?',[$order])==='pending', 'invalid capture stays pending');
     cards_mark_payment_failed($db,$order,'pay_failed'.$id);
@@ -305,11 +334,11 @@ foreach ([
     check(!$get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
         WHERE p.registration_id=?",[$id]), 'no credit for failed, cancelled or pending attempts');
     if ($id === 12) {
-        // Force failure on the second credit to exercise rollback of the first.
+        // Force failure on the Vendor credit to exercise rollback of payment + activation + ledger.
         $pid = $get('SELECT id FROM payments WHERE gateway_order_id=?',[$order]);
-        cards_query($db,"INSERT INTO commission_ledger(recipient_type,distributor_id,source_type,source_payment_id,
+        cards_query($db,"INSERT INTO commission_ledger(recipient_type,vendor_id,source_type,source_payment_id,
             commission_percent,commissionable_amount,commission_amount,pending_amount)
-            VALUES('distributor',1,'payment',?,10,150,15,15)",[$pid]);
+            VALUES('vendor',1,'payment',?,20,150,30,30)",[$pid]);
         $collision = $db->lastInsertId();
         try {
             cards_settle($db,$capture,$order,$tx);
@@ -318,8 +347,8 @@ foreach ([
             check(($e->errorInfo[1]??0)===1062 && !$db->inTransaction()
                 && $get("SELECT status FROM payments WHERE id=?",[$pid])==='pending'
                 && $get("SELECT status FROM member_cards WHERE id=?",[$id])==='pending'
-                && !$get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND vendor_id=1",[$pid]),
-                'duplicate key rolls back payment, activation and first credit');
+                && !$get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND id<>?",[$pid,$collision]),
+                'duplicate key rolls back payment, activation and credit');
         }
         cards_query($db,'DELETE FROM commission_ledger WHERE id=?',[$collision]);
     }
@@ -338,12 +367,12 @@ foreach ([
         check($result['status']===($n===0?'settled':'already_processed'), "$id verified delivery $n");
     }
     $credits = cards_query($db,"SELECT recipient_type,commission_amount FROM commission_ledger
-        WHERE source_payment_id=? AND (vendor_id=1 OR distributor_id=1)
+        WHERE source_payment_id=? AND vendor_id=1
         AND pending_amount=commission_amount AND commission_rule_id IS NOT NULL",
         [$result['payment_id']])->fetchAll(PDO::FETCH_KEY_PAIR);
-    check($credits['vendor']===$vendorCredit && $credits['distributor']===$distributorCredit &&
-        $get('SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=?',[$result['payment_id']])===2,
-        "$paise paise: vendor $vendorCredit distributor $distributorCredit once");
+    check($credits['vendor']===$vendorCredit && !isset($credits['distributor']) &&
+        $get('SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=?',[$result['payment_id']])===1,
+        "$paise paise: vendor $vendorCredit only (distributor excluded) once");
     check((bool)$get("SELECT status='active' AND DATE(activation_date)=DATE(payment_date)
         AND expiry_date=DATE(activation_date)+INTERVAL 1 YEAR-INTERVAL 1 DAY FROM member_cards WHERE id=?",[$id]),
         "$paise paise immediate activation and inclusive expiry");
@@ -355,6 +384,7 @@ foreach ([
         $renewTx = 'pay_term'.$id.($days>0?'early':'late');
         $remote = ['id'=>$renewTx,'order_id'=>$renewOrder]+$capture;
         cards_settle($db,$remote,$renewOrder,$renewTx);
+        check(cards_settle($db,$remote,$renewOrder,$renewTx)['status']==='already_processed', 'renewal replay ignored');
         check($renewal['paise']===$paise && $get("SELECT status='active'
             AND expiry_date=CURDATE()+INTERVAL ? DAY+INTERVAL 1 YEAR-INTERVAL 1 DAY
             FROM member_cards WHERE id=?",[max(0,$days+1),$id])
@@ -382,3 +412,142 @@ cards_record_refund($db,'pay_fixture11','rfnd_failed',1500,'failed');
 check($refundState('pay_fixture11')===['successful','0.00'],'failed refund has no financial effect');
 cards_record_refund($db,'pay_fixture11','rfnd_full',10000);
 check($refundState('pay_fixture11')===['refunded','100.00'],'single full refund');
+
+rejected(fn()=>cards_seed_test_commissions($db,$testName),'seed refuses overlapping Admin rates');
+check($get("SELECT COUNT(*) FROM commission_rules WHERE transaction_type='member_registration'")===5,
+    'seed conflict preserves Admin history');
+check($get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+    WHERE p.gateway_transaction_id='pay_fixture10' AND l.vendor_id=1 AND l.commission_percent=20
+    AND l.commission_amount=10")===1, 'Admin change and refund preserve original award');
+check($get("SELECT COUNT(*) FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+    WHERE p.gateway='Razorpay-renewal' OR p.verification_status<>'verified'
+    OR p.status IN ('pending','failed','cancelled')")===0,'no renewal or unsettled credits');
+$db->beginTransaction();
+try {
+    cards_query($db,"UPDATE commission_rules SET is_active=0 WHERE transaction_type='member_registration'");
+    foreach (['vendor'=>20.0,'distributor'=>10.0] as $role=>$percent) {
+        $fallback = resolve_active_commission_rule($db,$role,'member_registration');
+        check($fallback['rule_id']===null && $fallback['commission_percent']===$percent,"$role missing effective rule fallback");
+    }
+    try {
+        cards_query($db,"INSERT INTO commission_rules(recipient_type,transaction_type,commission_percent,effective_from)
+            VALUES('vendor','member_registration',101,'2020-01-01')");
+        throw new LogicException('Invalid rate accepted');
+    } catch (PDOException $e) {
+        check(in_array($e->errorInfo[1],[3819,4025],true),'schema rejects percentages above 100');
+    }
+    cards_query($db,"UPDATE vendors SET distributor_id=2,activation_status='blocked' WHERE id=1");
+    check($get("SELECT vendor_id FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+        WHERE p.gateway_transaction_id='pay_fixture10' AND l.recipient_type='vendor'")===1
+        && $get("SELECT distributor_id FROM commission_ledger l JOIN payments p ON p.id=l.source_payment_id
+        WHERE p.gateway_transaction_id='pay_5' AND l.recipient_type='distributor'")===1,
+        'vendor changes after settlement do not redirect history');
+} finally {
+    $db->rollBack();
+}
+
+// Special plans (resort_gold / beauty_gold) & cross-writer idempotency (FUNC-02 Option B):
+require_once dirname(__DIR__, 2) . '/vendors/commission_helper.php';
+cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(23,'test','active'),(24,'test','active')");
+cards_query($db, "INSERT INTO members(id,user_id,member_code,full_name,mobile,address,pincode,status)
+    VALUES(23,23,'M23','Test23','9900000023','Test','400001','approved'),
+          (24,24,'M24','Test24','9900000024','Test','400001','approved')");
+cards_query($db, "INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id,distributor_id)
+    VALUES(23,23,'vendor','gold',100,1,1),(24,24,'self','gold',100,NULL,1)");
+cards_query($db, "INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+    VALUES(23,23,23,'gold','G-RSRT-2026-0023','token23',NOW()),
+          (24,24,24,'gold','G-BTYG-2026-0024','token24',NOW())");
+[, $ordRsrt] = cards_order($db, 23, 23, false, 23, $create);
+$setRsrt = cards_settle($db, ['id'=>'pay_rsrt23','order_id'=>$ordRsrt,'amount'=>10000]+$data, $ordRsrt, 'pay_rsrt23');
+check($get("SELECT commission_amount FROM commission_ledger WHERE source_payment_id=? AND recipient_type='vendor'", [$setRsrt['payment_id']])==='10.00'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND recipient_type='distributor'", [$setRsrt['payment_id']])===0,
+    'resort_gold with vendor credits Vendor 10% only and excludes Distributor');
+$dupHelper = record_vendor_registration_commission($db, 23, 23);
+check($dupHelper['success']===true && $dupHelper['created']===false
+    && $get("SELECT COUNT(*) FROM commission_ledger cl LEFT JOIN payments p ON p.id=cl.source_payment_id
+        WHERE cl.recipient_type='vendor' AND (cl.source_registration_id=23 OR p.registration_id=23)")===1,
+    'cross-writer helper does not double-credit Vendor after payment settlement');
+[, $ordBtyg] = cards_order($db, 24, 24, false, 24, $create);
+$setBtyg = cards_settle($db, ['id'=>'pay_btyg24','order_id'=>$ordBtyg,'amount'=>10000]+$data, $ordBtyg, 'pay_btyg24');
+check($get("SELECT commission_amount FROM commission_ledger WHERE source_payment_id=? AND recipient_type='distributor'", [$setBtyg['payment_id']])==='20.00'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND recipient_type='vendor'", [$setBtyg['payment_id']])===0,
+    'beauty_gold direct Distributor referral without Vendor credits Distributor 20%');
+
+// Additional FIND-01 special-plan combinations: resort_gold (Distributor-only) & beauty_gold (with Vendor)
+cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(25,'test','active'),(26,'test','active')");
+cards_query($db, "INSERT INTO members(id,user_id,member_code,full_name,mobile,address,pincode,status)
+    VALUES(25,25,'M25','Test25','9900000025','Test','400001','approved'),
+          (26,26,'M26','Test26','9900000026','Test','400001','approved')");
+cards_query($db, "INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id,distributor_id)
+    VALUES(25,25,'self','gold',100,NULL,1),(26,26,'vendor','gold',100,1,1)");
+cards_query($db, "INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+    VALUES(25,25,25,'gold','G-RSRT-2026-0025','token25',NOW()),
+          (26,26,26,'gold','G-BTYG-2026-0026','token26',NOW())");
+[, $ordRsrtDist] = cards_order($db, 25, 25, false, 25, $create);
+$setRsrtDist = cards_settle($db, ['id'=>'pay_rsrt25','order_id'=>$ordRsrtDist,'amount'=>10000]+$data, $ordRsrtDist, 'pay_rsrt25');
+check($get("SELECT commission_amount FROM commission_ledger WHERE source_payment_id=? AND recipient_type='distributor'", [$setRsrtDist['payment_id']])==='20.00'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND recipient_type='vendor'", [$setRsrtDist['payment_id']])===0,
+    'resort_gold direct Distributor referral without Vendor credits Distributor 20%');
+[, $ordBtygVend] = cards_order($db, 26, 26, false, 26, $create);
+$setBtygVend = cards_settle($db, ['id'=>'pay_btyg26','order_id'=>$ordBtygVend,'amount'=>10000]+$data, $ordBtygVend, 'pay_btyg26');
+check($get("SELECT commission_amount FROM commission_ledger WHERE source_payment_id=? AND recipient_type='vendor'", [$setBtygVend['payment_id']])==='10.00'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND recipient_type='distributor'", [$setBtygVend['payment_id']])===0,
+    'beauty_gold with Vendor credits Vendor 10% only and excludes Distributor');
+
+// FIND-02: Cancelled commission handling & legitimate retry preservation
+cards_query($db, "INSERT INTO users(id,password_hash,status) VALUES(27,'test','active'),(28,'test','active')");
+cards_query($db, "INSERT INTO members(id,user_id,member_code,full_name,mobile,address,pincode,status)
+    VALUES(27,27,'M27','Test27','9900000027','Test','400001','approved'),
+          (28,28,'M28','Test28','9900000028','Test','400001','approved')");
+cards_query($db, "INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id,distributor_id)
+    VALUES(27,27,'vendor','health',50,1,1),(28,28,'vendor','health',50,1,1)");
+cards_query($db, "INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+    VALUES(27,27,27,'health','H-27','token27',NOW()),
+          (28,28,28,'health','H-28','token28',NOW())");
+cards_query($db, "INSERT INTO payments(registration_id,member_id,gateway,gateway_order_id,gateway_transaction_id,amount,payment_method,status,verification_status)
+    VALUES(27,27,'Razorpay','order_canc27','pay_canc27',50,'upi','failed','failed')");
+$payCanc27Id = (int) $db->lastInsertId();
+cards_query($db, "INSERT INTO commission_ledger(recipient_type,vendor_id,source_type,source_payment_id,commission_percent,commissionable_amount,commission_amount,status,payment_status,pending_amount)
+    VALUES('vendor',1,'payment',?,20,50,10,'cancelled','cancelled',10)", [$payCanc27Id]);
+[, $ordRetry27] = cards_order($db, 27, 27, false, 27, $create);
+$setRetry27 = cards_settle($db, ['id'=>'pay_retry27','order_id'=>$ordRetry27,'amount'=>5000]+$data, $ordRetry27, 'pay_retry27');
+check($get("SELECT status FROM commission_ledger WHERE source_payment_id=?", [$payCanc27Id])==='cancelled'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_payment_id=? AND recipient_type='vendor' AND status='pending'", [$setRetry27['payment_id']])===1,
+    'cancelled commission on old failed payment preserved and new replacement payment succeeds');
+
+cards_query($db, "UPDATE member_registrations SET status='successful' WHERE id=28");
+cards_query($db, "INSERT INTO payments(registration_id,member_id,gateway,gateway_order_id,gateway_transaction_id,amount,payment_method,status,verification_status,payment_date,verification_date)
+    VALUES(28,28,'Razorpay','order_ok28','pay_ok28',50,'upi','successful','verified',NOW(),NOW())");
+$payOk28Id = (int) $db->lastInsertId();
+cards_query($db, "INSERT INTO commission_ledger(recipient_type,vendor_id,source_type,source_registration_id,source_payment_id,commission_percent,commissionable_amount,commission_amount,status,payment_status,pending_amount)
+    VALUES('vendor',1,'member_registration',28,?,20,50,10,'cancelled','cancelled',10)", [$payOk28Id]);
+$cancHelperRes = record_vendor_registration_commission($db, 28, 28);
+check($cancHelperRes['success']===false && $cancHelperRes['created']===false,
+    'cancelled registration commission key does not falsely report active idempotent success');
+
+cards_query($db,"INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id)
+    VALUES(21,14,'vendor','health',50,1)");
+cards_query($db,"INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+    VALUES(21,21,14,'health','H-21','token21',NOW())");
+[, $order] = cards_order($db,21,14,false,21,$create);
+cards_query($db,"INSERT INTO commission_ledger(recipient_type,vendor_id,source_type,source_registration_id,
+    commission_percent,commissionable_amount,commission_amount,pending_amount)
+    VALUES('vendor',1,'member_registration',21,20,50,10,10)");
+$remote = ['id'=>'pay_conflict','order_id'=>$order,'amount'=>5000]+$data;
+rejected(fn()=>cards_settle($db,$remote,$order,'pay_conflict'),'existing registration award requires reconciliation');
+check($get("SELECT status FROM payments WHERE registration_id=21")==='pending'
+    && $get("SELECT COUNT(*) FROM commission_ledger WHERE source_registration_id=21")===1,
+    'external credit preserved and settlement rolled back');
+
+$db->beginTransaction();
+try {
+    cards_query($db,"INSERT INTO member_registrations(id,member_id,registration_type,card_type,amount,vendor_id)
+        VALUES(22,4,'health_awareness','gold',0,1)");
+    cards_query($db,"INSERT INTO member_cards(id,registration_id,member_id,card_type,card_number,verification_token,registration_date)
+        VALUES(22,22,4,'gold','G-22','token22',NOW())");
+    rejected(fn()=>cards_purchase($db,22,4,false,22),'free awareness with a vendor excluded');
+    cards_query($db,"UPDATE member_registrations SET registration_type='vendor' WHERE id=22");
+    rejected(fn()=>cards_purchase($db,22,4,false,22),'zero-fee referral cannot enter settlement');
+} finally {
+    $db->rollBack();
+}

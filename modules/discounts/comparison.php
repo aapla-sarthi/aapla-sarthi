@@ -249,7 +249,7 @@ if (is_array($reviewResult) && ($reviewResult['account'] ?? null) === (string) c
 
             </div>
 
-            <?php if (isset($record['review_revision'])) { discount_admin_action_forms($record); } ?>
+            <?php if (isset($record['review_revision'])) { discount_admin_action_forms($record, $reviewActions); } ?>
 
             <?php if (!$bothSubmitted): ?>
                 <div class="pending-note">

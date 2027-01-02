@@ -29,14 +29,18 @@ try {
     require_once __DIR__ . '/storage/admin_actions.php';
     require_once __DIR__ . '/workflow/eligibility_resolver.php';
     require_once __DIR__ . '/workflow/participant_resolver.php';
-    $writer = D\approved_discount_admin_write_evidence();
-    $storage = D\approved_discount_dependencies()->evidence;
-    if ($writer === null || $storage === null) {
+    $action = $_POST['action'] ?? null;
+    if (!is_string($action) || !in_array($action, ['verify','reject','correct'], true)) {
+        http_response_code(400);
+        exit('Check the requested review action.');
+    }
+    $writer = D\approved_discount_admin_write_evidence($action);
+    if ($writer === null) {
         http_response_code(503);
         exit('Saving discount reviews is currently unavailable.');
     }
     $pdo = get_db_connection();
-    $store = new D\PdoDiscountAdminActionStore($pdo, $storage, $writer);
+    $store = new D\PdoDiscountAdminActionStore($pdo, new D\PdoDiscountEvidence(), $writer);
     $result = D\discount_apply_admin_action(
         $_POST,
         static fn(): ?string => D\discount_admin_authorised($pdo, $pdo->inTransaction()) ? D\discount_id(current_user_id()) : null,

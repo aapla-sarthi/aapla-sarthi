@@ -32,13 +32,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    // Simple session throttle: max 5 requests per 5 minutes.
+    // Server-side DB + session throttle: max 5 reset requests per 15 minutes per IP / target.
+    $clientIp = function_exists('auth_client_ip') ? auth_client_ip() : substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
     $now = time();
     $attempts = array_values(array_filter(
         is_array($_SESSION['pw_reset_attempts'] ?? null) ? $_SESSION['pw_reset_attempts'] : [],
-        static fn (mixed $ts): bool => is_int($ts) && ($now - $ts) <= 300
+        static fn (mixed $ts): bool => is_int($ts) && ($now - $ts) <= 900
     ));
-    if (count($attempts) >= 5) {
+    $dbLimited = false;
+    try {
+        $pdo = get_db_connection();
+        $rlKey = 'pwreset:' . substr(hash('sha256', $email), 0, 24);
+        if ($clientIp !== '') {
+            $rlStmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM audit_logs
+                 WHERE module = 'auth_rate_limit'
+                   AND action = 'password_reset_attempt'
+                   AND created_at > (NOW() - INTERVAL 15 MINUTE)
+                   AND (record_id = ? OR ip_address = ?)"
+            );
+            $rlStmt->execute([$rlKey, $clientIp]);
+        } else {
+            $rlStmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM audit_logs
+                 WHERE module = 'auth_rate_limit'
+                   AND action = 'password_reset_attempt'
+                   AND created_at > (NOW() - INTERVAL 15 MINUTE)
+                   AND record_id = ?"
+            );
+            $rlStmt->execute([$rlKey]);
+        }
+        $dbLimited = ((int) $rlStmt->fetchColumn()) >= 5;
+        if (!$dbLimited) {
+            log_audit($pdo, 'password_reset_attempt', 'auth_rate_limit', $rlKey, 'Password reset attempt');
+        }
+    } catch (Throwable $e) {
+        error_log('[Aapla Sarthi Password Reset] Rate check warning: ' . $e->getMessage());
+    }
+    if (count($attempts) >= 5 || $dbLimited) {
         $_SESSION['pw_reset_error'] = 'Too many reset requests. Please wait a few minutes and try again.';
         header('Location: forgot_password.php', true, 303);
         exit;
@@ -62,11 +93,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $uid = (int) $user['id'];
             $rawToken = create_password_reset_token($pdo, $uid, 3600);
 
-            $baseUrl = app_config('url');
-            $relUrl = app_url('reset_password.php?token=' . urlencode($rawToken));
-            $resetUrl = (is_string($baseUrl) && $baseUrl !== '')
-                ? rtrim($baseUrl, '/') . '/reset_password.php?token=' . urlencode($rawToken)
-                : $relUrl;
+            $resetUrl = function_exists('app_canonical_url')
+                ? app_canonical_url('reset_password.php?token=' . urlencode($rawToken))
+                : app_url('reset_password.php?token=' . urlencode($rawToken));
 
             $mail = email_template($pdo, 'password_reset', [
                 'name'       => (string) $user['email'],

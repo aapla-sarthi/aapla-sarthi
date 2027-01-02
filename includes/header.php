@@ -17,6 +17,20 @@
 require_once __DIR__ . '/i18n.php';
 require_once __DIR__ . '/../config/auth.php';
 
+if (!function_exists('as_asset')) {
+    /**
+     * Link to a file in assets/ with ?v=<last change time>, so browsers load the new
+     * file after every update instead of an old cached copy (22 Dec: people kept seeing
+     * the old logo and old header styles after deploys).
+     */
+    function as_asset(string $basePath, string $file): string
+    {
+        $full = __DIR__ . '/../' . $file;
+        $ver = is_file($full) ? (string) filemtime($full) : '1';
+        return $basePath . $file . '?v=' . $ver;
+    }
+}
+
 $basePath = isset($basePath) ? (string) $basePath : as_base_path();
 if ($basePath !== '' && substr($basePath, -1) !== '/') {
     $basePath .= '/';
@@ -146,7 +160,7 @@ $asLinks = [
     'vendor_reg'  => $basePath . 'modules/vendors/register.php',
     'dist_reg'    => $basePath . 'modules/distributors/register.php',
     'partner'     => $basePath . 'modules/home/index.php#partner',
-    'help'        => $basePath . 'modules/home/index.php#help',
+    'help'        => $basePath . 'modules/home/help.php',
     'contact'     => $basePath . 'modules/home/index.php#contact',
     /*
      * Request New Tie-up: points to the public tie-up request form page.
@@ -229,11 +243,11 @@ $navItems = [
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="manifest" href="<?php echo as_e($basePath); ?>manifest.webmanifest">
     <link rel="apple-touch-icon" href="<?php echo as_e($basePath); ?>assets/images/icons/icon-192.png">
-    <link rel="icon" type="image/png" href="<?php echo as_e($basePath); ?>assets/images/favicon.png">
+    <link rel="icon" type="image/png" href="<?php echo as_e(as_asset($basePath, 'assets/images/favicon.png')); ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="<?php echo as_e($basePath); ?>assets/css/style.css">
+    <link rel="stylesheet" href="<?php echo as_e(as_asset($basePath, 'assets/css/style.css')); ?>">
 </head>
 <body class="lang-<?php echo as_e($lang); ?>">
 <a class="skip-link" href="#main"><?php echo as_e(t('skip')); ?></a>
@@ -242,7 +256,7 @@ $navItems = [
     <div class="container header-inner">
         <!-- Left: Logo + brand -->
         <a href="<?php echo as_e($asLinks['home']); ?>" class="brand" aria-label="<?php echo as_e(t('brand')); ?> – <?php echo as_e(t('nav_home')); ?>">
-            <img src="<?php echo as_e($basePath); ?>assets/images/aapla-sarthi-header-logo.webp"
+            <img src="<?php echo as_e(as_asset($basePath, 'assets/images/aapla-sarthi-header-logo.webp')); ?>"
                  alt="आपला सारथी (Aapla Sarthi) – We Believe in Humanity" class="brand-logo" width="760" height="236">
         </a>
 
@@ -336,23 +350,33 @@ $navItems = [
     </div>
 </header>
 <script>
-/* If the header does not fit on one line (many buttons when logged in, or a long
-   Marathi/Hindi menu), switch to the ☰ menu instead of running off the screen. */
+/* If the header does not fit on one line (small laptop, Windows scaling, many buttons when
+   logged in, or a long Marathi/Hindi menu), first put the menu on a second row; only if that
+   still does not fit, switch to the ☰ menu instead of running off the screen. */
 (function () {
     var h = document.getElementById('siteHeader');
     var inner = h && h.querySelector('.header-inner');
     if (!inner) { return; }
+    var over = function () { return inner.scrollWidth > inner.clientWidth + 1; };
     var fit = function () {
-        h.classList.remove('header-compact');
-        if (window.innerWidth > 1100 && inner.scrollWidth > inner.clientWidth + 1) {
+        h.classList.remove('header-compact', 'header-tworow');
+        if (window.innerWidth <= 900 || !over()) { return; }
+        h.classList.add('header-tworow');          // 1st fallback: menu on a second row (laptops)
+        if (over()) {                               // still too wide: use the ☰ menu
+            h.classList.remove('header-tworow');
             h.classList.add('header-compact');
         }
     };
-    fit();
+    var fitAll = function () {
+        fit();
+        // Links to a section (#partner, #help) should land below the header, whatever its height
+        document.documentElement.style.scrollPaddingTop = (h.offsetHeight + 12) + 'px';
+    };
+    fitAll();
     var t;
-    window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(fit, 120); });
-    window.addEventListener('load', fit);
-    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+    window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(fitAll, 120); });
+    window.addEventListener('load', fitAll);
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitAll); }
 })();
 </script>
 <main class="site-main" id="main">

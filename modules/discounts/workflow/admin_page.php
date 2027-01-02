@@ -19,6 +19,7 @@ try {
     require_role('admin', app_url('modules/admin/login.php'));
     require_once __DIR__ . '/admin_review.php';
     require_once __DIR__ . '/../storage/admin_actions.php';
+    require_once __DIR__ . '/activation.php';
     require_once __DIR__ . '/../history/history_service.php';
     $dashboard = $loadDashboard ?? false;
     $page = $dashboard ? 1 : filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range'=>1,'max_range'=>999999]]);
@@ -32,16 +33,28 @@ try {
         $date = $_GET['date'] ?? '';
         $status = $_GET['status'] ?? 'all';
         $group = $_GET['group'] ?? 'all';
+        $financialScope = $_GET['financial_scope'] ?? 'all';
         if (!is_string($query) || strlen($query) > 120 || preg_match('/\A[^\x00-\x1f\x7f]*\z/u', $query) !== 1
             || !is_string($date) || ($date !== '' && !D\discount_list_date($date))
             || !in_array($status, ['all','verified','held','pending','rejected','incomplete','disputed'], true)
-            || !in_array($group, ['all','member','asp','date'], true)) {
+            || !in_array($group, ['all','member','asp','date'], true)
+            || !in_array($financialScope, ['all', 'cleared'], true)) {
             throw new InvalidArgumentException();
         }
-        $reportFilters = ['q'=>trim($query), 'date'=>$date, 'status'=>$status, 'group'=>$group];
+        $reportFilters = ['q'=>trim($query), 'date'=>$date, 'status'=>$status, 'group'=>$group, 'financial_scope'=>$financialScope];
     }
-    $reviewWriter = !empty($loadReviewActions) ? D\approved_discount_admin_write_evidence() : null;
-    $reviewStorage = D\approved_discount_dependencies()->evidence;
+    $reviewWriter = null;
+    $reviewActions = [];
+    if (!empty($loadReviewActions)) {
+        foreach (['verify', 'reject', 'correct'] as $action) {
+            $writer = D\approved_discount_admin_write_evidence($action);
+            if ($writer !== null) {
+                $reviewActions[] = $action;
+                $reviewWriter ??= $writer;
+            }
+        }
+    }
+    $reviewStorage = $reviewWriter === null ? D\approved_discount_reporting_evidence() : new D\PdoDiscountEvidence();
     $reminderRules = null;
     if (!empty($loadReminders)) {
         require_once __DIR__ . '/notification_worker.php';

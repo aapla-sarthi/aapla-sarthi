@@ -46,10 +46,17 @@ if (!function_exists('vendor_mailer_load_settings')) {
      */
     function vendor_mailer_load_settings(PDO $pdo): array
     {
-        $envMail = mail_config();
-        $supportEmail = trim((string) env_value('MAIL_SUPPORT_ADDRESS', 'support.aaplasarthi@gmail.com'));
-        if ($supportEmail === '') {
-            $supportEmail = 'support.aaplasarthi@gmail.com';
+        $envMail = function_exists('mail_profile_config') ? mail_profile_config('general') : mail_config();
+        $generalFrom = trim((string) ($envMail['from']['address'] ?? ''));
+        if ($generalFrom === '' || filter_var($generalFrom, FILTER_VALIDATE_EMAIL) === false) {
+            $generalFrom = trim((string) ($envMail['general_email'] ?? 'aaplasarthi@gmail.com'));
+        }
+        if ($generalFrom === '' || filter_var($generalFrom, FILTER_VALIDATE_EMAIL) === false) {
+            $generalFrom = 'aaplasarthi@gmail.com';
+        }
+        $adminRecipient = trim((string) ($envMail['general_email'] ?? 'aaplasarthi@gmail.com'));
+        if ($adminRecipient === '' || filter_var($adminRecipient, FILTER_VALIDATE_EMAIL) === false) {
+            $adminRecipient = 'aaplasarthi@gmail.com';
         }
 
         $settings = [
@@ -58,19 +65,19 @@ if (!function_exists('vendor_mailer_load_settings')) {
             'username' => (string) ($envMail['username'] ?? ''),
             'password' => (string) ($envMail['password'] ?? ''),
             'encryption' => (string) ($envMail['encryption'] ?? 'tls'),
-            'from_address' => $supportEmail,
+            'from_address' => $generalFrom,
             'from_name' => (string) ($envMail['from']['name'] ?? 'Aapla Sarthi'),
-            'admin_email' => $supportEmail,
+            'admin_email' => $adminRecipient,
         ];
 
-        // Check website_settings for any admin-configured SMTP or support email overrides.
+        // Check website_settings for any admin-configured SMTP or admin notification email overrides.
         try {
             $stmt = $pdo->prepare(
                 'SELECT setting_key, setting_value
                  FROM website_settings
                  WHERE setting_key IN (
                    :k_host, :k_port, :k_user, :k_pass, :k_enc,
-                   :k_from_name, :k_support
+                   :k_from_name, :k_admin
                  )'
             );
             $stmt->execute([
@@ -80,7 +87,7 @@ if (!function_exists('vendor_mailer_load_settings')) {
                 ':k_pass' => 'smtp_password',
                 ':k_enc' => 'smtp_encryption',
                 ':k_from_name' => 'mail_from_name',
-                ':k_support' => 'support_email',
+                ':k_admin' => 'admin_email',
             ]);
 
             $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -106,10 +113,8 @@ if (!function_exists('vendor_mailer_load_settings')) {
                 if (!empty($rows['mail_from_name'])) {
                     $settings['from_name'] = trim((string) $rows['mail_from_name']);
                 }
-                if (!empty($rows['support_email'])) {
-                    $dbSupport = trim((string) $rows['support_email']);
-                    $settings['from_address'] = $dbSupport;
-                    $settings['admin_email'] = $dbSupport;
+                if (!empty($rows['admin_email']) && filter_var(trim((string) $rows['admin_email']), FILTER_VALIDATE_EMAIL)) {
+                    $settings['admin_email'] = trim((string) $rows['admin_email']);
                 }
             }
         } catch (Throwable $e) {
@@ -275,7 +280,7 @@ if (!function_exists('vendor_mailer_send')) {
 
                 $fromAddress = filter_var($cfg['from_address'], FILTER_VALIDATE_EMAIL)
                     ? $cfg['from_address']
-                    : 'support.aaplasarthi@gmail.com';
+                    : 'aaplasarthi@gmail.com';
                 $mail->setFrom($fromAddress, $cfg['from_name']);
                 $mail->addAddress($recipient, $safeToName);
                 $mail->isHTML(true);
@@ -293,7 +298,7 @@ if (!function_exists('vendor_mailer_send')) {
             $boundary = '=_AaplaSarthi_' . bin2hex(random_bytes(12));
             $fromAddress = filter_var($cfg['from_address'], FILTER_VALIDATE_EMAIL)
                 ? $cfg['from_address']
-                : 'support.aaplasarthi@gmail.com';
+                : 'aaplasarthi@gmail.com';
             $fromName = str_replace(["\r", "\n"], ' ', $cfg['from_name']);
 
             $headers = [
@@ -471,7 +476,7 @@ if (!function_exists('vendor_send_status_email')) {
             $vendorId = (string) ($extra['vendor_id'] ?? $extra['vendor_code'] ?? $vendor['vendor_code'] ?? '');
             $loginUrl = (string) ($extra['login_url'] ?? 'login.php');
             $reason = trim((string) ($extra['reason'] ?? $vendor['rejection_reason'] ?? ''));
-            $tempPassword = (string) ($extra['temp_password'] ?? '');
+            $activationUrl = trim((string) ($extra['activation_url'] ?? ''));
 
             switch ($normalizedStatus) {
                 case 'approved':
@@ -479,14 +484,15 @@ if (!function_exists('vendor_send_status_email')) {
                     $vendorIdHtml = $vendorId !== '' ? '<p><strong>Vendor ID:</strong> ' . e($vendorId) . '</p>' : '';
                     $vendorIdText = $vendorId !== '' ? "Vendor ID: {$vendorId}\n" : '';
 
-                    if ($tempPassword !== '') {
-                        $passHtml = '<p><strong>Temporary Password:</strong> <code>' . e($tempPassword) . '</code></p>'
-                            . '<p><strong>Important:</strong> Please log in using this temporary password and <strong>change your password after logging in</strong> for your account security.</p>';
-                        $passText = "Temporary Password: {$tempPassword}\n"
-                            . "Important: Please log in using this temporary password and change your password after logging in for your account security.\n\n";
+                    if ($activationUrl !== '') {
+                        $passHtml = '<p><strong>Activate Your Account (Set Password, valid 48 hours):</strong> '
+                            . '<a href="' . e($activationUrl) . '">' . e($activationUrl) . '</a></p>'
+                            . '<p>Use this single-use link to choose your password before signing in to the Vendor Portal.</p>';
+                        $passText = "Activate Your Account (Set Password, valid 48 hours): {$activationUrl}\n"
+                            . "Use this single-use link to choose your password before signing in to the Vendor Portal.\n\n";
                     } else {
-                        $passHtml = '<p>Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.</p>';
-                        $passText = "Please set up or use your account credentials through the vendor onboarding/password-setup instructions provided by the administrator.\n\n";
+                        $passHtml = '<p>You may sign in to the Vendor Portal using your existing account credentials.</p>';
+                        $passText = "You may sign in to the Vendor Portal using your existing account credentials.\n\n";
                     }
 
                     $htmlBody = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"></head><body>'
@@ -582,14 +588,9 @@ if (!function_exists('send_vendor_approval_email')) {
             return false;
         }
 
-        $relativeLogin = function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php';
-        if (preg_match('#^https?://#i', $relativeLogin)) {
-            $fullLoginUrl = $relativeLogin;
-        } else {
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $fullLoginUrl = $scheme . '://' . $host . '/' . ltrim($relativeLogin, '/');
-        }
+        $fullLoginUrl = function_exists('app_canonical_url')
+            ? app_canonical_url('modules/vendors/login.php')
+            : (function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php');
 
         try {
             $pdo = get_db_connection();
@@ -620,14 +621,9 @@ if (!function_exists('send_vendor_status_email')) {
             return false;
         }
 
-        $relativeLogin = function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php';
-        if (preg_match('#^https?://#i', $relativeLogin)) {
-            $fullLoginUrl = $relativeLogin;
-        } else {
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $fullLoginUrl = $scheme . '://' . $host . '/' . ltrim($relativeLogin, '/');
-        }
+        $fullLoginUrl = function_exists('app_canonical_url')
+            ? app_canonical_url('modules/vendors/login.php')
+            : (function_exists('app_url') ? app_url('modules/vendors/login.php') : '/modules/vendors/login.php');
 
         try {
             $pdo = get_db_connection();

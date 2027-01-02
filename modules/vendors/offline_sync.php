@@ -79,8 +79,15 @@ function os_escape_like(string $term): string
 
 function os_csv_safe(mixed $value): string
 {
+    if (function_exists('sanitize_csv_cell')) {
+        return sanitize_csv_cell($value);
+    }
     $str = (string) ($value ?? '');
-    if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str)) {
+    if ($str === '' || preg_match('/^-?\d+(?:\.\d+)?$/D', $str) === 1) {
+        return $str;
+    }
+    $str = preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $str) ?? $str;
+    if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $str) === 1) {
         return "'" . $str;
     }
     return $str;
@@ -169,14 +176,14 @@ function os_eligible_categories(string $cardType, float $amount, array $catalog)
  *
  * @return array{rel_url: ?string, abs_path: ?string, mime: ?string}
  */
-function os_resolve_member_photo(?string $rawPath): array
+function os_resolve_member_photo(?string $rawPath, int $memberId = 0): array
 {
     $clean = trim(str_replace('\\', '/', (string) ($rawPath ?? '')));
     if ($clean === '' || str_contains($clean, '..') || preg_match('#^(https?:)?//#i', $clean)) {
         return ['rel_url' => null, 'abs_path' => null, 'mime' => null];
     }
     $clean = ltrim($clean, '/');
-    $allowedPrefixes = ['storage/vendor_member_photos/', 'assets/uploads/'];
+    $allowedPrefixes = ['storage/vendor_member_photos/', 'storage/private_docs/members/', 'assets/uploads/members/', 'assets/uploads/'];
     $allowed = false;
     foreach ($allowedPrefixes as $prefix) {
         if (str_starts_with($clean, $prefix)) {
@@ -205,7 +212,7 @@ function os_resolve_member_photo(?string $rawPath): array
     }
 
     return [
-        'rel_url' => '../../' . $clean,
+        'rel_url' => $memberId > 0 ? ('customer_photo.php?member_id=' . $memberId) : null,
         'abs_path' => $abs,
         'mime' => $mime,
     ];
@@ -560,7 +567,7 @@ function os_process_offline_discount_entry(
         $partnerRow = null;
         if ($aspIdInput > 0) {
             $spStmt = $pdo->prepare(
-                'SELECT id, asp_code, business_name
+                'SELECT id, asp_code, business_name, discount_percent
                  FROM service_providers
                  WHERE id = :id AND approval_status = "approved" AND activation_status = "active"' . $tieupSql . '
                  LIMIT 1'
@@ -570,13 +577,24 @@ function os_process_offline_discount_entry(
         }
         if ($partnerRow === null && $partnerRef !== '') {
             $spStmt2 = $pdo->prepare(
-                'SELECT id, asp_code, business_name
+                'SELECT id, asp_code, business_name, discount_percent
                  FROM service_providers
                  WHERE UPPER(asp_code) = :code AND approval_status = "approved" AND activation_status = "active"' . $tieupSql . '
                  LIMIT 1'
             );
             $spStmt2->execute([':code' => strtoupper($partnerRef), ':txn_from' => $txnDateYmd, ':txn_to' => $txnDateYmd]);
             $partnerRow = $spStmt2->fetch() ?: null;
+        }
+
+        if ($partnerRow !== null && $partnerRow['discount_percent'] !== null && (float) $partnerRow['discount_percent'] > 0.0) {
+            $maxAspPct = (float) $partnerRow['discount_percent'];
+            if ($discountPercent > ($maxAspPct + 0.01)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Discount percentage (%.2f%%) exceeds the partner\'s authorised limit (%.2f%%).',
+                    $discountPercent,
+                    $maxAspPct
+                ));
+            }
         }
 
         // 2. Resolve Member strictly scoped to this vendor and active/approved status
@@ -612,10 +630,21 @@ function os_process_offline_discount_entry(
                  WHERE mc.member_id = :mid
                    AND (:is_member_code = 1 OR UPPER(mc.card_number) = :card_no)
                    AND r.status = "successful"
-                   AND mc.status NOT IN ("blocked", "cancelled")
+                   AND r.registration_type <> "health_awareness"
+                   AND (
+                       (mc.card_type IN ("health", "gold") AND mc.status = "active" AND mc.payment_date IS NOT NULL AND r.amount > 0)
+                       OR (mc.card_type = "diagnostic" AND mc.status IN ("pending", "inactive", "active") AND r.amount = 0)
+                   )
                    AND DATE(mc.activation_date) <= :txn_from
                    AND (COALESCE(mc.expiry_date, r.expiry_date) IS NULL
                         OR COALESCE(mc.expiry_date, r.expiry_date) >= :txn_to)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM payments pr
+                       WHERE pr.registration_id = r.id
+                         AND pr.gateway IN ("Razorpay", "Razorpay-renewal")
+                         AND pr.verification_status = "verified"
+                         AND pr.status = "refunded"
+                   )
                  LIMIT 1'
             );
             $cardStmt->execute([
@@ -1058,6 +1087,9 @@ if ($exportMode === 'sample_csv') {
 if ($exportMode === 'register_csv') {
     $snapshotTime = date('d M Y, h:i:s A T');
     $exportRows = os_fetch_member_register($pdo, $vendorId, $regSearch, $regCardFilter, OFFLINE_REGISTER_MAX_EXPORT_ROWS);
+    if (function_exists('log_audit')) {
+        log_audit($pdo, 'export_vendor_offline_register_csv', 'members', $vendorId, 'Exported offline member register CSV (' . count($exportRows) . ' rows)');
+    }
 
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="offline-member-register-' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $vendor['vendor_code']) . '-' . date('Y-m-d') . '.csv"');
@@ -1066,7 +1098,7 @@ if ($exportMode === 'register_csv') {
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, [
             'POINT-IN-TIME NOTICE',
-            'Snapshot Generated: ' . $snapshotTime . ' | Vendor: ' . $vendor['business_name'] . ' (' . $vendor['vendor_code'] . ') | Offline records reflect point-in-time status only and must be re-verified once online.',
+            os_csv_safe('Snapshot Generated: ' . $snapshotTime . ' | Vendor: ' . $vendor['business_name'] . ' (' . $vendor['vendor_code'] . ') | Offline records reflect point-in-time status only and must be re-verified once online.'),
         ], ',', '"', '');
         fputcsv($out, [
             'Member ID',
@@ -1110,6 +1142,9 @@ if ($exportMode === 'register_csv') {
 if ($exportMode === 'register_html') {
     $snapshotTime = date('d M Y, h:i:s A T');
     $exportRows = os_fetch_member_register($pdo, $vendorId, $regSearch, $regCardFilter, OFFLINE_REGISTER_MAX_EXPORT_ROWS);
+    if (function_exists('log_audit')) {
+        log_audit($pdo, 'export_vendor_offline_register_csv', 'members', $vendorId, 'Exported offline member register CSV (' . count($exportRows) . ' rows)');
+    }
 
     header('Content-Type: text/html; charset=UTF-8');
     header('Content-Disposition: attachment; filename="offline-member-register-' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $vendor['vendor_code']) . '-' . date('Y-m-d') . '.html"');
@@ -1944,7 +1979,7 @@ if ($hasCentralHeader) {
                 $cardType = (string) ($row['effective_card_type'] ?? 'none');
                 $eligible = os_eligible_categories($cardType, (float) ($row['registration_amount'] ?? 0), $catalog);
                 $validity = os_validity_summary($row);
-                $photo = os_resolve_member_photo($row['photograph_path'] ?? null);
+                $photo = os_resolve_member_photo($row['photograph_path'] ?? null, (int) ($row['id'] ?? 0));
                 $initials = strtoupper(mb_substr(trim((string) $row['full_name']), 0, 2));
             ?>
               <tr>

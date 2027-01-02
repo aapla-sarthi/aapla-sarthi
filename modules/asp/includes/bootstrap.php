@@ -102,16 +102,11 @@ if (is_file($notifLib)) {
 
 $isAdminArea = defined('ASP_ADMIN_AREA') && ASP_ADMIN_AREA === true;
 if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
-    $isHttps = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-    session_name($isAdminArea ? 'AS_ADMIN' : 'AS_ASP');
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'secure'   => $isHttps,
-        'httponly' => true,
-        'samesite' => $isAdminArea ? 'Strict' : 'Lax',
-    ]);
-    session_start();
+    if (function_exists('start_secure_session')) {
+        start_secure_session();
+    } else {
+        session_start();
+    }
 }
 
 if (PHP_SAPI !== 'cli') {
@@ -125,9 +120,9 @@ if (PHP_SAPI !== 'cli') {
 
 // ---------------------------------------------------------------- Helpers
 if (!function_exists('e')) {
-    function e(?string $value): string
+    function e(string|int|float|null $value): string
     {
-        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 }
 
@@ -195,6 +190,9 @@ function csrf_check(): void
     $sent = $_POST['csrf_token'] ?? '';
     $expected = $_SESSION['asp_csrf'] ?? '';
     if (!is_string($sent) || $expected === '' || !hash_equals($expected, $sent)) {
+        if (function_exists('security_log_event')) {
+            security_log_event('csrf_validation_failed', 'asp', 'HIGH', 'ASP fallback CSRF rejection', null, [], true);
+        }
         http_response_code(400);
         exit('Invalid or expired form submission. Please go back, reload the page, and try again.');
     }
@@ -203,33 +201,24 @@ function csrf_check(): void
 // ---------------------------------------------------------------- Admin Auth
 function current_asp_admin(): ?array
 {
-    if (isset($_SESSION['auth_user']) && is_array($_SESSION['auth_user']) && ($_SESSION['auth_user']['role'] ?? '') === 'admin') {
-        return [
-            'id' => $_SESSION['auth_user']['id'] ?? null,
-            'role' => 'admin',
-            'name' => $_SESSION['auth_user']['display_name'] ?? '',
-            'email' => $_SESSION['auth_user']['email'] ?? '',
-        ];
+    if (!function_exists('is_logged_in') || !function_exists('current_user')) {
+        return null;
     }
-    if (isset($_SESSION['user']) && is_array($_SESSION['user']) && ($_SESSION['user']['role'] ?? '') === 'admin') {
-        return $_SESSION['user'];
+    $user = current_user();
+    if (!is_array($user) || strtolower((string) ($user['role'] ?? '')) !== 'admin') {
+        return null;
     }
-    if (isset($_SESSION['admin']) && is_array($_SESSION['admin'])) {
-        return $_SESSION['admin'];
-    }
-    return null;
+    return [
+        'id' => $user['id'] ?? null,
+        'role' => 'admin',
+        'name' => $user['display_name'] ?? '',
+        'email' => $user['email'] ?? '',
+    ];
 }
 
 function require_asp_admin(): array
 {
-    if (function_exists('require_role')) {
-        require_role(['admin'], 'login.php');
-        $u = current_asp_admin();
-        if ($u) {
-            return $u;
-        }
-    }
-
+    require_role(['admin'], 'login.php');
     $admin = current_asp_admin();
     if (!$admin) {
         redirect('login.php');
@@ -237,9 +226,7 @@ function require_asp_admin(): array
 
     $lastSeen = (int) ($_SESSION['admin_last_seen'] ?? 0);
     if ($lastSeen > 0 && (time() - $lastSeen) > ASP_SESSION_IDLE_SECONDS) {
-        session_unset();
-        session_regenerate_id(true);
-        flash('info', 'Your admin session expired due to inactivity. Please log in again.');
+        logout_user();
         redirect('login.php');
     }
     $_SESSION['admin_last_seen'] = time();

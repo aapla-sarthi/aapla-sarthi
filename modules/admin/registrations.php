@@ -161,11 +161,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $vals[] = $id;
         $pdo->prepare("UPDATE {$ptype} SET " . implode(', ', $cols) . ' WHERE id = ?')->execute($vals);
 
-        $newState = reg_state(array_merge($rec, $sets), $model);
+        $auditBefore = ['Status' => $state];
+        $auditAfter  = ['Status' => reg_state(array_merge($rec, $sets), $model)];
+        $revokedCount = 0;
+        $linkedUserId = (int) ($rec['user_id'] ?? 0);
+
+        if ($ptype === 'members' && $linkedUserId > 0) {
+            $uStmt = $pdo->prepare('SELECT status FROM users WHERE id = ? FOR UPDATE');
+            $uStmt->execute([$linkedUserId]);
+            $prevUserStatus = $uStmt->fetchColumn();
+            if ($prevUserStatus !== false) {
+                $prevUserStatusStr = (string) $prevUserStatus;
+                $auditBefore['UserStatus'] = $prevUserStatusStr;
+
+                if ($action === 'suspend') {
+                    $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM login_instances WHERE user_id = ? AND revoked_at IS NULL');
+                    $cntStmt->execute([$linkedUserId]);
+                    $revokedCount = (int) $cntStmt->fetchColumn();
+
+                    $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = ?")->execute([$linkedUserId]);
+                    $revoked = function_exists('revoke_all_user_login_instances')
+                        ? revoke_all_user_login_instances($linkedUserId, null, $pdo)
+                        : false;
+                    if (!$revoked) {
+                        throw new RuntimeException('Unable to revoke active login sessions for this member.');
+                    }
+                    $auditAfter['UserStatus'] = 'blocked';
+                    $auditAfter['RevokedSessions'] = $revokedCount;
+                } elseif ($action === 'activate') {
+                    if ($prevUserStatusStr === 'rejected') {
+                        throw new RuntimeException('Cannot reactivate a rejected user account.');
+                    }
+                    if (in_array($prevUserStatusStr, ['blocked', 'inactive'], true)) {
+                        $pdo->prepare("UPDATE users SET status = 'active' WHERE id = ? AND status IN ('blocked', 'inactive')")
+                            ->execute([$linkedUserId]);
+                        $auditAfter['UserStatus'] = 'active';
+                    } else {
+                        $auditAfter['UserStatus'] = $prevUserStatusStr;
+                    }
+                }
+            }
+        }
+
+        $newState = $auditAfter['Status'];
         $code = $rec[$types[$ptype]['code']];
-        admin_audit($pdo, "{$action}_" . rtrim($ptype, 's'), $ptype, $id,
-            trim($rec[$types[$ptype]['name']] . " ({$code})" . ($note !== '' ? ". Reason: {$note}" : '')),
-            ['Status' => $state], ['Status' => $newState]);
+        $auditDesc = trim(
+            $rec[$types[$ptype]['name']] . " ({$code})"
+            . ($linkedUserId > 0 ? " | User #{$linkedUserId}" : '')
+            . ($action === 'suspend' ? " | Revoked {$revokedCount} active session(s)" : '')
+            . ($note !== '' ? ". Reason: {$note}" : '')
+        );
+        admin_audit($pdo, "{$action}_" . rtrim($ptype, 's'), $ptype, $id, $auditDesc, $auditBefore, $auditAfter);
+        if (function_exists('log_system_event')) {
+            log_system_event($pdo, "{$action}_" . rtrim($ptype, 's'), 'admin', $auditDesc, (int) $me['id']);
+        }
         $pdo->commit();
 
         flash('success', $rec[$types[$ptype]['name']] . " ({$code}): {$newState}.");
@@ -316,7 +365,7 @@ require __DIR__ . '/includes/layout_top.php';
               <input type="hidden" name="type" value="<?= e($type) ?>">
               <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
               <input type="hidden" name="action" value="<?= e($act) ?>">
-              <?php if ($act === 'reject' && $T['model'] !== 'member'): ?>
+              <?php if (($act === 'reject' && $T['model'] !== 'member') || $act === 'suspend'): ?>
                 <input type="text" name="note" placeholder="Reason (optional)" maxlength="500" aria-label="Reason" style="width:150px;padding:.25rem .5rem;font-size:.82rem">
               <?php endif; ?>
               <button class="btn btn-sm <?= $btn ?>" type="submit"><?= e(ucfirst($act)) ?></button>

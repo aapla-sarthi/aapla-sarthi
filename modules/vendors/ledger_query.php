@@ -298,6 +298,22 @@ function get_vendor_members_paginated(
  *
  * @return array{rows: array<int, array<string, mixed>>, total: int, page: int, per_page: int, total_pages: int}
  */
+function vendor_format_payment_method(?string $method, ?string $gateway): string
+{
+    $m = strtolower(trim((string) ($method ?? '')));
+    $g = strtolower(trim((string) ($gateway ?? '')));
+    if ($m === 'cash' || $g === 'vendor_cash' || $g === 'cash') {
+        return 'Cash';
+    }
+    if ($m !== '') {
+        return ucfirst($m);
+    }
+    if ($g !== '') {
+        return str_starts_with($g, 'razorpay') ? 'Razorpay' : ucfirst($g);
+    }
+    return '—';
+}
+
 function get_vendor_ledger_paginated(
     PDO $pdo,
     int $page = 1,
@@ -305,7 +321,8 @@ function get_vendor_ledger_paginated(
     string $period = 'all',
     ?string $customStart = null,
     ?string $customEnd = null,
-    ?string $paymentStatus = null
+    ?string $paymentStatus = null,
+    string $paymentMethod = ''
 ): array {
     $vendorId = get_authenticated_vendor_id($pdo);
     $page = max(1, $page);
@@ -329,8 +346,14 @@ function get_vendor_ledger_paginated(
         $where .= " AND cl.payment_status = :payment_status";
         $params[':payment_status'] = $paymentStatus;
     }
+    $pmFilter = strtolower(trim($paymentMethod));
+    if ($pmFilter === 'cash') {
+        $where .= " AND (p.payment_method = 'cash' OR p.gateway = 'vendor_cash')";
+    } elseif ($pmFilter === 'online') {
+        $where .= " AND p.id IS NOT NULL AND COALESCE(p.payment_method, '') <> 'cash' AND COALESCE(p.gateway, '') <> 'vendor_cash'";
+    }
 
-    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM commission_ledger cl {$where}");
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM commission_ledger cl LEFT JOIN payments p ON p.id = cl.source_payment_id {$where}");
     $countStmt->execute($params);
     $total = (int) $countStmt->fetchColumn();
 
@@ -345,6 +368,8 @@ function get_vendor_ledger_paginated(
             cl.id AS ledger_id,
             cl.calculation_date AS ledger_date,
             COALESCE(p.gateway_transaction_id, p.gateway_order_id, CONCAT('REG-', mr.id)) AS transaction_id,
+            p.payment_method,
+            p.gateway AS payment_gateway,
             m.full_name AS member_name,
             m.member_code AS member_id,
             mr.card_type,
@@ -449,7 +474,8 @@ function get_vendor_ledger_for_export(
     PDO $pdo,
     string $period = 'all',
     ?string $customStart = null,
-    ?string $customEnd = null
+    ?string $customEnd = null,
+    string $paymentMethod = ''
 ): array {
     $vendorId = get_authenticated_vendor_id($pdo);
     $range = resolve_date_filter_range($period, $customStart, $customEnd);
@@ -465,11 +491,19 @@ function get_vendor_ledger_for_export(
         $where .= " AND cl.calculation_date <= :end_date";
         $params[':end_date'] = $range['end'];
     }
+    $pmFilter = strtolower(trim($paymentMethod));
+    if ($pmFilter === 'cash') {
+        $where .= " AND (p.payment_method = 'cash' OR p.gateway = 'vendor_cash')";
+    } elseif ($pmFilter === 'online') {
+        $where .= " AND p.id IS NOT NULL AND COALESCE(p.payment_method, '') <> 'cash' AND COALESCE(p.gateway, '') <> 'vendor_cash'";
+    }
 
     $sql = "
         SELECT
             cl.calculation_date AS ledger_date,
             COALESCE(p.gateway_transaction_id, p.gateway_order_id, CONCAT('REG-', mr.id)) AS transaction_id,
+            p.payment_method,
+            p.gateway AS payment_gateway,
             m.full_name AS member_name,
             m.member_code AS member_id,
             mr.card_type,

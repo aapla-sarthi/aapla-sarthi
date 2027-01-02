@@ -23,15 +23,25 @@ require_once __DIR__ . '/ledger_query.php';
  */
 function vendor_export_safe_cell(mixed $value): string
 {
+    if (function_exists('sanitize_csv_cell')) {
+        return sanitize_csv_cell($value);
+    }
     if ($value === null) {
         return '';
     }
-    $text = (string) $value;
-    if ($text === '') {
-        return '';
+    if (is_int($value) || is_float($value)) {
+        return (string) $value;
     }
-    $text = preg_replace('/([^\r\n][\r\n]+)([\s\t]*[=+\-@])/', "$1'$2", $text) ?? $text;
-    if (preg_match('/^(?:[\t\r\n]|[\s\x00-\x20]*[=+\-@])/', $text) === 1) {
+    $text = (string) $value;
+    if ($text === '' || preg_match('/^-?\d+(?:\.\d+)?$/D', $text) === 1) {
+        return $text;
+    }
+    if (preg_match('/^\'(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
+        $rest = substr($text, 1);
+        return "'" . (preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $rest) ?? $rest);
+    }
+    $text = preg_replace('/([^\r\n][\r\n]+)([\x00-\x20\s\p{Cf}]*[=+\-@])/u', "$1'$2", $text) ?? $text;
+    if (preg_match('/^(?:[\t\r\n\x00-\x1f]|[\s\p{Cf}\x00-\x20]*[=+\-@])/u', $text) === 1) {
         return "'" . $text;
     }
     return $text;
@@ -94,6 +104,7 @@ if ($type === 'registrations') {
         'Registration Amount (INR)',
         'Registration Status',
         'Payment Status',
+        'Payment Method',
         'Refunded Amount (INR)',
         'Transaction ID',
     ], ',', '"', '');
@@ -122,6 +133,8 @@ if ($type === 'registrations') {
             mr.amount AS registration_amount,
             mr.status AS registration_status,
             p.status AS payment_status,
+            p.payment_method,
+            p.gateway AS payment_gateway,
             COALESCE(p.refunded_amount, 0.00) AS refunded_amount,
             COALESCE(p.gateway_transaction_id, p.gateway_order_id, CONCAT('REG-', mr.id)) AS transaction_id
         FROM member_registrations mr
@@ -144,6 +157,7 @@ if ($type === 'registrations') {
             number_format((float) ($row['registration_amount'] ?? 0), 2, '.', ''),
             ucwords(str_replace('_', ' ', (string) ($row['registration_status'] ?? 'pending'))),
             ucwords(str_replace('_', ' ', (string) ($row['payment_status'] ?? 'pending'))),
+            vendor_format_payment_method($row['payment_method'] ?? null, $row['payment_gateway'] ?? null),
             number_format((float) ($row['refunded_amount'] ?? 0), 2, '.', ''),
             $row['transaction_id'] ?? '',
         ]), ',', '"', '');
@@ -153,6 +167,7 @@ if ($type === 'registrations') {
     fputcsv($output, [
         'Date',
         'Transaction ID',
+        'Payment Method',
         'Member Name',
         'Member ID',
         'Card Type',
@@ -181,6 +196,7 @@ if ($type === 'registrations') {
         fputcsv($output, array_map('vendor_export_safe_cell', [
             $row['ledger_date'] ?? '',
             $row['transaction_id'] ?? '',
+            vendor_format_payment_method($row['payment_method'] ?? null, $row['payment_gateway'] ?? null),
             $row['member_name'] ?? 'N/A',
             $row['member_id'] ?? 'N/A',
             $row['card_type'] ?? 'N/A',

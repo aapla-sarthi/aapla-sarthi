@@ -140,7 +140,7 @@ h1, h2, h3 { line-height: 1.25; margin: 0 0 .5em; }
 @media (max-width: 1600px) {
     .nav-link { padding: 8px 7px; }
 }
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
     :root { --header-h: 68px; }
     .nav-toggle { display: inline-flex; }
     .nav-collapse {
@@ -531,7 +531,7 @@ a.hero-slide-label strong { color: var(--yellow); }
 }
 
 /* Login dropdown inside the mobile menu: open below the button, full width */
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
     .auth-actions { align-items: flex-start; }
     .login-dropdown { flex: 1; }
     .login-dropdown summary { display: flex; justify-content: center; width: 100%; min-height: 46px; }
@@ -545,7 +545,7 @@ a.hero-slide-label strong { color: var(--yellow); }
     padding: 8px 16px 6px; font-size: 12px; font-weight: 700; color: var(--muted);
     text-transform: uppercase; letter-spacing: .04em; cursor: default;
 }
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
     .support-dropdown summary { display: flex; justify-content: center; width: 100%; min-height: 46px; }
     .support-dropdown-menu { position: static; margin-top: 8px; box-shadow: none; min-width: 0; max-height: none; }
     a.header-support-btn { min-height: 46px; }
@@ -587,7 +587,7 @@ a.hero-slide-label strong { color: var(--yellow); }
     min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
     background: var(--yellow); color: var(--blue-deep); font-size: 12px; font-weight: 800;
 }
-@media (min-width: 1101px) {
+@media (min-width: 901px) {
     .site-header:not(.header-compact) .header-notif-btn { padding: 8px 11px; }
     .site-header:not(.header-compact) .header-notif-btn .notif-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
@@ -629,7 +629,7 @@ a.hero-slide-label strong { color: var(--yellow); }
     .header-support-btn, .auth-actions .btn { padding-left: 12px; padding-right: 12px; }
 }
 .site-footer a.footer-support-btn, .site-footer a.footer-support-btn:hover { color: var(--blue-deep); text-decoration: none; display: inline-flex; }
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
     .auth-actions .header-logout-form { flex: 1; }
     .auth-actions .header-logout-form .btn { width: 100%; }
 }
@@ -638,7 +638,7 @@ a.hero-slide-label strong { color: var(--yellow); }
 
 /* Laptop screens (18 Dec): keep the full desktop header on 1366 px laptops and on
    1920 px screens with 125–150% Windows scaling, instead of the mobile ☰ menu.
-   The header shrinks a little at each step; the real mobile layout starts at 1100 px. */
+   The header shrinks a little at each step; the real mobile layout starts at 900 px (two-row header from 901 px, see below). */
 .dash-short { display: none; }
 @media (max-width: 1440px) {
     .header-inner { gap: 10px; }
@@ -655,10 +655,10 @@ a.hero-slide-label strong { color: var(--yellow); }
     .lang-btn { padding: 5px 6px; font-size: 12px; }
     .header-support-btn, .auth-actions .btn { padding: 7px 9px; font-size: 13px; }
 }
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
     .brand-logo { width: 200px; }
 }
-@media (min-width: 1101px) and (max-width: 1600px) {
+@media (min-width: 901px) and (max-width: 1600px) {
     .site-header:not(.header-compact) .dash-full { display: none; }
     .site-header:not(.header-compact) .dash-short { display: inline; }
 }
@@ -687,3 +687,119 @@ a.hero-slide-label strong { color: var(--yellow); }
 .footer-address { line-height: 1.6; }
 .footer-address strong { color: #fff; }
 .footer-office-phone { margin-top: -4px; }
+
+/* Terms line under amounts (sir, 18 Dec) */
+.plan-disclaimer { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); font-style: italic; }
+
+/* 22 Dec: logo now has 2 text lines (registration line removed, as sir asked) and the
+   menu says "Our Service Provider", so the logo takes a little less width on laptops. */
+@media (max-width: 1600px) { .brand-logo { width: 192px; } }
+@media (max-width: 1440px) { .brand-logo { width: 164px; } }
+@media (max-width: 1300px) { .brand-logo { width: 146px; } }
+@media (max-width: 900px) { .brand-logo { width: 200px; } }
+
+/* Footer credit lines (22 Dec) */
+.footer-credit { font-weight: 600; }
+.footer-humanity { color: var(--yellow); letter-spacing: .02em; }
+
+/* Narrow laptops (1101–1279px, e.g. 1536px screen at 125% Windows scaling) – 22 Dec.
+   English menu got longer (Our Service Provider, Help & Tutorials) and fell back to ☰.
+   Let long labels wrap onto two short lines instead of collapsing the whole menu. */
+@media (min-width: 901px) and (max-width: 1279px) {
+    .site-header:not(.header-compact):not(.header-tworow) .brand-logo { width: 132px; }
+    .site-header:not(.header-compact):not(.header-tworow) .nav-link {
+        white-space: normal; text-align: center; line-height: 1.15;
+        padding: 6px 4px; font-size: 12.5px; max-width: 118px;
+    }
+    .site-header:not(.header-compact) .lang-btn { padding: 4px 5px; font-size: 11.5px; }
+    .site-header:not(.header-compact) .header-support-btn,
+    .site-header:not(.header-compact) .auth-actions .btn { padding: 6px 8px; font-size: 12.5px; }
+}
+
+/* ───────── Help & Tutorials page + dashboard block (Team A, 22 Dec) ───────── */
+.help-search { margin-top: 22px; max-width: 560px; }
+.help-search .form-control { width: 100%; min-height: 50px; border-radius: 999px; padding: 12px 20px; font-size: 16px; border: 0; box-shadow: var(--shadow-lg); }
+.help-tabs { display: flex; flex-wrap: wrap; gap: 8px; overflow-x: auto; padding: 4px 2px 12px; margin-bottom: 22px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.help-tab {
+    display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap;
+    padding: 9px 15px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+    color: var(--ink); font-weight: 600; font-size: 14.5px; text-decoration: none;
+}
+.help-tab:hover { border-color: var(--blue); color: var(--blue); }
+.help-tab.is-active { background: var(--blue); border-color: var(--blue); color: #fff; }
+.help-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-size: 12px; font-weight: 700; text-align: center; }
+.help-tab.is-active .help-count { background: var(--yellow); color: var(--blue-deep); }
+
+.tut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; align-items: start; }
+.tut-grid-sm { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.tut-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.tut-video { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; background: #0b1f52; cursor: pointer; }
+.tut-video img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .9; }
+.tut-video:hover img { opacity: 1; }
+.tut-play {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 64px; height: 46px; border-radius: 12px; background: #e62117; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+}
+.tut-video iframe, .tut-frame { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; }
+.tut-body { padding: 18px 20px 20px; }
+.tut-chip { display: inline-block; margin-bottom: 8px; padding: 3px 10px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-size: 12.5px; font-weight: 700; }
+.tut-title { margin: 0 0 6px; color: var(--blue); font-size: 18px; line-height: 1.3; }
+.tut-desc { margin: 0 0 10px; color: var(--muted); font-size: 14.5px; }
+.tut-steps { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.tut-steps summary { cursor: pointer; font-weight: 700; color: var(--ink); padding: 4px 0; list-style-position: inside; }
+.tut-steps ol { margin: 10px 0 0; padding-left: 22px; }
+.tut-steps li { margin-bottom: 8px; line-height: 1.5; font-size: 15px; }
+.tut-steps li::marker { color: var(--blue); font-weight: 700; }
+.tut-tip { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: #fff8e1; font-size: 14px; }
+.tut-open { margin-top: 12px; }
+.tut-yt-link { display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600; }
+.tut-watch-btn { margin-top: 10px; cursor: pointer; }
+body.tut-modal-open { overflow: hidden; }
+.tut-modal { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tut-modal[hidden] { display: none; }
+.tut-modal-backdrop { position: absolute; inset: 0; background: rgba(11, 25, 44, .78); }
+.tut-modal-dialog { position: relative; z-index: 1; width: min(960px, 100%); background: #0b192c; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, .45); border: 1px solid rgba(255, 223, 0, .35); }
+.tut-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #102a66; color: #fff; }
+.tut-modal-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; }
+.tut-modal-close { width: 34px; height: 34px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .14); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; flex: 0 0 auto; }
+.tut-modal-close:hover { background: rgba(255, 223, 0, .9); color: #0b192c; }
+.tut-modal-body { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.tut-modal-frame { width: 100%; height: 100%; border: 0; display: block; }
+.tut-empty { padding: 28px; text-align: center; color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
+.help-more { margin-top: 36px; padding: 26px; text-align: center; background: var(--blue-soft); border-radius: var(--radius); }
+.help-more p { margin: 0 0 12px; font-weight: 600; }
+.help-home-cta { margin-top: 24px; text-align: center; }
+.tutorial-card-link { display: block; color: inherit; text-decoration: none; transition: transform .15s, box-shadow .15s; }
+.tutorial-card-link:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+
+.tut-block { margin: 28px 0; padding: 20px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.tut-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.tut-block-head h2 { margin: 0; font-size: 20px; color: var(--blue); }
+.tut-block-head a { font-weight: 700; }
+
+@media (max-width: 600px) {
+    .tut-grid, .tut-grid-sm { grid-template-columns: 1fr; }
+    .tut-body { padding: 16px; }
+    .help-tabs { flex-wrap: nowrap; margin-right: -20px; padding-right: 20px; }
+    .help-tab { font-size: 14px; padding: 8px 13px; }
+}
+
+/* Two-row laptop header (22 Dec): when the menu still does not fit on one line
+   (small laptops, 125–150% Windows scaling, long Marathi/Hindi menu, admin buttons),
+   row 1 = logo + language/support/login, row 2 = the full menu. The ☰ phone menu is
+   only used below 900 px, or if even two rows do not fit. Set by the header script. */
+.site-header.header-tworow .header-inner { flex-wrap: wrap; row-gap: 2px; padding-top: 8px; padding-bottom: 4px; height: auto; min-height: var(--header-h); }
+.site-header.header-tworow .nav-collapse { display: contents; }
+.site-header.header-tworow .brand { order: 1; }
+.site-header.header-tworow .header-right { order: 2; margin-left: auto; }
+.site-header.header-tworow .main-nav {
+    order: 3; flex: 0 0 100%; justify-content: center; flex-wrap: nowrap;
+    border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px;
+}
+.site-header.header-tworow .nav-link { white-space: nowrap; padding: 8px 9px; font-size: 14px; }
+.site-header.header-tworow .nav-toggle { display: none; }
+.site-header.header-tworow .brand-logo { width: 170px; }
+@media (max-width: 1100px) {
+    .site-header.header-tworow .nav-link { white-space: normal; text-align: center; line-height: 1.15; max-width: 128px; padding: 6px 6px; font-size: 13.5px; }
+}

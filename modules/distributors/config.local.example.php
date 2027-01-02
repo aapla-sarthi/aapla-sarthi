@@ -37,8 +37,8 @@ return [
         'admin_email' => 'aaplasarthi@gmail.com',
         'from_email'  => 'no-reply@aaplasarthi.in',
         'from_name'   => 'Aapla Sarthi Distributor Portal',
-        // 'log' writes safe non-secret notification summaries to PHP error_log / dev log.
-        // Use 'mail' or central config/mail.php SMTP in staging/cPanel.
-        'transport'   => 'log',
+        // 'auto' sends via central config/mail.php SMTP when configured and falls back
+        // to PHP error_log / dev log otherwise; set 'log' or 'mail' only to force one.
+        'transport'   => 'auto',
     ],
 ];
